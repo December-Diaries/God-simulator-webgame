@@ -71,4 +71,6 @@ sample libraries. That includes the wind and leaves, pad, birds, night crickets,
 chimes, footfalls and the mode-switch chime.
 
 The day/night cycle, constellation of stars, moon, fireflies and the idol's collision
-height field are likewise generated at runtime (no third-party textures or data).
+height field are likewise generated at runtime (no third-party textures or data), as are
+the river (carved terrain, ribbon mesh and its flowing-water shader), the forest, bushes
+and all other environment geometry.

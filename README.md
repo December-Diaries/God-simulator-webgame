@@ -4,7 +4,8 @@ A cozy, painterly god-sim in the browser: **Tiny Glade's warm diorama look**, wi
 seed of **WorldBox-style emergent little societies** growing inside it.
 
 This repo currently contains the **first chapter**: one hand-built shrine in a forest
-clearing, one wanderer who finds it, and the small life that grows around the god's help.
+clearing with a small river behind it, one wanderer who finds it, and the small life that
+grows around the god's help.
 
 > **The Kindly Watcher** sleeps as a cold stone idol in the middle of the woods. At dusk a
 > lone wanderer follows the old stepping-stone path and reaches out to it — the ember
@@ -36,7 +37,8 @@ Built with **Vite 8** and **three.js 0.188**. No physics or game engine — just
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop |
-| Left-drag | Orbit around the focus point | Orbit the follow camera around the pilgrim |
+| Left-drag | Orbit around the focus point — or **press on a follower to lift them** | Orbit the follow camera around the pilgrim |
+| Drag a follower (god view) | Pick them up, carry them across the clearing, release to drop (`Esc` sets them down gently where they are) | — |
 | Right-drag / middle-drag | Pan the focus point (the ground follows the cursor) | — |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
 | `C` / `Home` | Glide back to the idol's home framing | — |
@@ -51,6 +53,19 @@ contain it. Near home, leaving the camera alone for a few seconds lets it drift 
 its own again; far away it leaves your framing alone.
 The opening story can be skipped with `Esc`, `Space`, `Enter`, a click, or the *skip the
 story* pill.
+
+**The god's hand (`src/grab.js`):** in god view, hovering over the follower shows a `grab`
+cursor and a soft golden ring on the grass under them. Press and drag and the follower is
+lifted ~2 m into the air (`Jump_Idle`, swaying, halo turning, facing the camera), hovering
+under the pointer and following it across the ground — the camera does *not* orbit while
+you carry them. The ring moves to the drop spot: released, they fall with gravity, land
+with a thud and carry on with their day. Dropping somewhere solid is refused gently: the
+drop spot is pushed clear of the idol's plinth, trees, rocks, the hut and the other solid
+obstacles, clamped to the clearing and the inner river bank (r ≤ 15.6), and over the water's
+edge is allowed — they land with a splash, lose a little devotion (−0.03) and wade straight
+out to the nearest bank. The hand only works in god view; switching to the pilgrim drops
+whoever is held. Picking is in screen space (projected chest point + a radius that widens
+with their on-screen size), so it is forgiving at any zoom.
 
 ## What's in this chapter
 
@@ -87,7 +102,14 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
   at once when timber is waiting, rain starts, or they are really hungry.
 - **Manners when blocked** — they follow A* routes (nav grid + dynamic pilgrim blockers) and
   only stop to re-route after ~0.5 s without making progress, pausing ~0.6 s to look at
-  what is in the way first.
+  what is in the way first. Their nav grid covers the clearing out to r ≈ 16.8 m and treats
+  the river as impassable, so they stay on the near side; if the god drops them in the
+  water they wade directly out to the nearest bank and pick up a normal route from there.
+- **Lifted by the god** — in god view the follower can be picked up and carried (see the
+  god's hand above); while held they are skipped by the herd's avoidance, the pilgrim's
+  collision and the follower's own nav, and the activity line reads “lifted by the god”.
+- **Soft footing** — bushes are foliage with no hit boxes, so the follower strolls straight
+  through them (and so do the pilgrim and the goats).
 - Activity words (“gathering wood”, “praying”, “sheltering”, “sleeping”, …) appear on the
   HUD next to their devotion.
 
@@ -159,10 +181,23 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
   gold rune/stele/halo inlays, warm lights and sparks. It has an `awake` level: 0.14 cold and
   dark for the cutscene, 1 normal, up to 1.6 in the awakening flare. **The idol never changes
   form.**
-- **The clearing** — fully procedural: sky dome (gradient, clouds, sun, stars, moon), PMREM
-  environment, vertex-coloured meadow, low hills, ~60k instanced grass blades, wildflowers,
-  trees/bushes (10 near + 6 bushes + a 36-tree backdrop), stepping stones, boulders, pollen,
-  fireflies.
+- **The clearing & the river** — fully procedural: sky dome (gradient, clouds, sun, stars,
+  moon), PMREM environment, vertex-coloured meadow, low hills, ~60k instanced grass blades,
+  wildflowers, 6 bushes (no hit boxes), stepping stones, boulders, pollen, fireflies. A
+  small **river** runs through the forest behind the clearing and down its right-hand side:
+  a Catmull-Rom polyline is carved into the same `groundHeight()` the whole world samples
+  (a bed 0.54 m below the water line, water level drifting ±0.30 m along its length,
+  sand banks and a raised levee lip), and a ribbon mesh follows the samples with a custom
+  shader — deep teal-blue in the channel, paler in the shallows, flow-driven ripples and
+  streaks, drifting glints, a sky sheen at grazing angles and soft foam where the current
+  meets the banks. Grass, flowers, trees, rocks and bushes all keep out of the water. The
+  pilgrim may wade into the shallows at the near bank (bounds r ≤ 17.6); the god camera
+  simply flies over it.
+- **The forest** — 29 broadleaf trees: the hand-placed trees kept clear of the river plus a
+  seeded generator (`rng(9071)`) that fills the ring at r 12.3–21 m with up to 30 young
+  trees, skipping the river corridor and keeping the home god-camera and cutscene
+  sightlines open. Behind them a 58-tree backdrop ring closes the horizon. Every tree
+  still carries its trunk hit circle for the pilgrim, the herd and the follower's routes.
 - **Day/night (`src/daylight.js`)** — 480 s per day. A stop table keyed on sun elevation
   drives the sun arc (sunrise 05:54 east, sunset 18:51 west), a low moon behind the idol
   (rises 19:18, sets 05:24), sky colours, stars, light rig, fog, environment, exposure,
@@ -181,12 +216,25 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
   follower routes around the pilgrim.
 - **Audio** — 100 % procedural WebAudio: wind, leaf rustle, six-chord pad, songbirds,
   night crickets, rain hiss + drops, storm rumble, rolling thunder, FM pentatonic chimes,
-  footsteps, a cow's moo, a log thunk, the idol's awakening swell and the mode chime, all
-  through a generated reverb.
+  footsteps, goat bleats, a river babble that swells as the camera nears the water, a
+  splash when someone lands in the river, a log thunk, the idol's awakening swell and the
+  mode chime, all through a generated reverb.
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.
 - **Intro & loading** — paper-textured title veil with progress, “Enter the clearing”.
+
+### The river (`src/world.js`)
+
+`world.river` exports `samples` (the dense polyline: centre, tangent, normal, half-width,
+water level), `query(x, z, out)` (distance to the centre line, closest point, half-width,
+water level), `isNear(x, z, pad)`, `innerEdge(x, z)` (where the near bank of the river
+crosses the ray from the idol through that point) and `at(x, z)` (`{ water, wy, hw, d,
+depth, bank }` of the nearest water spot). The `groundHeight()` exported by `world.js` is
+the single source of truth for terrain — river bed and banks included — so the follower,
+goats, pilgrim and drop resolver all stand on the real surface. The water ribbon is
+unlit and driven by two scrolling value-noise layers plus the camera position; its
+colour, sky sheen and glint follow the time of day through `applyLook()`.
 
 ### Not in this chapter (on purpose)
 
@@ -216,11 +264,12 @@ what the follower decides beyond seeking shelter. The stored 12-villager system 
 | `?exp=1.1` | Base tone-mapping exposure |
 
 `window.__game` exposes `scene, camera, renderer, world, idol, follower, avatar, cattle,
-homestead, sound, rig, post, sim, daylight, faith, weather, cutscene` and helpers:
+homestead, sound, rig, post, sim, daylight, faith, weather, cutscene, grab` and helpers:
 `enter()`, `setMode('god' | 'avatar')`, `setView(az, el, dist)`, `rig.setFocus(x, z)`, `rig.recenter()`, `rig.focus`, `setTime(hours)`,
 `advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering), `cattle` (the goat herd), 
 `castAbility(key)` / `castWeather(key)`, `setFaithPoints(n)`, `setDevotion(v)`,
-`skipCutscene()`, `mode`, `faithValue`, `faithPoints`, `render()`.
+`skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
+`mode`, `faithValue`, `faithPoints`, `render()`.
 
 Dev helpers (need Playwright + Chromium; set `PLAYWRIGHT_MODULE` if not resolvable from
 this folder): `tools/shoot.mjs` (headless screenshot at a query string; `SG_BASE`
@@ -233,7 +282,7 @@ so timings there are not representative of a real GPU.
 index.html            markup for stage, veil, HUD (faith panel, guidance, toast), cutscene skip
 src/main.js           boot, loop, cutscene wiring, faith/abilities, HUD, shot/debug flags
 src/cutscene.js       the opening story: camera keys, scripted walk, dusk→dawn, idol waking
-src/follower.js       the first follower: model, halo mark, needs, task AI, nav, cutscene hooks
+src/follower.js       the first follower: model, halo mark, needs, task AI, nav, wading, lifted/dropped states, cutscene hooks
 src/faith.js          Faith from followers' devotion, tiers & permanent unlocks, Faith Points
 src/homestead.js      felled logs, the shelter site and its three build stages
 src/cattle.js         the goat herd: animated brown goat kids, grazing/ambling AI, hit boxes, milking cooldown
@@ -242,14 +291,15 @@ src/heightfield.js    top-down solid height field rasterised from the idol's tri
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
 src/daylight.js       clock → sun/moon positions, sky palette, light rig, grade, labels
 src/idol.js           idol shading (stone, ember, runes, lights, sparks, awake level) + hitbox
-src/world.js          sky, lights, terrain, grass, flowers, trees, rain, sunbeams, fireflies
-src/avatar.js         the player's golden pilgrim: input, physics, height-field collision
+src/world.js          sky, lights, terrain, river carve + water shader, grass, flowers, forest, bushes, rain, sunbeams, fireflies
+src/avatar.js         the player's golden pilgrim: input, physics, height-field collision, soft others (skips a lifted follower)
+src/grab.js           the god's hand (god view): screen-space picking, pointer capture-free drag, hover/grab cursors
 src/villagers.js      the stored 12-villager cast & Anim helper (used for the follower's Anim)
 src/audio.js          procedural WebAudio soundscape
-src/cameraRig.js      god camera: free-flying orbit + pan (WASD/right-drag), zoom, recentre (no tree collision)
+src/cameraRig.js      god camera: free-flying orbit + pan (WASD/right-drag), zoom, recentre (no tree collision), yields pointer to the god's hand
 src/post.js           composer: bloom, ACES output, finishing grade (night/rain/flash)
 src/util.js           RNG, easing, GLSL noise/fog chunks
-src/style.css         veil, HUD, powers panel, guidance, toast, cutscene skip, responsive
+src/style.css         veil, HUD, powers panel, guidance, toast, cutscene skip, grab/hold cursors, responsive
 public/models/        idol + villager GLBs (KayKit licence) + animals/brown-goat-kid.glb
 public/textures/      Poly Haven stone maps
 public/fonts/         self-hosted OFL font subsets

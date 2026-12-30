@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Anim, STRIP } from './villagers.js';
-import { clamp, dampAngle, rng, TAU } from './util.js';
+import { clamp, damp, dampAngle, rng, TAU } from './util.js';
 import { createNav } from './nav.js';
 import { makeLogMesh } from './homestead.js';
 
@@ -111,10 +111,19 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
 
   // ---------------- state ----------------
   const nav = createNav({
-    half: 10.6, cell: 0.42,
+    half: 16.8, cell: 0.42,
     obstacles: world.obstacles.filter((o) => !o.slab && !o.rest),
     idolField,
   });
+  // the river is not walkable — except when the god drops the follower in, in which
+  // case they wade straight out to the bank and pick up their route from there
+  if (world.river) {
+    for (let iz = 0; iz < nav.n; iz++) {
+      for (let ix = 0; ix < nav.n; ix++) {
+        if (world.river.isNear(nav.cx(ix), nav.cz(iz), 0.3)) nav.base[iz * nav.n + ix] = 1;
+      }
+    }
+  }
 
   const y0 = Math.atan2(-start.x, -start.z); // facing the idol
   const S = {
@@ -134,6 +143,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     sincePray: 10,
     activity: 'looking around',
     emitT: 0,
+    // the god's hand
+    held: false, falling: false, vy: 0, holdX: 0, holdZ: 0, lift: 2.0,
+    wading: null,
+    hasJumpIdle: gltf.animations.some((c) => c.name === 'Jump_Idle'),
   };
   pos.set(start.x, world.groundHeight(start.x, start.z) - 0.015, start.z);
   group.rotation.y = y0;
@@ -429,9 +442,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         const gr = 0.4 + 0.28;
         if (gd < gr && gd > 1e-4) { pos.x = goat.pos.x + (gx / gd) * gr; pos.z = goat.pos.z + (gz / gd) * gr; }
       }
-      // stay inside the working meadow
+      // stay inside the working meadow (the nav grid covers up to ~16.2 m)
       const rr = Math.hypot(pos.x, pos.z);
-      if (rr > 10.2) { pos.x *= 10.2 / rr; pos.z *= 10.2 / rr; }
+      if (rr > 16.2) { pos.x *= 16.2 / rr; pos.z *= 16.2 / rr; }
       if (step > 0.004) S.targetYaw = Math.atan2(pos.x - ox, pos.z - oz);
       // blocked manners: only stop & reroute after no progress toward the waypoint
       const dWp = Math.hypot(tx - pos.x, tz - pos.z);
@@ -512,7 +525,66 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     S.devotion = clamp(S.devotion + dDev * dt, 0, 1);
     if (!S.script) S.sincePray += dt;
 
-    if (S.script) {
+    // ---- lifted by the god: hover under the hand, swaying, facing the camera ----
+    if (S.held) {
+      pos.x = damp(pos.x, S.holdX, 16, dt);
+      pos.z = damp(pos.z, S.holdZ, 16, dt);
+      const gy = world.groundHeight(pos.x, pos.z);
+      pos.y = gy + S.lift + Math.sin(time * 2.4 + 0.6) * 0.07;
+      const camYaw = env.camYaw !== undefined ? env.camYaw : S.yaw;
+      S.yaw = dampAngle(S.yaw, camYaw, 9, dt);
+      S.targetYaw = S.yaw;
+      group.rotation.set(Math.sin(time * 3.3) * 0.05, S.yaw, Math.sin(time * 5.1) * 0.07);
+      S.activity = 'lifted by the god';
+      mark.position.y = 1.5 + Math.sin(time * 1.9 + 0.5) * 0.035;
+      mark.rotation.y = time * 0.85;
+      mark.visible = S.isFollower;
+      carryMesh.visible = S.carrying;
+      anim.update(dt);
+      return;
+    }
+    // ---- dropped: fall to the ground, then either think or wade out of the river ----
+    if (S.falling) {
+      S.vy -= 22 * dt;
+      pos.y += S.vy * dt;
+      const gy = world.groundHeight(pos.x, pos.z) - 0.015;
+      S.yaw = dampAngle(S.yaw, S.targetYaw, 5, dt);
+      group.rotation.set(0, S.yaw, 0);
+      if (pos.y <= gy) {
+        pos.y = gy;
+        S.falling = false; S.vy = 0;
+        emit('drop');
+        const rv = world.river ? world.river.at(pos.x, pos.z) : null;
+        if (rv && rv.water) {
+          emit('splash');
+          S.devotion = clamp(S.devotion - 0.03, 0, 1);
+          S.wading = { x: rv.bank.x, z: rv.bank.z };
+          S.state = 'wade';
+          S.activity = 'wading out of the river';
+          anim.play('Walking_A', { fade: 0.2, loop: true, timeScale: 1.45, restart: true });
+        } else {
+          enterThink(1.05);
+        }
+      }
+      mark.position.y = 1.5 + Math.sin(time * 1.9 + 0.5) * 0.035;
+      mark.rotation.y = time * 0.85;
+      mark.visible = S.isFollower;
+      carryMesh.visible = S.carrying;
+      anim.update(dt);
+      return;
+    }
+
+    if (S.wading) {
+      // splash-free scramble to the nearest bank on this side
+      const dx = S.wading.x - pos.x, dz = S.wading.z - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.22) { S.wading = null; enterThink(0.5); }
+      else {
+        const step = Math.min(d, 1.45 * dt);
+        pos.x += (dx / d) * step; pos.z += (dz / d) * step;
+        S.targetYaw = Math.atan2(dx, dz);
+      }
+    } else if (S.script) {
       updateScript(dt);
     } else {
       if (S.state === 'think') {
@@ -545,7 +617,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
 
     // a human word for the HUD
     let word = 'looking around';
-    if (S.script) word = S.script.type === 'pray' ? 'praying' : 'walking the path';
+    if (S.wading) word = 'wading out of the river';
+    else if (S.script) word = S.script.type === 'pray' ? 'praying' : 'walking the path';
     else if (S.state === 'think') word = S.hunger > 0.75 ? 'hungry' : 'looking around';
     else if (S.state === 'act') {
       const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', pray: 'praying', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
@@ -583,8 +656,38 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       pos.x = x; pos.z = z;
       pos.y = world.groundHeight(x, z) - 0.015;
       S.yaw = S.targetYaw = yaw;
-      group.rotation.y = yaw;
+      S.held = false; S.falling = false; S.wading = null; S.vy = 0;
+      group.rotation.set(0, yaw, 0);
       S.lastCheck.x = x; S.lastCheck.z = z;
+    },
+    // ---------------- the god's hand ----------------
+    get held() { return S.held; },
+    get falling() { return S.falling; },
+    get wading() { return !!S.wading; },
+    canGrab() { return S.isFollower && !S.held && !S.falling && !S.script; },
+    grabCenter(out = new THREE.Vector3()) { return out.set(pos.x, pos.y + 0.72, pos.z); },
+    grab(cameraYaw = 0) {
+      if (!S.isFollower) return false;
+      if (S.held || S.falling) return true;
+      S.script = null; S.scriptDone = true;
+      S.wading = null;
+      S.paused = false; S.blockedT = 0;
+      S.act = null; S.task = null; S.path = null; S.navGoal = null;
+      S.praying = false;
+      S.held = true; S.falling = false; S.vy = 0; S.lift = 2.0;
+      S.holdX = pos.x; S.holdZ = pos.z;
+      S.targetYaw = cameraYaw;
+      group.rotation.set(0, S.yaw, 0);
+      const clip = S.hasJumpIdle ? 'Jump_Idle' : 'Idle';
+      anim.play(clip, { fade: 0.22, loop: S.hasJumpIdle, clampEnd: !S.hasJumpIdle, timeScale: 1.0, restart: true });
+      emit('grab');
+      return true;
+    },
+    holdTo(x, z) { if (S.held) { S.holdX = x; S.holdZ = z; } },
+    release() {
+      if (!S.held) return;
+      S.held = false; S.falling = true; S.vy = 0;
+      if (!S.hasJumpIdle) anim.play('Idle', { fade: 0.15 });
     },
     becomeFollower() {
       if (S.isFollower) return;

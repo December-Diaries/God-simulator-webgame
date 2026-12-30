@@ -15,6 +15,7 @@ import { loadCattle } from './cattle.js';
 import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, START_POINTS } from './faith.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
+import { createGrab } from './grab.js';
 import { Soundscape } from './audio.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
@@ -137,6 +138,8 @@ async function boot() {
     } else if (name === 'eat') { sound.bleat(0.55); sound.chime(5, 0.26, 0, 0.8); }
     else if (name === 'prayStart') sound.chime(3, 0.26, 0, 0.7);
     else if (name === 'pray') sound.chime(6, 0.32, 0, 0.85);
+    else if (name === 'drop') sound.thunk(0.5);
+    else if (name === 'splash') sound.splash(1);
   };
 
   const cattle = await loadCattle({
@@ -149,7 +152,10 @@ async function boot() {
   // ---------------- camera, post, audio ----------------
   // A slightly higher, forward-looking god view: the front meadow (where the
   // follower, the herd and the shelter site live) sits comfortably in frame.
+  // lets the god's hand (grab.js) claim a pointerdown before the camera starts orbiting
+  const pointerHub = { claim: null };
   const rig = createCameraRig(camera, stage, {
+    claimPointer: (e) => !!(pointerHub.claim && pointerHub.claim(e)),
     az: Number(params.get('az') ?? 0.34),
     el: Number(params.get('el') ?? 0.32),
     dist: Number(params.get('dist') ?? 16.2),
@@ -474,7 +480,7 @@ async function boot() {
   let mode = 'god';
   let hintTimer = 0;
   const HINTS = {
-    god: 'WASD roam · right-drag pan · drag orbit · scroll zoom · C recenter',
+    god: 'WASD roam · right-drag pan · drag orbit · scroll zoom · C recenter · drag a follower to lift',
     avatar: 'WASD to walk · Shift to run · Space to leap · drag to look',
   };
   function refreshHint(ms) {
@@ -489,7 +495,10 @@ async function boot() {
     if (next === mode) return;
     mode = next;
     const onFoot = mode === 'avatar';
-    if (onFoot) sim.introActive = false;
+    if (onFoot) {
+      sim.introActive = false;
+      if (grab.dragging) grab.cancel();
+    }
     rig.enabled = !onFoot;
     avatar.setActive(onFoot);
     if (!onFoot) rig.update(0);
@@ -533,6 +542,66 @@ async function boot() {
     soundBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
   });
 
+  // ---------------- the god's hand: lift a follower in god view ----------------
+  const liftRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.54, 40),
+    new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
+  );
+  liftRing.rotation.x = -Math.PI / 2;
+  liftRing.visible = false;
+  liftRing.renderOrder = 3;
+  scene.add(liftRing);
+  const ringState = { hover: false, held: false };
+  const riverScratch = { d: 0, t: 0, hw: 0, wy: 0, cx: 0, cz: 0, nx: 0, nz: 0 };
+
+  function updateLiftRing() {
+    const show = (ringState.hover || ringState.held) && mode === 'god' && !sim.cutsceneActive;
+    liftRing.visible = show;
+    if (!show) return;
+    liftRing.material.opacity = ringState.held ? 0.92 : 0.55;
+    if (!ringState.held) {
+      // hovering: ring on the ground under the follower
+      liftRing.position.set(follower.pos.x, world.groundHeight(follower.pos.x, follower.pos.z) + 0.06, follower.pos.z);
+      liftRing.scale.set(1, 1, 1);
+    }
+  }
+
+  // Where may the god set someone down? Clear of the idol, trees, rocks, the hut and
+  // other solid things, within the clearing / inner river bank; out over the water's
+  // very edge is allowed (they land with a splash and wade back out).
+  function resolveDrop(x, z) {
+    const rin = world.river ? world.river.innerEdge(x, z) : 99;
+    const rmax = Math.min(15.6, rin + 0.5);
+    for (let pass = 0; pass < 4; pass++) {
+      let r = Math.hypot(x, z) || 1e-4;
+      if (r > rmax) { x *= rmax / r; z *= rmax / r; }
+      r = Math.hypot(x, z) || 1e-4;
+      if (r < 3.55) { x *= 3.55 / r; z *= 3.55 / r; }
+      for (const o of (world.walkObstacles || world.obstacles)) {
+        const dx = x - o.x, dz = z - o.z;
+        const rr = o.r + 0.5;
+        const d = Math.hypot(dx, dz);
+        if (d < rr && d > 1e-4) { x = o.x + (dx / d) * rr; z = o.z + (dz / d) * rr; }
+      }
+    }
+    const r = Math.hypot(x, z) || 1e-4;
+    if (r > rmax) { x *= rmax / r; z *= rmax / r; }
+    return { x, z, groundY: world.groundHeight(x, z) };
+  }
+
+  const grab = createGrab({
+    camera, dom: stage,
+    getTargets: () => [follower],
+    enabled: () => mode === 'god' && !sim.cutsceneActive && !sim.hold && veil.classList.contains('hidden'),
+    resolve: resolveDrop,
+    onHover: (t) => { ringState.hover = !!t; updateLiftRing(); },
+    onGrab: (t) => { ringState.held = true; ringState.hover = false; updateLiftRing(); sound.chime(5, 0.24, 0, 0.7); },
+    onMove: (t, x, z, groundY) => { liftRing.position.set(x, groundY + 0.06, z); liftRing.scale.set(1, 1, 1); },
+    onDrop: () => { ringState.held = false; ringState.hover = false; updateLiftRing(); },
+  });
+  // while a grab is in progress (or a press lands on a grabbable follower) the camera must not orbit
+  pointerHub.claim = (e) => grab.dragging || grab.wouldGrab(e);
+
   // ---------------- time of day + weather → world, grade, sound, HUD ----------------
   function applyTime(wx) {
     sampleDaylight(sim.tod, daytime);
@@ -574,12 +643,13 @@ async function boot() {
     const wx = weather.state;
 
     // ---- the follower's small life ----
-    follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle });
+    const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
+    follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw });
     homestead.update(dt);
-    // the herd keeps clear of people and of logs lying on the grass
-    const fBlock = { x: follower.pos.x, z: follower.pos.z, r: 0.26, person: true };
+    // the herd keeps clear of people (unless one is being carried by the god) and of logs
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
-    const avoid = [aBlock, fBlock];
+    const avoid = [aBlock];
+    if (!follower.held && !follower.falling) avoid.push({ x: follower.pos.x, z: follower.pos.z, r: 0.26, person: true });
     for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
     cattle.update(dt, sim.time, avoid);
 
@@ -605,6 +675,10 @@ async function boot() {
     sim.prayer += (praying - sim.prayer) * (1 - Math.exp(-2.2 * dt));
     idol.update(dt, sim.time, camera, sim.prayer, daytime.night, 1);
     sound.prayer = sim.prayer;
+    if (world.river) {
+      world.river.query(camera.position.x, camera.position.z, riverScratch);
+      sound.setRiver(clamp(1 - Math.max(0, riverScratch.d - riverScratch.hw) / 15, 0, 1));
+    }
     sound.update(dt, sim.time);
     return sim.prayer;
   }
@@ -618,6 +692,11 @@ async function boot() {
     updateHud(prayer);
     updatePowersHud();
     updateGuidance();
+    if (liftRing.visible) {
+      const pl = 1 + Math.sin(sim.time * 5.5) * 0.06;
+      liftRing.scale.set(pl, pl, 1);
+      liftRing.material.opacity = ringState.held ? 0.92 : 0.55;
+    }
   }
 
   function enter() {
@@ -656,7 +735,7 @@ async function boot() {
   // ---------------- debug / automation hook ----------------
   const api = {
     THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, homestead, sound, rig, post, sim,
-    daylight: daytime, faith, weather, cutscene,
+    daylight: daytime, faith, weather, cutscene, grab,
     ready: false,
     enter,
     setMode,
@@ -668,6 +747,7 @@ async function boot() {
     castAbility,
     castWeather(type) { return castAbility(type); },
     skipCutscene() { if (sim.cutsceneActive) cutscene.skip(); },
+    resolveDrop,
     setView(az, el, dist) { rig.setView(az, el, dist); },
     /** Jump the clock to a given hour (0..24) and apply it immediately. */
     setTime(tod) { sim.tod = ((tod % 24) + 24) % 24; applyTime(weather.state); updatePowersHud(); },

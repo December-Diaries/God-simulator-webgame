@@ -9,9 +9,107 @@ export const FOG_COLOR = new THREE.Color('#f0d4ae');
 export const FOG_DENSITY = 0.0115;
 
 // --------------------------------------------------------------------------
-//  Terrain height: a flat clearing in a shallow, softly rolling valley
+//  The river: a stream that curves through the forest behind the clearing and
+//  down its right-hand side. Sampled once into a polyline; groundHeight()
+//  carves its bed and banks, and the water mesh reads the same samples.
 // --------------------------------------------------------------------------
-export function groundHeight(x, z) {
+const RIVER_CTRL = [
+  [-30, -1.5], [-21, -8.2], [-13.2, -12.6], [-6.0, -13.2], [1.2, -14.1], [8.2, -13.0],
+  [13.2, -8.3], [15.2, -1.6], [15.0, 5.4], [17.0, 11.2], [22.5, 16.0], [31.5, 20.5],
+];
+const RIVER = [];
+(function sampleRiver() {
+  const pts = RIVER_CTRL, SUB = 20;
+  let s = 0, px = 0, pz = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let k = 0; k < SUB; k++) {
+      const t = k / SUB, t2 = t * t, t3 = t2 * t;
+      const x = 0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+      const z = 0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+      if (RIVER.length) s += Math.hypot(x - px, z - pz);
+      px = x; pz = z;
+      RIVER.push({ x, z, s });
+    }
+  }
+  const last = pts[pts.length - 1];
+  s += Math.hypot(last[0] - px, last[1] - pz);
+  RIVER.push({ x: last[0], z: last[1], s });
+  const total = s;
+  for (const p of RIVER) {
+    const t = p.s / total;
+    p.t = t;
+    p.hw = 2.9 + 0.42 * Math.sin(t * 8.2 + 0.6) + 0.14 * Math.sin(t * 21.0 + 1.7); // half-width
+    p.wy = 0.06 + 0.30 * Math.sin(t * 4.6 + 0.9); // water level
+  }
+})();
+const RIVER_N = RIVER.length;
+
+const _rq = { d: 0, t: 0, hw: 0, wy: 0, cx: 0, cz: 0, nx: 0, nz: 0 };
+/** Nearest point on the river centreline. Writes into `out` and returns it. */
+function riverQuery(x, z, out = _rq) {
+  let bi = 0, bd = Infinity;
+  for (let i = 0; i < RIVER_N; i += 10) {
+    const p = RIVER[i]; const dx = p.x - x, dz = p.z - z; const d2 = dx * dx + dz * dz;
+    if (d2 < bd) { bd = d2; bi = i; }
+  }
+  const i0 = Math.max(0, bi - 10), i1 = Math.min(RIVER_N - 1, bi + 10);
+  bd = Infinity;
+  for (let i = i0; i <= i1; i++) {
+    const p = RIVER[i]; const dx = p.x - x, dz = p.z - z; const d2 = dx * dx + dz * dz;
+    if (d2 < bd) { bd = d2; bi = i; }
+  }
+  let best = Infinity, cx = 0, cz = 0, ct = 0, chw = 2.5, cwy = 0;
+  for (let j = Math.max(0, bi - 1); j <= Math.min(RIVER_N - 2, bi); j++) {
+    const a = RIVER[j], b = RIVER[j + 1];
+    const vx = b.x - a.x, vz = b.z - a.z; const l2 = vx * vx + vz * vz || 1e-9;
+    let u = ((x - a.x) * vx + (z - a.z) * vz) / l2;
+    u = u < 0 ? 0 : (u > 1 ? 1 : u);
+    const px = a.x + vx * u, pz = a.z + vz * u;
+    const dx = x - px, dz = z - pz; const d2 = dx * dx + dz * dz;
+    if (d2 < best) {
+      best = d2; cx = px; cz = pz;
+      ct = a.t + (b.t - a.t) * u; chw = a.hw + (b.hw - a.hw) * u; cwy = a.wy + (b.wy - a.wy) * u;
+    }
+  }
+  const d = Math.sqrt(best);
+  out.d = d; out.t = ct; out.hw = chw; out.wy = cwy; out.cx = cx; out.cz = cz;
+  if (d > 1e-4) { out.nx = (x - cx) / d; out.nz = (z - cz) / d; } else { out.nx = 0; out.nz = 1; }
+  return out;
+}
+
+// radius (from the idol) at which the water begins along each 0.5° ray — used by
+// the god's hand to know how far out over the river a follower may be dropped
+const R_IN = new Float32Array(720);
+{
+  const q = { d: 0, t: 0, hw: 0, wy: 0, cx: 0, cz: 0, nx: 0, nz: 0 };
+  for (let k = 0; k < 720; k++) {
+    const a = (k / 720) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+    let hit = 99;
+    for (let r = 8.0; r <= 20; r += 0.05) {
+      riverQuery(ca * r, sa * r, q);
+      if (q.d < q.hw + 0.1) { hit = r; break; }
+    }
+    R_IN[k] = hit;
+  }
+  const src = R_IN.slice();
+  for (let k = 0; k < 720; k++) {
+    let m = src[k];
+    for (let j = -3; j <= 3; j++) m = Math.min(m, src[(k + j + 720) % 720]);
+    R_IN[k] = m;
+  }
+}
+function riverInnerEdge(x, z) {
+  const a = Math.atan2(z, x);
+  const k = Math.round(((a < 0 ? a + TAU : a) / TAU) * 720) % 720;
+  return R_IN[k];
+}
+
+// --------------------------------------------------------------------------
+//  Terrain height: a flat clearing in a shallow, softly rolling valley, with
+//  the river's bed and banks carved into it
+// --------------------------------------------------------------------------
+function baseHeight(x, z) {
   const r = Math.hypot(x, z);
   const flat = smoothstep(2.7, 8.5, r);
   let h =
@@ -23,6 +121,46 @@ export function groundHeight(x, z) {
   h += hill * (2.4 + 1.5 * Math.sin(ang * 2.0 + 0.6) + 0.8 * Math.sin(ang * 5.0 + 1.1)) + hill * hill * 3.2;
   return h;
 }
+
+function carveRiver(x, z, base) {
+  const q = riverQuery(x, z);
+  const d = q.d, hw = q.hw, wy = q.wy;
+  const edge = hw, bank = edge + 2.9;
+  if (d >= bank) return base;
+  if (d <= edge) {
+    const u = d / edge;
+    return wy - 0.04 - 0.5 * (1 - smoothstep(0.1, 1.0, u));
+  }
+  const lip = Math.max(base, wy + 0.32);
+  if (d <= edge + 1.25) {
+    return lerp(wy - 0.04, lip, smoothstep(edge, edge + 1.25, d));
+  }
+  return lerp(lip, base, smoothstep(edge + 1.25, bank, d));
+}
+
+export function groundHeight(x, z) {
+  return carveRiver(x, z, baseHeight(x, z));
+}
+
+/** River helpers for the rest of the game (water mask, bank points for wading out…). */
+export const river = {
+  samples: RIVER,
+  query(x, z, out) { return riverQuery(x, z, out); },
+  /** Within `pad` metres of the water's edge (pad 0 = the waterline). */
+  isNear(x, z, pad = 0) { const q = riverQuery(x, z); return q.d < q.hw + pad; },
+  innerEdge: riverInnerEdge,
+  /** Water state at a point: in the stream? how deep? where is the nearest bank on this side? */
+  at(x, z) {
+    const q = riverQuery(x, z);
+    const d = q.d, hw = q.hw, wy = q.wy, cx = q.cx, cz = q.cz, nx = q.nx, nz = q.nz;
+    const water = d < hw + 0.02;
+    const out = { water, wy, hw, d, depth: 0, bank: null };
+    if (!water) return out;
+    out.depth = Math.max(0, wy - groundHeight(x, z));
+    out.bank = { x: cx + nx * (hw + 1.15), z: cz + nz * (hw + 1.15) };
+    return out;
+  },
+};
 
 // --------------------------------------------------------------------------
 //  Sky dome with gradient, sun glow and slow painterly clouds
@@ -162,7 +300,10 @@ function buildTerrain() {
   const cGrassC = new THREE.Color('#a3b661');
   const cSoil = new THREE.Color('#7d6a4a');
   const cMoss = new THREE.Color('#5f7f38');
+  const cSand = new THREE.Color('#988c70');
+  const cBed = new THREE.Color('#4c4a42');
   const tmp = new THREE.Color();
+  const rq = { d: 0, t: 0, hw: 0, wy: 0, cx: 0, cz: 0, nx: 0, nz: 0 };
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
@@ -180,6 +321,14 @@ function buildTerrain() {
     const px = 0.9 * Math.sin((z - 3.2) * 0.33) + 0.2 * (z - 3.2) * 0.3;
     const onPath = smoothstep(1.25, 0.2, Math.abs(x - px)) * smoothstep(12.5, 9.5, z) * smoothstep(2.8, 3.4, z);
     tmp.lerp(cSoil, onPath * 0.65);
+    // the river: sandy/pebbly banks, darker wet bed under the water
+    riverQuery(x, z, rq);
+    if (rq.d < rq.hw + 1.6) {
+      const bankK = 1 - smoothstep(rq.hw + 0.05, rq.hw + 1.35, rq.d);
+      if (bankK > 0.001) tmp.lerp(cSand, bankK * 0.74);
+      const wetK = 1 - smoothstep(rq.hw * 0.5, rq.hw + 0.2, rq.d);
+      if (wetK > 0.001) tmp.lerp(cBed, wetK * 0.9);
+    }
     colors[i * 3] = tmp.r;
     colors[i * 3 + 1] = tmp.g;
     colors[i * 3 + 2] = tmp.b;
@@ -213,6 +362,7 @@ function buildGrass(rand, avoided) {
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     if (r < 2.72) continue;
+    if (river.isNear(x, z, 0.12)) continue; // the river & its wet edge stay bare
     if (r > 15 && rand() < 0.45) continue; // thinner far out
     let blocked = false;
     for (let i = 0; i < avoided.length; i++) {
@@ -337,6 +487,7 @@ function buildFlowers(rand, avoided) {
   const place = (x, z) => {
     const r = Math.hypot(x, z);
     if (r < 3.05 || r > 15) return;
+    if (river.isNear(x, z, 0.15)) return;
     for (const o of avoided) {
       const dx = x - o.x, dz = z - o.z;
       if (dx * dx + dz * dz < o.r * o.r) return;
@@ -673,7 +824,7 @@ const LEAF_PALETTES = [
 
 function buildTreesAndBushes(rand) {
   // x, z are world positions. Canopy blobs are offsets from the tree base.
-  const trees = [
+  const BASE_TREES = [
     { x: -8.7, z: -5.9, lean: [-0.4, -0.5], h: 5.4, r: 0.36, palette: 0, blobs: [
       [0.2, 5.9, 0.1, 2.55], [-1.5, 5.1, 0.6, 1.85], [1.8, 5.2, -0.3, 1.95], [0.3, 6.9, -0.9, 1.7], [-0.2, 5.4, 1.5, 1.5], [0.9, 6.2, 1.0, 1.5],
     ], leaves: 2500 },
@@ -706,6 +857,50 @@ function buildTreesAndBushes(rand) {
       [0.0, 3.7, 0.0, 1.45], [-0.9, 3.4, 0.3, 1.05], [0.9, 3.45, 0.1, 1.0], [0.1, 4.4, -0.3, 0.95],
     ], leaves: 1050 },
   ];
+  // hand-placed trees that would stand in the river are left out; the forest
+  // generator below fills the ring in around them instead
+  const trees = BASE_TREES.filter((t) => !river.isNear(t.x, t.z, 1.9));
+
+  // ---- young forest: more broadleaf trees between the clearing and the backdrop ----
+  {
+    const fr = rng(9071);
+    // sightlines to keep open: the home god camera, the cutscene's opening cameras
+    const CAM_HOME = { x: 5.1, y: 7.1, z: 16.8, dx: -5.1, dy: -5.05, dz: -14.5 };
+    { const l = Math.hypot(CAM_HOME.dx, CAM_HOME.dy, CAM_HOME.dz); CAM_HOME.dx /= l; CAM_HOME.dy /= l; CAM_HOME.dz /= l; }
+    const CLEAR_CAMS = [{ x: 5.3, z: 13.3, r: 5.0 }, { x: 3.8, z: 11.5, r: 4.0 }];
+    const taken = trees.map((t) => ({ x: t.x, z: t.z, rad: Math.max(2.4, t.h * 0.34 + 1.2) }));
+    let made = 0, tries = 0;
+    while (made < 30 && tries < 900) {
+      tries++;
+      const a = fr() * TAU;
+      const rr = 12.3 + Math.pow(fr(), 0.85) * 8.8;
+      const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+      if (river.isNear(x, z, 2.3)) continue;
+      const h = 3.5 + fr() * 3.0;
+      // keep clear of the home camera (nothing in front of the lens or right beside it)
+      if (Math.hypot(x - CAM_HOME.x, z - CAM_HOME.z) < 6.8) continue;
+      {
+        const vx = x - CAM_HOME.x, vy = h * 0.95 - CAM_HOME.y, vz = z - CAM_HOME.z;
+        const vd = Math.hypot(vx, vy, vz);
+        if (vd < 21 && (vx * CAM_HOME.dx + vy * CAM_HOME.dy + vz * CAM_HOME.dz) / vd > 0.80) continue;
+      }
+      if (CLEAR_CAMS.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
+      if (taken.some((o) => Math.hypot(o.x - x, o.z - z) < o.rad + 1.1)) continue;
+      const tr = 0.2 + fr() * 0.16;
+      const palette = Math.floor(fr() * 4);
+      const lean = [(fr() - 0.5) * 0.5, (fr() - 0.5) * 0.5];
+      const blobs = [[(fr() - 0.5) * 0.6, h * 1.04, (fr() - 0.5) * 0.6, h * (0.36 + fr() * 0.08)]];
+      const nb = 3 + Math.floor(fr() * 3);
+      for (let b = 0; b < nb; b++) {
+        const ba = (b / nb) * TAU + fr() * 0.8;
+        blobs.push([Math.cos(ba) * h * 0.27, h * (0.86 + fr() * 0.34), Math.sin(ba) * h * 0.27, h * (0.21 + fr() * 0.1)]);
+      }
+      trees.push({ x, z, lean, h, r: tr, palette, blobs, leaves: Math.round(290 + h * 60) });
+      taken.push({ x, z, rad: Math.max(2.4, h * 0.34 + 1.2) });
+      made++;
+    }
+  }
+
   const bushes = [
     { x: -6.9, z: -2.4, palette: 1, blobs: [[0, 0.55, 0, 0.75], [0.6, 0.45, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.55]], leaves: 330 },
     { x: 7.6, z: -2.0, palette: 2, blobs: [[0, 0.5, 0, 0.7], [-0.55, 0.42, 0.15, 0.48], [0.55, 0.46, -0.1, 0.5]], leaves: 300 },
@@ -803,7 +998,8 @@ function buildTreesAndBushes(rand) {
 
   for (const b of bushes) {
     const gy = groundHeight(b.x, b.z);
-    obstacles.push({ x: b.x, z: b.z, r: 0.62 });
+    // bushes are soft foliage with no hit box — people and goats walk straight through them
+    if (river.isNear(b.x, b.z, 0.6)) continue;
     addLeaves(b.x, gy - 0.12, b.z, b.blobs, b.leaves, b.palette);
     // a couple of little twigs poking out
     for (let k = 0; k < 2; k++) {
@@ -822,11 +1018,13 @@ function buildTreesAndBushes(rand) {
 
   // ---- distant tree line ringing the meadow (depth + softened by fog) ----
   const farRand = rng(4242);
-  for (let i = 0; i < 36; i++) {
-    const a = (i / 36) * TAU + (farRand() - 0.5) * 0.16;
-    const rr = 22.0 + Math.pow(farRand(), 0.8) * 13.5;
+  const FAR_N = 58;
+  for (let i = 0; i < FAR_N; i++) {
+    const a = (i / FAR_N) * TAU + (farRand() - 0.5) * 0.2;
+    const rr = 22.2 + Math.pow(farRand(), 0.8) * 14.0;
     const x = Math.cos(a) * rr;
     const z = Math.sin(a) * rr;
+    if (river.isNear(x, z, 2.8)) continue; // the river slips between the far trees
     const gy = groundHeight(x, z);
     const h = 5.8 + farRand() * 3.8;
     const r = 0.32 + farRand() * 0.2;
@@ -851,7 +1049,7 @@ function buildTreesAndBushes(rand) {
       tc.setXYZ(k, 0.21 * s + 0.04, 0.155 * s + 0.03, 0.105 * s + 0.02);
     }
     barkGeos.push(trunkGeo);
-    addLeaves(x, gy, z, blobs, 500 + Math.floor(h * 48), i % 4);
+    addLeaves(x, gy, z, blobs, 420 + Math.floor(h * 42), i % 4);
   }
 
   // ---- bark mesh ----
@@ -1238,6 +1436,106 @@ function buildBeams() {
 }
 
 // --------------------------------------------------------------------------
+//  River water: a ribbon mesh along the sampled centreline with a flowing,
+//  stylised water shader (sky sheen, drifting ripples, soft foam at the banks)
+// --------------------------------------------------------------------------
+function buildRiverWater() {
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i < RIVER_N; i++) {
+    const p = RIVER[i];
+    const a = RIVER[Math.max(0, i - 1)], b = RIVER[Math.min(RIVER_N - 1, i + 1)];
+    let tx = b.x - a.x, tz = b.z - a.z;
+    const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+    const nx = -tz, nz = tx;
+    const w = p.hw + 0.55; // tuck the water slightly under the rising bank
+    pos.push(p.x + nx * w, p.wy, p.z + nz * w, p.x - nx * w, p.wy, p.z - nz * w);
+    uv.push(p.s / 8, 1, p.s / 8, -1);
+    if (i < RIVER_N - 1) {
+      const k = i * 2;
+      // wound counter-clockwise when seen from above (+Y), so the surface faces the sky
+      idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uFogColor: { value: FOG_COLOR.clone() },
+      uFogDensity: { value: FOG_DENSITY },
+      uCamPos: { value: new THREE.Vector3() },
+      uTint: { value: new THREE.Color(1, 1, 1) },
+      uGlint: { value: new THREE.Color('#cfe2f2') },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vWPos;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        p.y += sin(uv.x * 9.0 - uTime * 1.5 + uv.y * 2.0) * 0.015; // tiny breathing swell
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vWPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform vec3 uCamPos;
+      uniform vec3 uTint;
+      uniform vec3 uGlint;
+      varying vec2 vUv;
+      varying vec3 vWPos;
+      ${NOISE_GLSL}
+      void main() {
+        vec2 uv = vUv;                          // x: along the stream (m / 8), y: across (-1..1)
+        float across = abs(uv.y);
+        // two layers of value noise drifting downstream
+        float n1 = vnoise(vec3(uv.x * 2.6 - uTime * 0.33, uv.y * 1.8, 1.3));
+        float n2 = vnoise(vec3(uv.x * 6.8 - uTime * 0.62, uv.y * 4.4 + 3.1, 7.7));
+        float ripple = n1 * 0.65 + n2 * 0.35;
+
+        vec3 deep = vec3(0.022, 0.105, 0.205);
+        vec3 shallow = vec3(0.085, 0.300, 0.375);
+        vec3 col = mix(deep, shallow, smoothstep(0.1, 0.95, across) * 0.60 + (ripple - 0.5) * 0.36 + 0.10);
+
+        // sky sheen at grazing angles
+        vec3 V = normalize(uCamPos - vWPos);
+        float graze = pow(1.0 - clamp(abs(V.y), 0.0, 1.0), 2.4);
+        col = mix(col, uGlint, graze * mix(0.20, 0.58, smoothstep(0.32, 0.82, ripple)));
+
+        // drifting glints and little rushing streaks
+        float glint = smoothstep(0.68, 0.88, n2 * 0.6 + n1 * 0.55) * 0.5;
+        col += uGlint * glint * (0.22 + 0.42 * graze);
+        float streak = smoothstep(0.56, 0.82, vnoise(vec3(uv.x * 3.1 - uTime * 0.5, uv.y * 7.0 + 5.0, 2.2))) * 0.22;
+        col += shallow * streak;
+
+        // soft foam where the current meets the banks
+        float foamEdge = smoothstep(0.83, 0.98, across + (n2 - 0.5) * 0.14 + (n1 - 0.5) * 0.1);
+        col = mix(col, vec3(0.78, 0.89, 0.92), foamEdge * 0.55);
+
+        col *= uTint;                            // time of day + weather tint
+        float dist = distance(vWPos, uCamPos);
+        float f = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        col = mix(col, uFogColor, f);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'River';
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = false;
+  mesh.renderOrder = 1;
+  return { mesh, mat };
+}
+
+// --------------------------------------------------------------------------
 //  Assemble the world
 // --------------------------------------------------------------------------
 export function createWorld(scene, renderer, stoneMaps) {
@@ -1357,6 +1655,7 @@ export function createWorld(scene, renderer, stoneMaps) {
   ];
   for (let i = 0; i < rockSpecs.length; i++) {
     const [x, z, radius, squash] = rockSpecs[i];
+    if (river.isNear(x, z, 1.6)) continue; // that one would sit in the river
     const gy = groundHeight(x, z);
     const g = makeRockGeometry(radius, 3, 3.1 + i * 1.7, squash);
     g.rotateY(rand() * TAU);
@@ -1369,6 +1668,10 @@ export function createWorld(scene, renderer, stoneMaps) {
   rocks.receiveShadow = true;
   rocks.name = 'Boulders';
   scene.add(rocks);
+
+  // ---- river water ----
+  const water = buildRiverWater();
+  scene.add(water.mesh);
 
   // ---- trees & bushes ----
   const { bark, leaves, obstacles, trees } = buildTreesAndBushes(rand);
@@ -1411,6 +1714,7 @@ export function createWorld(scene, renderer, stoneMaps) {
   // the weather channels: rain & storm wash the sky grey and dim the sun,
   // a sunbeam warms and brightens everything.
   const tintMats = [grass.material, flowers.material, leaves.material];
+  const waterMat = water.mat;
   const upVec = new THREE.Vector3(0, 1, 0);
   const beamDir = new THREE.Vector3(0, 1, 0);
   let nightLevel = 0;
@@ -1495,6 +1799,12 @@ export function createWorld(scene, renderer, stoneMaps) {
       m.uniforms.uFogDensity.value = scene.fog.density;
       m.uniforms.uWind.value = wind;
     }
+    // the river shares the foliage's time-of-day / weather tint, with its own sky glint
+    waterMat.uniforms.uTint.value.copy(s.foliage).multiply(cTint);
+    waterMat.uniforms.uFogColor.value.copy(scene.fog.color);
+    waterMat.uniforms.uFogDensity.value = scene.fog.density;
+    c1.copy(s.sky.mid).lerp(s.sky.sunCol, 0.45);
+    waterMat.uniforms.uGlint.value.copy(c1).multiplyScalar(0.82 * (1 - 0.45 * overcast) * (1 + 0.12 * beam));
     leaves.material.uniforms.uSunDir.value.copy(s.keyDir);
     motes.material.uniforms.uNight.value = Math.max(nk, overcast * 0.9);
     fireflies.material.uniforms.uNight.value = nk * (1 - 0.92 * overcast);
@@ -1534,6 +1844,8 @@ export function createWorld(scene, renderer, stoneMaps) {
     motes.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     fireflies.material.uniforms.uTime.value = time;
     fireflies.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    waterMat.uniforms.uTime.value = time;
+    waterMat.uniforms.uCamPos.value.copy(camera.position);
     // the sky follows the camera so the horizon never slides
     sky.mesh.position.copy(camera.position);
 
@@ -1567,6 +1879,8 @@ export function createWorld(scene, renderer, stoneMaps) {
     obstacles: allObstacles,
     walkObstacles, // solid things only (no stepping stones) — used by the avatar
     trees,
+    river,
+    waterMat,
     mats: { idolStoneMat, pathStoneMat, boulderMat },
     sun,
     hemi,

@@ -53,6 +53,8 @@ export function createCameraRig(camera, dom, opts = {}) {
   // ---------------- pointer: orbit, pan, pinch ----------------
   function onDown(e) {
     if (!state.enabled) return;
+    // another system (the god's hand) may claim this press, e.g. to lift a follower
+    if (opts.claimPointer && opts.claimPointer(e)) return;
     if (e.pointerType === 'mouse' && e.button === 1) e.preventDefault();
     try { dom.setPointerCapture?.(e.pointerId); } catch (err) { /* synthetic events have no active pointer */ }
     state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });

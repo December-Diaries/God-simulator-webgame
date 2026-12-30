@@ -31,6 +31,8 @@ export class Soundscape {
     this._nextDrip = 0;
     this._lastRain = -1;
     this._lastStorm = -1;
+    this.riverProx = 0;
+    this._lastRiver = -1;
   }
 
   async start() {
@@ -93,6 +95,22 @@ export class Soundscape {
     this.rumbleGain = ctx.createGain(); this.rumbleGain.gain.value = 0.0001;
     rumSrc.connect(rumLP); rumLP.connect(this.rumbleGain); this.rumbleGain.connect(this.master);
     rumSrc.start(t + 0.35);
+
+    // ---- river babble: a band of noise with a slow wobble, louder near the water ----
+    const rvSrc = ctx.createBufferSource();
+    rvSrc.buffer = noiseBuf; rvSrc.loop = true; rvSrc.playbackRate.value = 0.92;
+    const rvBP = ctx.createBiquadFilter(); rvBP.type = 'bandpass'; rvBP.frequency.value = 920; rvBP.Q.value = 0.55;
+    const rvHP = ctx.createBiquadFilter(); rvHP.type = 'highpass'; rvHP.frequency.value = 360;
+    const rvLfo = ctx.createOscillator(); rvLfo.frequency.value = 0.29;
+    const rvLfoG = ctx.createGain(); rvLfoG.gain.value = 230;
+    rvLfo.connect(rvLfoG); rvLfoG.connect(rvBP.frequency); rvLfo.start();
+    const rvLfo2 = ctx.createOscillator(); rvLfo2.frequency.value = 1.7;
+    const rvLfo2G = ctx.createGain(); rvLfo2G.gain.value = 0.28;
+    this.riverGain = ctx.createGain(); this.riverGain.gain.value = 0.0001;
+    rvLfo2.connect(rvLfo2G); rvLfo2G.connect(this.riverGain.gain); rvLfo2.start();
+    rvSrc.connect(rvBP); rvBP.connect(rvHP); rvHP.connect(this.riverGain); this.riverGain.connect(this.master);
+    const rvWet = ctx.createGain(); rvWet.gain.value = 0.3; this.riverGain.connect(rvWet); rvWet.connect(this.reverb);
+    rvSrc.start(t + 0.4);
 
     // wind: low, rolling
     const windSrc = ctx.createBufferSource();
@@ -504,6 +522,32 @@ export class Soundscape {
     setTimeout(() => { try { out.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 1400);
   }
 
+  /** Dropping someone into the river: a bright splash and a scatter of droplets. */
+  splash(strength = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.02;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf; src.playbackRate.value = 1.2;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1500, t);
+    bp.frequency.exponentialRampToValueAtTime(420, t + 0.45);
+    bp.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22 * strength, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    src.connect(bp); bp.connect(g); g.connect(this.master);
+    const wet = ctx.createGain(); wet.gain.value = 0.4; g.connect(wet); wet.connect(this.reverb);
+    src.start(t, Math.random() * 4, 0.7);
+    for (let i = 0; i < 4; i++) {
+      const dt = 0.12 + Math.random() * 0.4;
+      this._drip(t + dt, 0.9);
+    }
+    setTimeout(() => { try { g.disconnect(); wet.disconnect(); } catch (e) {} }, 900);
+  }
+
   /** A heavy log thumping into the grass. */
   thunk(strength = 1) {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;
@@ -610,6 +654,12 @@ export class Soundscape {
       this.rainGain.gain.setTargetAtTime(Math.max(0.0001, 0.115 * this.rain * (0.72 + 0.4 * this.storm)), t, 0.45);
       this.rumbleGain.gain.setTargetAtTime(Math.max(0.0001, 0.13 * this.storm), t, 0.6);
     }
+    // river babble follows how close the camera is to the water
+    if (this.riverGain && Math.abs(this.riverProx - this._lastRiver) > 0.02) {
+      this._lastRiver = this.riverProx;
+      this.riverGain.gain.setTargetAtTime(Math.max(0.0001, 0.085 * this.riverProx * (1 + 0.3 * this.rain)), t, 0.45);
+    }
+
     // individual raindrops tapping on leaves
     if (this.rain > 0.15) {
       if (this._nextDrip === 0) this._nextDrip = t + 0.05;
@@ -676,6 +726,11 @@ export class Soundscape {
   /** 0 = full day, 1 = deep night (drives crickets, birds and pad colour). */
   setNight(level) {
     this.night = Math.max(0, Math.min(1, level));
+  }
+
+  /** How close the camera is to the river (0..1): scales the river babble. */
+  setRiver(prox) {
+    this.riverProx = Math.max(0, Math.min(1, prox));
   }
 
   /** Weather channels 0..1: rain hiss + drops, storm rumble/wind; birds and crickets hush. */

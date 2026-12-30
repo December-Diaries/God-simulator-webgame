@@ -24,7 +24,7 @@ const BODY_R = 0.32;          // against round obstacles / villagers
 const FOOT_R = 0.24;          // probes on the idol's height field
 const STEP_UP = 0.28;         // tallest ledge the pilgrim climbs without hopping
 const WALL = 0.95;            // stone higher than this (robe, arms, bowl, halo) is a wall, never a perch
-const BOUND_R = 15.5;         // stay inside the meadow bowl
+const BOUND_R = 17.6;         // meadow + the near bank of the river (the god is free, the pilgrim wades)
 const GO_WALK = 0.015;        // feet sink this far into the meadow grass
 
 // Clip playback speeds. The chibi rigs have short legs (a slow natural stride),
@@ -246,6 +246,7 @@ export async function loadAvatar({ world, scene, camera, dom, sound, idolField =
     }
     const list = typeof others === 'function' ? others() : others;
     for (const v of list) {
+      if (v.held) continue; // lifted by the god: nothing at ground level to bump into
       const dx = x - otherX(v), dz = z - otherZ(v);
       const rr = 0.32 + otherR(v);
       if (dx * dx + dz * dz < rr * rr) return true;
@@ -271,6 +272,7 @@ export async function loadAvatar({ world, scene, camera, dom, sound, idolField =
     const liveOthers = typeof others === 'function' ? others() : others;
     for (let pass = 0; pass < 2; pass++) {
       for (const v of liveOthers) {
+        if (v.held) continue;
         const vx = otherX(v), vz = otherZ(v);
         const rr = 0.32 + otherR(v);
         const dx = x - vx, dz = z - vz;
