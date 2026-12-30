@@ -1,36 +1,30 @@
-// Faith & weather: prayers feed the player's store of faith; faith is spent on
-// weather miracles. Weather is three eased channels that the world, post and
-// audio layers read every frame:
+// Weather miracles: rain, sunbeam and storm as three eased channels that the
+// world, post and audio layers read every frame:
 //   rain  — gentle summer rain (0..1)
 //   storm — thunderstorm on top of the rain (0..1)
 //   beam  — a warm sunbeam breaking through (0..1)
 // plus a short lightning `flash` envelope and its direction while a storm rolls.
+// Paying for a miracle is the business of faith.js / main.js; this module only
+// keeps the sky's state and its timers.
 import * as THREE from 'three';
-import { clamp, damp } from './util.js';
+import { damp } from './util.js';
 
-export const MAX_FAITH = 100;
-export const START_FAITH = 20;
-export const FAITH_PER_PRAYER = 0.85; // faith per praying villager per second
-
-export const MIRACLES = {
-  rain: { key: 'rain', name: 'Rain', verb: 'raining', cost: 20, duration: 55, blurb: 'a soft rain over the meadow' },
-  sunbeam: { key: 'sunbeam', name: 'Sunbeam', verb: 'sunbeam', cost: 18, duration: 35, blurb: 'golden light breaks through' },
-  storm: { key: 'storm', name: 'Storm', verb: 'storm', cost: 40, duration: 45, blurb: 'thunder rolls across the sky' },
+export const WEATHER = {
+  rain: { key: 'rain', name: 'Rain', verb: 'raining', duration: 55 },
+  sunbeam: { key: 'sunbeam', name: 'Sunbeam', verb: 'sunbeam', duration: 35 },
+  storm: { key: 'storm', name: 'Storm', verb: 'storm', duration: 45 },
 };
-export const MIRACLE_ORDER = ['rain', 'sunbeam', 'storm'];
+export const WEATHER_ORDER = ['rain', 'sunbeam', 'storm'];
 
 const TARGETS = {
-  weather: { rain: 1, storm: 0, beam: 0 },
   clear: { rain: 0, storm: 0, beam: 0 },
   rain: { rain: 1, storm: 0, beam: 0 },
   storm: { rain: 1, storm: 1, beam: 0 },
   sunbeam: { rain: 0, storm: 0, beam: 1 },
 };
 
-export function createFaithWeather({ faith = START_FAITH } = {}) {
+export function createWeather() {
   const state = {
-    faith: clamp(faith, 0, MAX_FAITH),
-    max: MAX_FAITH,
     weather: 'clear',       // 'clear' | 'rain' | 'storm' | 'sunbeam'
     timeLeft: 0,
     rain: 0, storm: 0, beam: 0,  // eased channels
@@ -38,52 +32,28 @@ export function createFaithWeather({ faith = START_FAITH } = {}) {
     flashDir: new THREE.Vector3(0.3, 0.8, 0.5).normalize(),
     nextBolt: 2.4,
     flashDelay: 0,
-    totalGained: 0, totalSpent: 0,
-    lastGain: 0,
   };
 
   let onLightning = null;
-  let onCast = null;
-  let onDeny = null;
 
-  /** Prayers feed faith. Returns how much was gained this step. */
-  function addPrayers(count, dt) {
-    state.lastGain = 0;
-    if (!(count > 0) || !(dt > 0)) return 0;
-    const room = state.max - state.faith;
-    if (room <= 0) return 0;
-    const gain = Math.min(room, count * FAITH_PER_PRAYER * dt);
-    state.faith += gain;
-    state.totalGained += gain;
-    state.lastGain = gain;
-    return gain;
-  }
-
-  function canCast(type) {
-    const m = MIRACLES[type];
-    return !!m && state.faith >= m.cost;
-  }
-
-  /** Spend faith to summon a weather miracle. Returns true when it took. */
+  /** Start (or switch to) a weather. Payment happens in main.js. */
   function cast(type) {
-    const m = MIRACLES[type];
+    const m = WEATHER[type];
     if (!m) return false;
-    if (state.faith < m.cost) {
-      if (onDeny) onDeny(type, m);
-      return false;
-    }
-    state.faith -= m.cost;
-    state.totalSpent += m.cost;
     state.weather = type;
     state.timeLeft = m.duration;
     if (type === 'storm') state.nextBolt = 1.6 + Math.random() * 1.8;
-    if (onCast) onCast(type, m);
     return true;
+  }
+
+  function clear() {
+    state.weather = 'clear';
+    state.timeLeft = 0;
   }
 
   /** Debug / ?weather= flag: jump straight to a weather at full strength. */
   function setWeatherInstant(type, hold = true) {
-    const m = MIRACLES[type];
+    const m = WEATHER[type];
     state.weather = m ? type : 'clear';
     state.timeLeft = m ? (hold ? m.duration : 0) : 0;
     const t = TARGETS[state.weather];
@@ -122,7 +92,7 @@ export function createFaithWeather({ faith = START_FAITH } = {}) {
         state.flash = 1;
         state.flashDelay = 0.09 + Math.random() * 0.06;
         const az = Math.random() * Math.PI * 2;
-        const el = 0.45 + Math.random() * 0.55; // radians above the horizon
+        const el = 0.45 + Math.random() * 0.55;
         state.flashDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
         if (onLightning) onLightning(state.flashDir, 0.25 + Math.random() * 0.5, 0.8 + Math.random() * 0.35);
       }
@@ -133,11 +103,7 @@ export function createFaithWeather({ faith = START_FAITH } = {}) {
 
   return {
     state,
-    update, addPrayers, canCast, cast, setWeatherInstant,
-    get faith() { return state.faith; },
-    set faith(v) { state.faith = clamp(v, 0, MAX_FAITH); },
+    update, cast, clear, setWeatherInstant,
     set onLightning(fn) { onLightning = fn; },
-    set onCast(fn) { onCast = fn; },
-    set onDeny(fn) { onDeny = fn; },
   };
 }

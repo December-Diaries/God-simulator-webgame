@@ -287,6 +287,35 @@ html, body {
 .mode-btn.avatar .ico-sky { display: block; }
 .mode-btn.avatar kbd { border-color: rgba(255, 240, 218, 0.34); background: rgba(255, 246, 230, 0.14); color: rgba(255, 246, 230, 0.86); }
 
+/* "skip the story" pill, only during the opening cutscene */
+.cutskip {
+  position: fixed;
+  right: max(22px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 25;
+  appearance: none;
+  padding: 8px 16px 7px;
+  border-radius: 999px;
+  background: rgba(30, 22, 14, 0.36);
+  border: 1px solid rgba(255, 240, 214, 0.26);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: rgba(255, 244, 226, 0.86);
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 15px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.6s ease, visibility 0.6s, background 0.25s ease;
+}
+.cutskip.on { opacity: 1; visibility: visible; pointer-events: auto; }
+.cutskip:hover { background: rgba(46, 32, 18, 0.56); }
+.cutskip:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 3px; }
+
 /* brief cream bloom when changing view */
 .flash {
   position: fixed;
@@ -349,58 +378,89 @@ html, body {
 .sound-btn.muted { color: rgba(255, 246, 228, 0.62); }
 
 /* ------------------------------------------------------------------ */
-/*  Faith & weather miracles                                           */
+/*  Faith, Faith Points, follower & powers                             */
 /* ------------------------------------------------------------------ */
 .powers {
   position: absolute;
-  top: max(24px, env(safe-area-inset-top));
-  left: max(22px, env(safe-area-inset-left));
+  top: max(22px, env(safe-area-inset-top));
+  left: max(20px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  width: 172px;
+  gap: 8px;
+  width: 204px;
   pointer-events: none;
   color: #fff6e4;
 }
-.faith {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 12px 8px 10px;
-  border-radius: 16px;
+.faith-card, .points-card, .follower-card {
   background: rgba(46, 32, 18, 0.30);
   border: 1px solid rgba(255, 244, 224, 0.22);
   backdrop-filter: blur(8px) saturate(1.1);
   -webkit-backdrop-filter: blur(8px) saturate(1.1);
+}
+.faith-card {
+  padding: 9px 12px 11px 11px;
+  border-radius: 16px;
   transition: box-shadow 0.4s ease;
 }
-.faith-mark {
-  color: var(--amber-glow);
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 auto;
-  filter: drop-shadow(0 0 8px rgba(255, 182, 89, 0.55));
+.powers.charging .faith-card { box-shadow: 0 0 0 1px rgba(255, 214, 140, 0.42), 0 0 20px rgba(255, 178, 80, 0.3); }
+.powers.spent .faith-card { box-shadow: 0 0 0 1px rgba(255, 214, 140, 0.25); }
+.powers.deny .faith-card { animation: faithDeny 0.4s ease; }
+@keyframes faithDeny {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
 }
-.faith-body { flex: 1; min-width: 0; }
-.faith-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 5px; }
-.faith-name {
+.faith-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.faith-title {
   font-family: var(--serif);
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: 0.05em;
   line-height: 1;
   color: #fff6e4;
 }
+.faith-tier {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+  color: rgba(255, 232, 194, 0.86);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.faith-main { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+.faith-sigil {
+  color: var(--amber-glow);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 0 8px rgba(255, 182, 89, 0.55));
+}
 .faith-num {
-  font-family: var(--sans);
-  font-size: 11px;
+  font-family: var(--serif);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  color: #ffe2b4;
+  font-size: 29px;
+  line-height: 0.9;
+  color: #fff3dc;
+  text-shadow: 0 0 16px rgba(255, 180, 90, 0.35);
+  min-width: 30px;
+}
+.faith-next {
+  margin-left: auto;
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 232, 200, 0.7);
+  white-space: nowrap;
 }
 .faith-bar {
+  margin-top: 7px;
   height: 5px;
   border-radius: 99px;
   background: rgba(255, 244, 224, 0.18);
@@ -409,26 +469,92 @@ html, body {
 .faith-fill {
   display: block;
   height: 100%;
-  width: 20%;
+  width: 0%;
   border-radius: 99px;
-  background: linear-gradient(90deg, #ffc66e, #ffe7b4);
+  background: linear-gradient(90deg, #ffb75e, #ffe4ad);
   box-shadow: 0 0 10px rgba(255, 190, 90, 0.65);
-  transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.powers.charging .faith { box-shadow: 0 0 0 1px rgba(255, 214, 140, 0.38), 0 0 18px rgba(255, 178, 80, 0.28); }
-.powers.spent .faith { box-shadow: 0 0 0 2px rgba(255, 205, 130, 0.62), 0 0 24px rgba(255, 178, 80, 0.45); }
-.powers.deny .faith { animation: faithDeny 0.4s ease; }
-@keyframes faithDeny {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-4px); }
-  75% { transform: translateX(4px); }
+.points-card { padding: 7px 12px 9px 11px; border-radius: 13px; }
+.points-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.points-name {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: rgba(255, 236, 206, 0.82);
 }
-.weather-row { display: flex; gap: 9px; padding-left: 2px; }
-.weather-btn {
+.points-val { font-size: 11px; color: rgba(255, 246, 230, 0.88); white-space: nowrap; }
+.points-val b { font-weight: 600; font-size: 13px; color: #fff3dc; letter-spacing: 0.02em; }
+.points-val em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 500;
+  color: #ffd894;
+  margin-left: 5px;
+  letter-spacing: 0.02em;
+}
+.points-bar { margin-top: 5px; height: 4px; border-radius: 99px; background: rgba(255, 244, 224, 0.16); overflow: hidden; }
+.points-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ffd98a, #fff1cf);
+  transition: width 0.25s linear;
+}
+.follower-card { padding: 7px 12px 8px 11px; border-radius: 13px; }
+.follower-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.follower-name {
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 14.5px;
+  letter-spacing: 0.03em;
+  color: #fff3e0;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.follower-act {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.07em;
+  color: rgba(255, 232, 200, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 auto;
+  text-align: right;
+}
+.dev-row { display: flex; align-items: center; gap: 7px; margin-top: 5px; }
+.dev-label {
+  font-family: var(--sans);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(255, 236, 206, 0.72);
+  flex: 0 0 auto;
+}
+.dev-bar { flex: 1; height: 4px; border-radius: 99px; background: rgba(255, 244, 224, 0.16); overflow: hidden; }
+.dev-bar span {
+  display: block;
+  height: 100%;
+  width: 8%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ffcf8a, #fff0d4);
+  transition: width 0.45s ease;
+}
+.dev-num { font-family: var(--sans); font-size: 9.5px; font-weight: 600; color: #ffe2b4; min-width: 30px; text-align: right; }
+
+.abilities { display: flex; gap: 7px; padding-left: 1px; margin-top: 1px; }
+.ability {
   pointer-events: auto;
   position: relative;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -438,20 +564,23 @@ html, body {
   text-shadow: none;
   cursor: pointer;
   box-shadow: 0 8px 18px -10px rgba(40, 24, 8, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.75);
-  transition: transform 0.25s ease, opacity 0.35s ease, box-shadow 0.3s ease, background 0.35s ease, color 0.35s ease;
+  transition: transform 0.25s ease, opacity 0.35s ease, box-shadow 0.3s ease, background 0.35s ease, color 0.35s ease, filter 0.35s ease;
 }
-.weather-btn:hover:not(:disabled) {
+.ability:hover:not(:disabled) {
   transform: translateY(-2px);
   box-shadow: 0 11px 20px -10px rgba(40, 24, 8, 0.65), 0 0 0 4px rgba(255, 190, 110, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
-.weather-btn:active:not(:disabled) { transform: translateY(0) scale(0.96); }
-.weather-btn:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 3px; }
-.weather-btn:disabled { opacity: 0.4; cursor: default; filter: saturate(0.55); }
-.wx-cost {
+.ability:active:not(:disabled) { transform: translateY(0) scale(0.96); }
+.ability:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 3px; }
+.ability:disabled { cursor: default; }
+.ability.poor { opacity: 0.46; filter: saturate(0.55); }
+.ability.locked { opacity: 0.42; filter: saturate(0.35) brightness(0.9); }
+.ability.locked:hover { transform: none; box-shadow: 0 8px 18px -10px rgba(40, 24, 8, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.75); }
+.ab-cost {
   position: absolute;
-  right: -5px;
+  right: -4px;
   bottom: -4px;
-  min-width: 19px;
+  min-width: 18px;
   height: 15px;
   padding: 1px 4px 0;
   border-radius: 99px;
@@ -466,7 +595,17 @@ html, body {
   place-items: center;
   text-shadow: none;
 }
-.weather-btn.active {
+.ab-lock {
+  display: none;
+  position: absolute;
+  inset: 0;
+  place-items: center;
+  color: rgba(59, 44, 32, 0.9);
+  filter: drop-shadow(0 1px 0 rgba(255, 246, 230, 0.6));
+}
+.ability.locked .ab-lock { display: grid; }
+.ability.locked > svg:first-child { opacity: 0.25; }
+.ability.active {
   background: rgba(46, 32, 18, 0.38);
   color: #fff6e4;
   border-color: rgba(255, 244, 224, 0.32);
@@ -474,7 +613,13 @@ html, body {
   backdrop-filter: blur(8px) saturate(1.1);
   -webkit-backdrop-filter: blur(8px) saturate(1.1);
 }
-.weather-btn.active .wx-cost { background: rgba(255, 236, 200, 0.94); color: var(--ink); }
+.ability.active .ab-cost { background: rgba(255, 236, 200, 0.94); color: var(--ink); }
+.ability.flash { animation: abilityPop 0.55s ease; }
+@keyframes abilityPop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.22); box-shadow: 0 0 0 6px rgba(255, 200, 120, 0.45), 0 0 26px rgba(255, 180, 80, 0.7); }
+  100% { transform: scale(1); }
+}
 .weather-state {
   font-family: var(--serif);
   font-style: italic;
@@ -487,10 +632,86 @@ html, body {
   min-height: 18px;
 }
 
+/* guidance line: a soft nudge from the god's own thoughts */
+.guidance {
+  position: absolute;
+  left: 50%;
+  top: clamp(104px, 14.5vh, 128px);
+  transform: translate(-50%, -6px);
+  max-width: min(620px, calc(100vw - 40px));
+  padding: 7px 20px;
+  border-radius: 999px;
+  background: rgba(40, 28, 16, 0.30);
+  border: 1px solid rgba(255, 240, 214, 0.16);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(16px, 1.6vw, 19.5px);
+  letter-spacing: 0.025em;
+  text-align: center;
+  color: #ffefd2;
+  text-shadow: 0 1px 12px rgba(40, 24, 8, 0.6);
+  opacity: 0;
+  transition: opacity 0.9s ease, transform 0.9s ease;
+  pointer-events: none;
+}
+.guidance.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* tier-up banner */
+.toast {
+  position: absolute;
+  left: 50%;
+  top: clamp(168px, 22.5vh, 214px);
+  transform: translate(-50%, 10px) scale(0.98);
+  text-align: center;
+  padding: 14px 34px 15px;
+  border-radius: 22px;
+  background: radial-gradient(120% 140% at 50% 0%, rgba(60, 40, 20, 0.55), rgba(32, 22, 12, 0.42));
+  border: 1px solid rgba(255, 224, 170, 0.35);
+  box-shadow: 0 18px 44px -18px rgba(20, 12, 4, 0.8), 0 0 34px rgba(255, 180, 90, 0.16);
+  backdrop-filter: blur(8px) saturate(1.1);
+  -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.6s;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0) scale(1); }
+.toast-kicker {
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: #ffcf86;
+  margin-bottom: 4px;
+}
+.toast-title {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: clamp(24px, 2.8vw, 32px);
+  letter-spacing: 0.03em;
+  line-height: 1.05;
+  color: #fff6e4;
+  text-shadow: 0 0 22px rgba(255, 180, 90, 0.45);
+}
+.toast-sub {
+  margin-top: 5px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(14px, 1.4vw, 17px);
+  letter-spacing: 0.03em;
+  color: #ffe5bd;
+}
+
 .prayer-note {
   position: absolute;
   left: 50%;
-  bottom: clamp(86px, 13vh, 128px);
+  bottom: clamp(160px, 21vh, 192px);
   transform: translate(-50%, 8px);
   display: flex;
   align-items: center;
@@ -516,24 +737,9 @@ html, body {
 }
 @keyframes sparkSpin { to { transform: rotate(360deg); } }
 
-.fatal {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 32px;
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--serif);
-  font-size: 22px;
-  text-align: center;
-}
-.fatal[hidden] { display: none; }
-
 /* nothing in the HUD should catch clicks while the HUD is still hidden */
 .hud:not(.visible) .mode-btn,
-.hud:not(.visible) .weather-btn,
+.hud:not(.visible) .ability,
 .hud:not(.visible) .sound-btn { pointer-events: none; }
 
 @media (max-width: 760px) {
@@ -541,13 +747,23 @@ html, body {
 }
 @media (max-width: 700px) {
   /* below the centred wordmark, a compact column */
-  .powers { top: max(96px, calc(env(safe-area-inset-top) + 84px)); left: max(10px, env(safe-area-inset-left)); width: 148px; gap: 7px; }
-  .faith { padding: 6px 10px 6px 8px; border-radius: 13px; gap: 7px; }
-  .faith-name { font-size: 14px; }
-  .weather-row { gap: 7px; }
-  .weather-btn { width: 38px; height: 38px; }
-  .wx-cost { min-width: 17px; height: 14px; font-size: 8px; right: -4px; bottom: -3px; }
+  .powers { top: max(84px, calc(env(safe-area-inset-top) + 72px)); left: max(8px, env(safe-area-inset-left)); width: 164px; gap: 6px; }
+  .faith-card { padding: 7px 10px 8px 9px; border-radius: 13px; }
+  .faith-title { font-size: 15px; }
+  .faith-tier { font-size: 11px; }
+  .faith-num { font-size: 24px; min-width: 24px; }
+  .faith-next { font-size: 8.5px; }
+  .points-card, .follower-card { padding: 6px 10px 7px 9px; border-radius: 11px; }
+  .follower-name { font-size: 13px; }
+  .abilities { gap: 6px; }
+  .ability { width: 34px; height: 34px; }
+  .ability svg { width: 16px; height: 16px; }
+  .ab-cost { min-width: 16px; height: 13px; font-size: 7.5px; right: -3px; bottom: -3px; }
   .weather-state { font-size: 13px; padding-left: 2px; }
+  /* on phones the guidance line goes back above the bottom bar */
+  .guidance { top: auto; bottom: clamp(112px, 16vh, 140px); transform: translate(-50%, 6px); font-size: 15px; padding: 6px 14px; white-space: normal; width: max-content; }
+  .guidance.on { transform: translate(-50%, 0); }
+  .toast { top: 78px; padding: 11px 22px 12px; }
 }
 @media (max-width: 640px) {
   .hint { font-size: 10.5px; letter-spacing: 0.1em; padding: 8px 14px 8px 11px; }
@@ -555,10 +771,10 @@ html, body {
   .sound-btn { width: 36px; height: 36px; }
   .mode-btn { height: 36px; font-size: 16px; }
   .mode-btn kbd { display: none; }
-  .prayer-note { bottom: clamp(104px, 17vh, 148px); }
+  .prayer-note { bottom: clamp(150px, 22vh, 188px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .veil-mark, .prayer-note .spark, .veil-dot, .powers.deny .faith { animation: none; }
+  .veil-mark, .prayer-note .spark, .veil-dot, .powers.deny .faith-card, .ability.flash { animation: none; }
   .flash.on { animation-duration: 0.35s; }
-  .faith-fill { transition-duration: 0.1s; }
+  .faith-fill, .points-fill, .dev-bar span { transition-duration: 0.1s; }
 }

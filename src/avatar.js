@@ -2,7 +2,7 @@
 // walk the clearing at ground level. Third-person follow camera, camera-relative
 // WASD movement, run and a short hop.
 //
-// Collision: trees, bushes, boulders and villagers are round keep-out circles;
+// Collision: trees, bushes, boulders and other characters are round keep-out circles;
 // the idol is its own rasterised height field (see heightfield.js), so the
 // pilgrim can climb the plinth tiers, stand on them and be stopped only by
 // stone that is really there — never by an invisible ring of air.
@@ -53,7 +53,7 @@ for (let i = 0; i < 8; i++) PROBE_DIRS.push([Math.cos((i / 8) * Math.PI * 2), Ma
 // tighter ring under the toes, used to feel the next step / tier before the centre reaches it
 const TOE_R = 0.17;
 
-export async function loadAvatar({ world, scene, camera, dom, sound, villagers, idolField = null }) {
+export async function loadAvatar({ world, scene, camera, dom, sound, idolField = null, others = [] }) {
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync(MODEL_URL);
   const root = gltf.scene;
@@ -127,9 +127,8 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers, 
   state.camY = pos.y + CAM.lookH;
   anim.play('Idle', { fade: 0 });
 
-  // villagers treat the pilgrim as a moving obstacle
+  // other characters (the follower, future villagers) steer around this blocker
   const blocker = { x: pos.x, z: pos.z, r: BODY_R + 0.04 };
-  villagers.setBlockers([blocker]);
 
   // ---------------- input ----------------
   const keys = new Set();
@@ -238,14 +237,14 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers, 
     return false;
   }
 
-  // Round keep-out circles: solid rocks/trees and the villagers.
+  // Round keep-out circles: solid rocks/trees and other characters.
   function circleBlocked(x, z) {
     for (const o of (world.walkObstacles || world.obstacles)) {
       const dx = x - o.x, dz = z - o.z;
       const rr = o.r + 0.26;
       if (dx * dx + dz * dz < rr * rr) return true;
     }
-    for (const v of villagers.villagers) {
+    for (const v of others) {
       const dx = x - v.pos.x, dz = z - v.pos.z;
       if (dx * dx + dz * dz < 0.58 * 0.58) return true;
     }
@@ -263,7 +262,7 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers, 
     }
     // gentle radial settle for people who walked into us, then the meadow edge
     for (let pass = 0; pass < 2; pass++) {
-      for (const v of villagers.villagers) {
+      for (const v of others) {
         const dx = x - v.pos.x, dz = z - v.pos.z;
         const d2 = dx * dx + dz * dz;
         if (d2 < 0.58 * 0.58 && d2 > 1e-8) {

@@ -1,0 +1,555 @@
+// The first follower: one KayKit wanderer who finds the idol, becomes a
+// believer (marked by a small golden halo), and lives a small life in the
+// clearing. They get hungry, gather the timber the god fells, raise a shelter
+// from it, milk the cattle the god sends, take shelter from rain under their
+// roof, sleep at night, and pray at the idol.
+//
+// Their `devotion` (0..1) is what feeds Faith (see faith.js): it grows when
+// their needs are met and they pray, and falls when they are hungry or left
+// out in the rain.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Anim, STRIP } from './villagers.js';
+import { clamp, dampAngle, rng, TAU } from './util.js';
+import { createNav } from './nav.js';
+import { makeLogMesh } from './homestead.js';
+
+const MODEL_URL = './models/villagers/Rogue_Hooded.glb';
+const HEIGHT = 1.23;
+const TINT = [1.04, 0.95, 0.84];
+
+export const PRAY_SPOT = { x: 0.12, z: 3.05 };
+
+const WALK_SPEED = 1.0;
+const WALK_TS = 1.32;
+const HUNGER_RATE = 0.0115;    // 0 → 1 in ~87 s awake
+const FOOD_HUNGRY = 0.6;       // where they start looking for a cow
+const PRAY_EVERY = 26;         // seconds between prayer visits
+const PRAY_FOR = 5.6;
+const NO_PROGRESS = 0.5;
+const BLOCK_CONFIRM = 0.6;
+
+export async function loadFollower({ world, scene, idolField = null, asFollower = true, start = PRAY_SPOT }) {
+  const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
+  const root = gltf.scene;
+
+  // same bind-pose measuring as the rest of the cast
+  const box = new THREE.Box3().setFromObject(root);
+  const bindH = Math.max(0.5, box.max.y - box.min.y);
+  root.scale.setScalar(HEIGHT / bindH);
+
+  const toRemove = [];
+  const matCache = new Map();
+  root.traverse((o) => {
+    if (STRIP.test(o.name)) { toRemove.push(o); return; }
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const cloned = mats.map((m) => {
+      if (matCache.has(m)) return matCache.get(m);
+      const c = m.clone();
+      c.color = c.color.clone().multiply(new THREE.Color(...TINT));
+      c.roughness = 0.86;
+      c.metalness = 0.0;
+      c.envMapIntensity = 0.45;
+      if ('sheen' in c) { c.sheen = 0.35; c.sheenRoughness = 0.8; c.sheenColor = new THREE.Color('#ffe2bf'); }
+      matCache.set(m, c);
+      return c;
+    });
+    o.material = Array.isArray(o.material) ? cloned : cloned[0];
+  });
+  for (const o of toRemove) o.removeFromParent();
+
+  const group = new THREE.Group();
+  group.name = 'Follower';
+  group.add(root);
+  scene.add(group);
+  const pos = group.position;
+
+  const anim = new Anim(new THREE.AnimationMixer(root), gltf.animations);
+
+  // ---------------- the follower's mark: a small floating halo ----------------
+  const mark = new THREE.Group();
+  {
+    const haloMat = new THREE.MeshBasicMaterial({ color: '#ffd98a', toneMapped: false, fog: false });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.021, 8, 28), haloMat);
+    ring.rotation.x = Math.PI / 2;
+    mark.add(ring);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), haloMat);
+    gem.position.set(0, 0, 0.16);
+    mark.add(gem);
+    // soft radial glow behind the ring
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const c2 = cv.getContext('2d');
+    const grd = c2.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,222,150,0.55)');
+    grd.addColorStop(0.35, 'rgba(255,190,90,0.2)');
+    grd.addColorStop(1, 'rgba(255,180,80,0)');
+    c2.fillStyle = grd;
+    c2.fillRect(0, 0, 64, 64);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, opacity: 0.7,
+    }));
+    spr.scale.set(0.52, 0.52, 1);
+    mark.add(spr);
+    mark.position.set(0, 1.52, 0);
+    mark.visible = false;
+    group.add(mark);
+  }
+
+  // log carried over the shoulder (hidden unless carrying)
+  const carryMesh = makeLogMesh(0.72, 0.1);
+  carryMesh.position.set(0.16, 1.12, -0.14);
+  carryMesh.rotation.set(0.35, 0.25, 0.55);
+  carryMesh.visible = false;
+  group.add(carryMesh);
+
+  // ---------------- state ----------------
+  const nav = createNav({
+    half: 10.6, cell: 0.42,
+    obstacles: world.obstacles.filter((o) => !o.slab && !o.rest),
+    idolField,
+  });
+
+  const y0 = Math.atan2(-start.x, -start.z); // facing the idol
+  const S = {
+    state: 'think', thinkT: 0.4,
+    task: null, act: null,
+    path: null, pathI: 0, navGoal: null,
+    paused: false, blockedT: 0, wpIdx: -1, wpBestD: Infinity, wpT: 0,
+    stuck: 0, lastCheck: { x: 0, z: 0 }, repaths: 0,
+    script: null, scriptDone: true,
+    yaw: y0, targetYaw: y0,
+    devotion: asFollower ? 0.08 : 0,
+    hunger: 0.22,
+    isFollower: asFollower,
+    carrying: false,
+    praying: false,
+    sheltered: false,
+    sincePray: 10,
+    activity: 'looking around',
+    emitT: 0,
+  };
+  pos.set(start.x, world.groundHeight(start.x, start.z) - 0.015, start.z);
+  group.rotation.y = y0;
+  mark.visible = asFollower;
+  anim.play('Idle', { fade: 0 });
+  S.lastCheck.x = pos.x; S.lastCheck.z = pos.z;
+
+  let blockers = [];
+  let onEvent = null;
+  const emit = (name, data) => { if (onEvent) onEvent(name, data); };
+
+  // ---------------- path helpers ----------------
+  function planPath() {
+    if (!S.task || !S.task.target) { S.path = null; return; }
+    const res = nav.findPath(pos.x, pos.z, S.task.target.x, S.task.target.z, blockers, 0.46, 0.45);
+    S.path = res.points;
+    S.pathI = 0;
+    S.navGoal = res.goal;
+    S.wpIdx = -1; S.wpBestD = Infinity; S.wpT = 0;
+  }
+
+  function playWalk() {
+    anim.play('Walking_A', { fade: 0.24, timeScale: WALK_TS });
+  }
+
+  function enterThink(delay = 0.4) {
+    S.state = 'think';
+    S.thinkT = delay;
+    S.act = null;
+    S.task = null;
+    S.path = null;
+    S.paused = false; S.blockedT = 0;
+    anim.play('Idle', { fade: 0.3 });
+  }
+
+  function faceTowards(x, z) {
+    S.targetYaw = Math.atan2(x - pos.x, z - pos.z);
+  }
+
+  // ---------------- choosing what to do ----------------
+  function pickWanderSpot(env) {
+    const shelter = env.homestead.site;
+    for (let k = 0; k < 28; k++) {
+      const a = Math.random() * TAU;
+      const r = 3.55 + Math.random() * 2.2;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (Math.hypot(x - shelter.x, z - shelter.z) < 1.7) continue;
+      if (Math.hypot(x - PRAY_SPOT.x, z - PRAY_SPOT.z) < 0.7) continue;
+      let bad = false;
+      for (const o of world.obstacles) {
+        if (o.slab) continue;
+        if (Math.hypot(x - o.x, z - o.z) < o.r + 0.75) { bad = true; break; }
+      }
+      if (bad) continue;
+      return { x, z };
+    }
+    return { x: PRAY_SPOT.x + 1.2, z: PRAY_SPOT.z + 1.2 };
+  }
+
+  function chooseTask(env) {
+    const { wx, night, homestead, cattle } = env;
+    const wet = wx.rain > 0.3 || wx.storm > 0.15;
+    if (S.carrying) {
+      return { type: 'deliver', target: { x: homestead.door.x, z: homestead.door.z } };
+    }
+    if (S.hunger > FOOD_HUNGRY) {
+      const cow = cattle.nearestReady(pos.x, pos.z);
+      if (cow) return { type: 'eat', cow, target: { x: cow.pos.x, z: cow.pos.z } };
+    }
+    if (wet && homestead.built) {
+      return { type: 'shelter', target: { x: homestead.inside.x, z: homestead.inside.z } };
+    }
+    if (!homestead.built && homestead.logs.length) {
+      let best = null, bd = 1e9;
+      for (const l of homestead.logs) {
+        if (l.state !== 'rest' || l.claimed) continue;
+        const d = Math.hypot(l.x - pos.x, l.z - pos.z);
+        if (d < bd) { bd = d; best = l; }
+      }
+      if (best) return { type: 'getLog', log: best, target: { x: best.x, z: best.z } };
+    }
+    if (night > 0.55 && homestead.built) {
+      return { type: 'sleep', target: { x: homestead.inside.x, z: homestead.inside.z } };
+    }
+    if (S.sincePray > PRAY_EVERY && wx.rain < 0.35) {
+      return { type: 'pray', target: { x: PRAY_SPOT.x, z: PRAY_SPOT.z } };
+    }
+    return { type: 'wander', target: pickWanderSpot(env) };
+  }
+
+  function startTask(task) {
+    if (!task) { enterThink(0.4); return; }
+    S.task = task;
+    S.state = 'walk';
+    S.paused = false; S.blockedT = 0;
+    S.stuck = 0; S.lastCheck.x = pos.x; S.lastCheck.z = pos.z;
+    planPath();
+    playWalk();
+  }
+
+  // ---------------- timed activities ----------------
+  function beginAct(type, dur, clip, { loop = false, clampEnd = true, timeScale = 1 } = {}) {
+    S.state = 'act';
+    S.act = { type, t: 0, dur, clip };
+    anim.play(clip, { fade: 0.22, loop, clampEnd, timeScale, restart: true });
+  }
+
+  function startArrivalAct(env) {
+    const t = S.task;
+    if (t.type === 'getLog') {
+      faceTowards(t.log.x, t.log.z);
+      beginAct('pickLog', Math.min(1.3, Math.max(0.85, anim.duration('PickUp') - 0.1)), 'PickUp');
+    } else if (t.type === 'deliver') {
+      faceTowards(env.homestead.site.x, env.homestead.site.z);
+      beginAct('deposit', Math.max(0.85, Math.min(1.35, anim.duration('Interact') - 0.1)), 'Interact');
+    } else if (t.type === 'eat') {
+      faceTowards(t.cow.pos.x, t.cow.pos.z);
+      beginAct('eat', 2.0, 'Use_Item');
+    } else if (t.type === 'pray') {
+      faceTowards(0, 0);
+      S.praying = true;
+      S.sincePray = 0;
+      emit('prayStart');
+      beginAct('pray', PRAY_FOR, 'Spellcast_Raise', { loop: true, clampEnd: false, timeScale: 0.92 });
+    } else if (t.type === 'shelter') {
+      S.targetYaw = env.homestead.site.yaw; // face out of the hut, toward the idol
+      beginAct('shelter', 0.2, 'Idle', { loop: true });
+    } else if (t.type === 'sleep') {
+      beginAct('sleep', 0.2, 'Sit_Floor_Idle', { loop: true });
+      S.targetYaw = env.homestead.site.yaw + 0.5;
+    } else { // wander
+      const d = 1.2 + Math.random() * 2.2;
+      beginAct('idle', d, 'Idle', { loop: true });
+    }
+  }
+
+  function finishAct(env) {
+    const a = S.act, t = S.task;
+    if (!a) return;
+    if (a.type === 'pickLog') {
+      if (t && t.log) {
+        if (env.homestead.takeLog(t.log)) {
+          S.carrying = true;
+          S.devotion = clamp(S.devotion + 0.02, 0, 1);
+          emit('pickup');
+        }
+      }
+      enterThink(0.1);
+    } else if (a.type === 'deposit') {
+      S.carrying = false;
+      const res = env.homestead.deliverLog();
+      S.devotion = clamp(S.devotion + (res.complete ? 0.11 : 0.035), 0, 1);
+      emit('deposit', res);
+      if (res.complete) emit('built');
+      enterThink(0.45);
+    } else if (a.type === 'eat') {
+      if (t && t.cow) env.cattle.tend(t.cow);
+      S.hunger = 0.05;
+      S.devotion = clamp(S.devotion + 0.06, 0, 1);
+      emit('eat');
+      enterThink(0.5);
+    } else if (a.type === 'pray') {
+      S.praying = false;
+      S.devotion = clamp(S.devotion + 0.085, 0, 1);
+      emit('pray');
+      enterThink(0.35);
+    } else {
+      if (a.type === 'sleep' || a.type === 'shelter') { S.praying = false; }
+      enterThink(0.25 + Math.random() * 0.3);
+    }
+  }
+
+  // Something worth breaking off a stroll for? (timber waiting, rain with a roof to
+  // shelter under, or real hunger when a cow is ready)
+  function urgent(env) {
+    const { wx, homestead, cattle } = env;
+    if (homestead.logs.some((l) => l.state === 'rest' && !l.claimed) && !homestead.built) return true;
+    if ((wx.rain > 0.3 || wx.storm > 0.15) && homestead.built) return true;
+    if (S.hunger > 0.72 && cattle.nearestReady(pos.x, pos.z)) return true;
+    return false;
+  }
+
+  // ---------------- per-frame AI ----------------
+  function walkUpdate(dt, env) {
+    const task = S.task;
+    if (!task) { enterThink(0.2); return; }
+    if (task.type === 'wander' && urgent(env)) { enterThink(0.15); return; }
+    // moving cows: follow them with the route when they drift away
+    if (task.type === 'eat' && task.cow) {
+      const cow = task.cow;
+      if (!cow.ready && !(Math.hypot(pos.x - cow.pos.x, pos.z - cow.pos.z) < 1.25)) { enterThink(0.3); return; }
+      if (Math.hypot(cow.pos.x - task.target.x, cow.pos.z - task.target.z) > 0.7) {
+        task.target.x = cow.pos.x; task.target.z = cow.pos.z;
+        if (!S.paused) planPath();
+      }
+    }
+
+    // arrival checks
+    let arrived = false;
+    const dGoal = S.navGoal ? Math.hypot(pos.x - S.navGoal.x, pos.z - S.navGoal.z) : 1e9;
+    if (task.type === 'eat') arrived = Math.hypot(pos.x - task.cow.pos.x, pos.z - task.cow.pos.z) < 1.05 || dGoal < 0.28;
+    else if (task.type === 'getLog') arrived = dGoal < 0.28;
+    else if (task.type === 'deliver' || task.type === 'shelter' || task.type === 'sleep') arrived = dGoal < 0.32;
+    else if (task.type === 'pray') arrived = dGoal < 0.24;
+    else arrived = dGoal < 0.3;
+    if (arrived) { S.paused = false; S.blockedT = 0; startArrivalAct(env); return; }
+
+    if (S.paused) {
+      S.blockedT += dt;
+      if (S.blockedT >= BLOCK_CONFIRM) {
+        S.paused = false; S.blockedT = 0; S.repaths++;
+        planPath();
+        playWalk();
+      }
+    } else {
+      // follow the planned waypoints
+      let tx = task.target.x, tz = task.target.z;
+      if (S.path && S.path.length) {
+        while (S.pathI < S.path.length - 1) {
+          const wp = S.path[S.pathI];
+          if (Math.hypot(wp.x - pos.x, wp.z - pos.z) < 0.32) S.pathI++;
+          else break;
+        }
+        const wp = S.path[Math.min(S.pathI, S.path.length - 1)];
+        tx = wp.x; tz = wp.z;
+      }
+      const wi = S.path ? Math.min(S.pathI, S.path.length - 1) : 0;
+      if (wi !== S.wpIdx) { S.wpIdx = wi; S.wpBestD = Infinity; S.wpT = 0; }
+      const sx = tx - pos.x, sz = tz - pos.z;
+      const sd = Math.hypot(sx, sz) || 1e-4;
+      const step = Math.min(sd, WALK_SPEED * dt);
+      const ox = pos.x, oz = pos.z;
+      pos.x = ox + (sx / sd) * step;
+      pos.z = oz + (sz / sd) * step;
+      // stay inside the working meadow
+      const rr = Math.hypot(pos.x, pos.z);
+      if (rr > 10.2) { pos.x *= 10.2 / rr; pos.z *= 10.2 / rr; }
+      if (step > 0.004) S.targetYaw = Math.atan2(pos.x - ox, pos.z - oz);
+      // blocked manners: only stop & reroute after no progress toward the waypoint
+      const dWp = Math.hypot(tx - pos.x, tz - pos.z);
+      if (dWp < S.wpBestD - 0.04) { S.wpBestD = dWp; S.wpT = 0; }
+      else {
+        S.wpT += dt;
+        if (S.wpT > NO_PROGRESS) {
+          S.paused = true; S.blockedT = 0;
+          faceTowards(tx, tz);
+          anim.play('Idle', { fade: 0.2 });
+        }
+      }
+    }
+
+    // give up gracefully after a long time wedged
+    S.stuck += dt;
+    if (Math.hypot(pos.x - S.lastCheck.x, pos.z - S.lastCheck.z) > 0.3) {
+      S.lastCheck.x = pos.x; S.lastCheck.z = pos.z; S.stuck = 0;
+    }
+    if (S.stuck > 3.6) { S.stuck = 0; S.paused = false; enterThink(0.5); }
+  }
+
+  function actUpdate(dt, env) {
+    const a = S.act;
+    if (!a) { enterThink(0.2); return; }
+    a.t += dt;
+    const wx = env.wx;
+    if (a.type === 'idle' && S.task && S.task.type === 'wander' && urgent(env)) { enterThink(0.15); return; }
+    if (a.type === 'shelter' && !(wx.rain > 0.14 || wx.storm > 0.08)) {
+      finishAct(env); return;
+    }
+    if (a.type === 'sleep' && env.night < 0.3) {
+      finishAct(env); return;
+    }
+    if (a.type === 'pray' || a.type === 'shelter' || a.type === 'sleep') {
+      // hold facing (prayer faces the idol, shelter faces out)
+      if (a.type === 'pray') S.targetYaw = Math.atan2(-pos.x, -pos.z);
+    }
+    if (a.type !== 'shelter' && a.type !== 'sleep' && a.t >= a.dur) {
+      finishAct(env); return;
+    }
+  }
+
+  // ---------------- scripted (cutscene) movement ----------------
+  function updateScript(dt) {
+    const sc = S.script;
+    if (sc.type === 'walk') {
+      const p = sc.pts[sc.i];
+      const dx = p.x - pos.x, dz = p.z - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.08) {
+        sc.i++;
+        if (sc.i >= sc.pts.length) { S.script = null; S.scriptDone = true; anim.play('Idle', { fade: 0.3 }); S.targetYaw = Math.atan2(-pos.x, -pos.z); }
+      } else {
+        const step = Math.min(d, sc.speed * dt);
+        pos.x += (dx / d) * step; pos.z += (dz / d) * step;
+        S.targetYaw = Math.atan2(dx, dz);
+      }
+    }
+  }
+
+  // ---------------- frame ----------------
+  function update(dt, time, env) {
+    if (!(dt > 0)) dt = 0.0001;
+    const wx = env.wx;
+
+    // needs (always ticking, even during scripted moments)
+    S.emitT = Math.max(0, S.emitT - dt);
+    const resting = S.act && (S.act.type === 'sleep' || S.act.type === 'shelter');
+    S.hunger = Math.min(1, S.hunger + dt * HUNGER_RATE * (resting ? 0.45 : 1));
+    S.sheltered = !!(S.act && (S.act.type === 'shelter' || S.act.type === 'sleep'));
+    let dDev = -0.0012;
+    if (S.hunger > 0.78) dDev -= 0.010;
+    const wet = wx.rain > 0.45 || wx.storm > 0.2;
+    if (wet && !S.sheltered) dDev -= 0.009 + 0.009 * wx.storm;
+    if (S.sheltered && wet) dDev += 0.004;
+    S.devotion = clamp(S.devotion + dDev * dt, 0, 1);
+    if (!S.script) S.sincePray += dt;
+
+    if (S.script) {
+      updateScript(dt);
+    } else {
+      if (S.state === 'think') {
+        S.thinkT -= dt;
+        if (S.thinkT <= 0) startTask(chooseTask(env));
+      } else if (S.state === 'walk') {
+        walkUpdate(dt, env);
+      } else if (S.state === 'act') {
+        actUpdate(dt, env);
+      } else {
+        enterThink(0.3);
+      }
+    }
+
+    // grounding & facing
+    pos.y = world.groundHeight(pos.x, pos.z) - 0.015;
+    S.yaw = dampAngle(S.yaw, S.targetYaw, S.state === 'walk' ? 10 : 6, dt);
+    group.rotation.y = S.yaw;
+
+    // the halo mark floats and turns above a follower's head
+    mark.position.y = 1.5 + Math.sin(time * 1.9 + 0.5) * 0.035;
+    mark.rotation.y = time * 0.85;
+    mark.visible = S.isFollower;
+
+    // carried log
+    carryMesh.visible = S.carrying;
+    if (S.carrying) carryMesh.rotation.y = 0.25 + Math.sin(time * 5.5) * 0.05;
+
+    anim.update(dt);
+
+    // a human word for the HUD
+    let word = 'looking around';
+    if (S.script) word = S.script.type === 'pray' ? 'praying' : 'walking the path';
+    else if (S.state === 'think') word = S.hunger > 0.75 ? 'hungry' : 'looking around';
+    else if (S.state === 'act') {
+      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a cow', pray: 'praying', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
+      word = m[S.act ? S.act.type : ''] || 'busy';
+    } else if (S.state === 'walk' && S.task) {
+      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a cow', pray: 'to pray', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
+      word = m[S.task.type] || 'walking';
+    }
+    S.activity = word;
+  }
+
+  // ---------------- public API ----------------
+  return {
+    group, root, anim, pos, mark,
+    get yaw() { return S.yaw; },
+    get state() { return S.state; },
+    get task() { return S.task; },
+    get act() { return S.act; },
+    get devotion() { return S.devotion; },
+    set devotion(v) { S.devotion = clamp(v, 0, 1); },
+    get hunger() { return S.hunger; },
+    set hunger(v) { S.hunger = clamp(v, 0, 1); },
+    get isFollower() { return S.isFollower; },
+    get carrying() { return S.carrying; },
+    get praying() { return S.praying || !!(S.script && S.script.type === 'pray'); },
+    get sheltered() { return S.sheltered; },
+    get activity() { return S.activity; },
+    get scripted() { return !!S.script; },
+    get scriptDone() { return S.scriptDone; },
+    get debug() { return S; },
+    update,
+    setBlockers(list) { blockers = list || []; },
+    set onEvent(fn) { onEvent = fn; },
+    place(x, z, yaw = S.yaw) {
+      pos.x = x; pos.z = z;
+      pos.y = world.groundHeight(x, z) - 0.015;
+      S.yaw = S.targetYaw = yaw;
+      group.rotation.y = yaw;
+      S.lastCheck.x = x; S.lastCheck.z = z;
+    },
+    becomeFollower() {
+      if (S.isFollower) return;
+      S.isFollower = true;
+      S.devotion = Math.max(S.devotion, 0.08);
+      mark.visible = true;
+      emit('mark');
+    },
+    /** Cutscene: walk a list of waypoints without pathfinding. */
+    walkScript(points, speed = 1.32) {
+      S.script = { type: 'walk', pts: points.map((p) => ({ x: p.x, z: p.z })), i: 0, speed };
+      S.scriptDone = false;
+      S.paused = false;
+      anim.play('Walking_A', { fade: 0.25, timeScale: 1.22 });
+    },
+    /** Cutscene: kneel/raise hands at the idol for a while. */
+    prayScript() {
+      S.script = { type: 'pray' };
+      S.scriptDone = false;
+      S.targetYaw = Math.atan2(-pos.x, -pos.z);
+      anim.play(S.isFollower ? 'Spellcast_Raise' : 'Interact', { fade: 0.35, loop: true, restart: true, timeScale: 0.9 });
+    },
+    /** Cutscene: stop being scripted and hand back to the AI. */
+    endScript() {
+      S.script = null;
+      S.scriptDone = true;
+      S.praying = false;
+      enterThink(1.2);
+    },
+  };
+}

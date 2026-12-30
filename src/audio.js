@@ -464,6 +464,101 @@ export class Soundscape {
     setTimeout(() => { try { g.disconnect(); cg.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 3400);
   }
 
+  /** A gentle cow's moo: a warm, falling hum. */
+  moo(strength = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.02;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) pan.pan.value = Math.random() * 1.2 - 0.6;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(0.085 * strength, t + 0.14);
+    out.gain.setValueAtTime(0.085 * strength, t + 0.55);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 620; lp.Q.value = 1.2;
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 5.2;
+    const vibG = ctx.createGain();
+    vibG.gain.value = 4.2;
+    vib.connect(vibG);
+    const voices = [
+      { f0: 178, f1: 128, f2: 142, g: 1.0, type: 'sawtooth' },
+      { f0: 89, f1: 64, f2: 71, g: 0.6, type: 'triangle' },
+    ];
+    for (const v of voices) {
+      const o = ctx.createOscillator();
+      o.type = v.type;
+      o.frequency.setValueAtTime(v.f0, t);
+      o.frequency.exponentialRampToValueAtTime(v.f1, t + 0.7);
+      o.frequency.linearRampToValueAtTime(v.f2, t + 1.05);
+      vibG.connect(o.frequency);
+      const g = ctx.createGain();
+      g.gain.value = v.g;
+      o.connect(g); g.connect(lp);
+      o.start(t); o.stop(t + 1.25);
+    }
+    vib.start(t); vib.stop(t + 1.25);
+    lp.connect(out); out.connect(pan || this.master);
+    if (pan) { pan.connect(this.master); pan.connect(this.reverb); }
+    setTimeout(() => { try { out.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 1600);
+  }
+
+  /** A heavy log thumping into the grass. */
+  thunk(strength = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.01;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(128, t);
+    o.frequency.exponentialRampToValueAtTime(52, t + 0.16);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2 * strength, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 0.3);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 0.8;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 1.4;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.11 * strength, t + 0.008);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    src.connect(bp); bp.connect(ng); ng.connect(this.master);
+    src.start(t, Math.random() * 4, 0.12);
+    setTimeout(() => { try { g.disconnect(); ng.disconnect(); } catch (e) {} }, 500);
+  }
+
+  /** The idol waking: a low, warm swell under the chimes. */
+  swell() {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.02;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(0.16, t + 0.5);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + 3.6);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 340; lp.Q.value = 0.5;
+    for (const f of [73.42, 110.0, 146.83, 220.0]) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = f < 100 ? 0.9 : 0.42;
+      o.connect(g); g.connect(lp);
+      o.start(t); o.stop(t + 3.8);
+    }
+    lp.connect(out); out.connect(this.master);
+    const wet = ctx.createGain(); wet.gain.value = 0.7; out.connect(wet); wet.connect(this.reverb);
+    setTimeout(() => { try { out.disconnect(); wet.disconnect(); } catch (e) {} }, 4000);
+  }
+
   /** Soft grass footfall: a short band-passed noise puff with a tiny low thud. */
   footstep(running = false, level = 1) {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;

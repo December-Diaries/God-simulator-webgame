@@ -241,19 +241,23 @@ export async function loadIdol(stoneMat) {
 
   // ---------------- Update ----------------
   let smoothedPrayer = 0;
-  function update(dt, time, camera, prayer = 0, night = 0) {
+  // awake: 0 = a cold, sleeping statue · 1 = the Kindly Watcher awake (normal)
+  // — values a little above 1 (or below) are used for the cutscene's flare and dormancy.
+  function update(dt, time, camera, prayer = 0, night = 0, awake = 1) {
     smoothedPrayer += (prayer - smoothedPrayer) * (1 - Math.exp(-1.6 * dt));
     const p = smoothedPrayer;
     const flicker = 1 + 0.09 * Math.sin(time * 7.3) + 0.06 * Math.sin(time * 12.1 + 1.3) + 0.04 * Math.sin(time * 3.1 + 0.4);
+    const wake = Math.max(0, Math.min(1.7, awake));
+    const runes = Math.min(1.25, Math.max(0.02, (wake - 0.15) / 0.85));
     emberUniforms.uTime.value = time;
-    emberUniforms.uPower.value = (0.82 + 0.28 * p) * flicker * (1 + 0.22 * night);
-    runeUniforms.uPower.value = 0.72 + 0.55 * p + 0.08 * Math.sin(time * 1.7) + 0.22 * night;
-    if (runeMat) runeMat.emissiveIntensity = 0.9 + 0.75 * p + 0.45 * night;
+    emberUniforms.uPower.value = (0.05 + 0.95 * wake * (0.82 + 0.28 * p)) * flicker * (1 + 0.22 * night);
+    runeUniforms.uPower.value = (0.72 + 0.55 * p + 0.08 * Math.sin(time * 1.7) + 0.22 * night) * runes;
+    if (runeMat) runeMat.emissiveIntensity = (0.9 + 0.75 * p + 0.45 * night) * runes;
     // the ember carries more of the scene once the sun is gone
-    emberLight.intensity = (8.5 + 8.5 * p) * flicker * (1 + 0.5 * night);
-    rimLight.intensity = (2.2 + 2.4 * p) * flicker * (1 + 0.4 * night);
+    emberLight.intensity = (8.5 + 8.5 * p) * flicker * (1 + 0.5 * night) * Math.min(1.6, wake);
+    rimLight.intensity = (2.2 + 2.4 * p) * flicker * (1 + 0.4 * night) * Math.min(1.5, wake);
     sparkMat.uniforms.uTime.value = time;
-    sparkMat.uniforms.uPower.value = (0.6 + 0.5 * p) * (1 + 0.35 * night);
+    sparkMat.uniforms.uPower.value = (0.6 + 0.5 * p) * (1 + 0.35 * night) * Math.max(0, Math.min(1.5, wake - 0.15));
     if (camera) sparkMat.uniforms.uPixelRatio.value = camera.userData.pixelRatio || 1;
   }
 

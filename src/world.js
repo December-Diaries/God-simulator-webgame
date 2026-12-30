@@ -1094,7 +1094,7 @@ function buildFireflies(rand) {
 }
 
 // --------------------------------------------------------------------------
-//  Weather: rain streaks, ground splash rings and sunbeam shafts
+//  Weather: rain streaks and sunbeam shafts
 // --------------------------------------------------------------------------
 function buildRain() {
   const N = 3400;
@@ -1169,68 +1169,6 @@ function buildRain() {
   mesh.name = 'Rain';
   mesh.renderOrder = 4;
   return mesh;
-}
-
-function buildSplashes(rand) {
-  const N = 190;
-  const pos = [];
-  const seed = [];
-  for (let i = 0; i < N; i++) {
-    const r = 3.0 + Math.sqrt(rand()) * 10.2;
-    const a = rand() * TAU;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    pos.push(x, groundHeight(x, z) + 0.20, z); // just above the grass tips
-    seed.push(rand(), rand(), 0.6 + rand() * 0.8);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 3));
-  const mat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      uTime: { value: 0 },
-      uAmount: { value: 0 },
-      uPixelRatio: { value: 1 },
-    },
-    vertexShader: /* glsl */ `
-      attribute vec3 aSeed;
-      uniform float uTime;
-      uniform float uAmount;
-      uniform float uPixelRatio;
-      varying float vLife;
-      varying float vA;
-      void main() {
-        float period = 0.5 + aSeed.z * 0.45;
-        float life = fract(uTime / period + aSeed.x * 9.0);
-        vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
-        float dist = max(0.6, -mv.z);
-        gl_PointSize = min((0.10 + 0.36 * life) * uPixelRatio * 520.0 / dist, 34.0 * uPixelRatio);
-        vLife = life;
-        vA = uAmount * smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.55, 1.0, life)) * smoothstep(1.6, 4.6, dist);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      varying float vLife;
-      varying float vA;
-      void main() {
-        vec2 c = gl_PointCoord - 0.5;
-        float d = length(c) * 2.0;                 // 0 centre → 1 edge
-        float rad = 0.2 + 0.68 * vLife;            // ring grows with age
-        float ring = smoothstep(rad - 0.17, rad, d) * (1.0 - smoothstep(rad, rad + 0.16, d));
-        float a = ring * vA * 0.55;
-        gl_FragColor = vec4(vec3(0.90, 0.95, 1.0), a);
-      }
-    `,
-  });
-  const pts = new THREE.Points(geo, mat);
-  pts.frustumCulled = false;
-  pts.visible = false;
-  pts.name = 'RainSplashes';
-  pts.renderOrder = 3;
-  return pts;
 }
 
 function buildBeams() {
@@ -1450,8 +1388,6 @@ export function createWorld(scene, renderer, stoneMaps) {
   // weather pieces (hidden until a miracle calls for them)
   const rain = buildRain();
   scene.add(rain);
-  const splashes = buildSplashes(rand);
-  scene.add(splashes);
   const beams = buildBeams();
   scene.add(beams.group);
   const flashLight = new THREE.DirectionalLight('#cdd8ff', 0); // lightning, no shadows
@@ -1611,14 +1547,6 @@ export function createWorld(scene, renderer, stoneMaps) {
       ru.uStorm.value = wx.storm;
       ru.uCam.value.copy(camera.position);
     }
-    const showSplash = wx.rain > 0.02;
-    splashes.visible = showSplash;
-    if (showSplash) {
-      const su = splashes.material.uniforms;
-      su.uTime.value = time;
-      su.uAmount.value = wx.rain;
-      su.uPixelRatio.value = renderer.getPixelRatio();
-    }
     const showBeam = wx.beam > 0.008;
     beams.group.visible = showBeam;
     if (showBeam) {
@@ -1651,7 +1579,6 @@ export function createWorld(scene, renderer, stoneMaps) {
     motes,
     fireflies,
     rain,
-    splashes,
     beams,
     flashLight,
     avoided,

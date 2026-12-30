@@ -3,17 +3,19 @@
 A cozy, painterly god-sim in the browser: **Tiny Glade's warm diorama look**, with the
 seed of **WorldBox-style emergent little societies** growing inside it.
 
-This repo currently contains **one vertical slice**: one hand-built shrine, a dozen
-villagers, a player-controlled pilgrim, and the atmosphere around them. Nothing more — on purpose.
+This repo currently contains the **first chapter**: one hand-built shrine in a forest
+clearing, one wanderer who finds it, and the small life that grows around the god's help.
 
-> **The Kindly Watcher** — a hooded stone idol holding a living ember — stands in a sunlit
-> forest clearing. Twelve villagers wander the meadow, sit in the wildflowers, and every so
-> often drift together into a ring around the plinth to pray. As they pray, the ember and
-> the golden runes brighten, the air warms, and soft chimes answer each one.
+> **The Kindly Watcher** sleeps as a cold stone idol in the middle of the woods. At dusk a
+> lone wanderer follows the old stepping-stone path and reaches out to it — the ember
+> wakes, the night rolls back into first light, and the wanderer becomes your first
+> follower, marked with a little golden halo.
 >
-> You can watch it all from the god's-eye orbit, or step down into the clearing as a small
-> golden knight and walk among the faithful — up the plinth's steps if you like. A full day
-> passes in eight minutes: golden afternoon, sunset, stars and moonrise, then dawn.
+> They are only one person in a forest: they get hungry and cold, and they have no roof.
+> As their god you help them survive — fell timber so they can gather logs and raise a
+> shelter, send cattle to the meadow to feed them, and shape the sky. Their devotion feeds
+> **Faith**; Faith opens tiers that permanently unlock new powers; Faith produces **Faith
+> Points**, which are what you spend on those powers.
 
 ## Run it
 
@@ -34,235 +36,223 @@ Built with **Vite 8** and **three.js 0.188**. No physics or game engine — just
 | `W` `A` `S` `D` / arrows | — | Walk, relative to the camera |
 | `Shift` | — | Run |
 | `Space` | — | Hop |
+| `1` … `5` / the round ability buttons | Fell Timber · Send Cattle · Rain · Sunbeam · Storm (spend faith points) | same |
 | Drag | Orbit around the clearing | Orbit the follow camera around the pilgrim |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
-| `1` `2` `3` / the three round buttons | Rain · Sunbeam · Storm (spends faith) | same |
 | Sound button | Mute / unmute the procedural soundscape | same |
 
-Leave the god camera alone for a few seconds and it begins to drift slowly on its own. The
-follow camera drifts back behind the pilgrim when you walk forward without touching it for
-a moment; backing up or strafing keeps the camera where you put it.
+Leave the god camera alone for a few seconds and it begins to drift slowly on its own.
+The opening story can be skipped with `Esc`, `Space`, `Enter`, a click, or the *skip the
+story* pill.
 
-Switching views blooms a soft cream flash and plays a two-note chime (rising when you step
-down, a single low bell when you return to the sky). `Tab` is yours in-game and never
-scrolls the page.
+## What's in this chapter
 
-## What's in this slice
+### The opening cutscene (`src/cutscene.js`)
 
-- **The idol** — a bespoke sculpt (`tools/blender/build_idol.py` → `public/models/idol/idol.glb`,
-  ~132k tris) re-shaded at runtime:
-  - triplanar mossy PBR stone (Poly Haven `rock_boulder_dry`, blended with procedural moss,
-    rain streaks, sun-bleach drift and height-based moss creep),
-  - procedural molten-ember shader for the offering-bowl flame and four plinth embers
-    (scrolling noise, fresnel rim, flicker), plus a warm point light and rising sparks,
-  - pulsing emissive gold inlay for the halo runes, stole sigils and plinth runes.
-  - **The idol never changes form** in this build. It only glows.
-- **The clearing** — fully procedural in three.js; there are no environment models:
-  - gradient/cloud sky dome → also baked into the PMREM environment map,
-  - vertex-coloured rolling meadow terrain, a ring of low hills, drifting pollen motes,
-  - ~60k instanced wind-blown grass blades, instanced wildflowers with petal geometry,
-  - ~52k instanced leaves across 10 near trees, 6 bushes and a 36-tree misty backdrop ring;
-    merged tube-geometry trunks and branches,
-  - 13 slab stepping-stones leading to the plinth, 11 mossy boulders,
-  - golden-hour sun with 2048² PCF shadows, hemisphere + cool fill + warm bounce lights.
-- **Villagers** — 12 villagers from five KayKit Adventurers rigs (CC0), with weapons and props
-  stripped so they read as townsfolk. Each has a small state machine:
-  - `idle` (with occasional Interact / PickUp / Use_Item fidgets),
-  - `wander` around the meadow, routing around the idol, rocks, trees and the pilgrim,
-  - prayer waves every ~35–45 s: most villagers find a free slot on a ring around the plinth
-    (r ≈ 3.32–3.64), turn to face the idol and loop `Spellcast_Long` / `Spellcast_Raise`
-    for 5–9 s,
-  - two sitters rest in the flowers; most waves they stand up and join in, then return.
-  - soft separation keeps them from stacking while walking.
-  - **facing & steering:** the KayKit rigs face +Z, so heading is `atan2(dx, dz)`. Walkers
-    always face the direction they are actually moving and turn at ~11 rad/s; each walker's
-    foot cadence is scaled to real ground speed. Keep-out circles for the idol come from its
-    real footprint (2.52 m + body radius).
-  - **pathfinding (`src/nav.js`):** a 0.42 m nav grid covers the working meadow with the
-    static solids baked in. Every errand runs A* (8-connected, no corner cutting) with the
-    pilgrim's circle blocked and a light cost ring around it, then string-pulls the result
-    into a few waypoints. Flat stepping stones and the two rest spots are walkable.
-  - **manners when blocked:** walkers do *not* re-route just because the pilgrim is nearby.
-    They keep their route; local steering bends slightly around a moving pilgrim as they
-    pass. Only if they stop getting closer to their next waypoint (no ≥ 4 cm gain for 0.5 s,
-    or a dead stop) do they pause, face what is in the way and stand for ~0.7 s — then, and
-    only then, they ask for a new route (A* with the pilgrim blocked, choosing the nearest
-    free spot when the pilgrim is standing on the errand itself). A last-resort give-up after
-    4 s of zero progress remains.
-- **The pilgrim (third-person avatar)** — one more KayKit Knight, 1.36 m, warm-gold tint,
-  weapons stripped, standing beside the outer end of the stepping-stone path:
-  - `Tab` (or the bottom pill) possesses the pilgrim and back; the god camera's orbit pose is
-    kept exactly, and the follow camera eases in behind the pilgrim.
-  - camera-relative movement at 1.7 m/s walk and 4.0 m/s run, with `Walking_A` / `Running_A`
-    loops speed-matched, smooth turning and a 0.6 s hop (`Jump_Full_Short`, ~0.76 m apex).
-  - follow camera: drag to orbit, scroll/pinch to zoom (2.8–8.5 m), clamped above the terrain,
-    gently re-centres behind you after 1.4 s of no camera input while walking forward.
-  - **the idol's hitbox is its actual sculpture** (`src/heightfield.js`): at load, the idol's
-    triangles below 2.45 m are rasterised into a 3.5 cm top-down height field (one pass,
-    ~20 ms), so stone only stops you where stone really is. The plinth tiers (0.24 → 0.46 →
-    0.78 → 0.885 m) are climbable steps (step-up 0.28 m; tier 2→3 needs a hop), you can hop
-    from the grass onto the third tier and stand on the top platform beside the robe, walk
-    off an edge and you fall. Everything taller than 0.95 m (robe, sleeves, bowl, halo) is a
-    wall for the walker, never a perch. Overhangs above 2.45 m (sleeves from 2.6 m, halo from
-    3.2 m) are left out of the field so they never cast phantom columns of air. Offering
-    bowls on the first tier are real knee-high bumps. `?hitbox=1` overlays the field.
-  - collisions: trees, bushes, boulders and villagers are round keep-out circles for the
-    pilgrim; the meadow edge (r ≈ 15.5 m) is the boundary. You can walk over the stepping
-    stones.
-  - soft grass footfalls (band-passed noise + a low thump) synced to distance travelled and
-    louder/faster when running; a landing thump after a hop.
-  - the pilgrim is present in god view too, standing on the path beside the stones.
-- **Prayer feedback loop** — praying villagers → smoothed `prayer` level (0–1) →
-  brighter ember and rune glow, stronger ember light, bloom swell, a faint golden veil in
-  the grade, a higher pad filter + shimmering halo tone in the audio, and the caption
-  “a prayer rises / prayers rise together / the ember answers”.
-- **Audio** — 100 % procedural WebAudio (`src/audio.js`), no sound files:
-  wind (filtered pink noise + slow LFOs) with gusts and leaf rustle, a slow detuned pad
-  drifting through six chords, four species of synthesised songbird, FM bell chimes in
-  D major pentatonic (pitch and stereo pan follow the villager, level follows the crowd),
-  footsteps (a short band-passed noise puff plus a soft sine thud), the mode-switch chime,
-  night crickets, and a weather bed (rain hiss + resonant drops, storm rumble, rolling
-  thunder with a crack), all through a generated convolution reverb.
-- **Day & night cycle** (`src/daylight.js`) — one day lasts 480 s; the clock starts at 16.81 h,
-  which puts the sun exactly where the old static golden-hour light was, so the opening look
-  is unchanged. Everything is interpolated from a stop table keyed by the sun's elevation:
-  - sun path from sunrise 05:54 (east, +x) through noon to sunset 18:51 (west, −x); the key
-    light switches to a low moon (rises 19:18, sets 05:24) that arcs across the sky behind
-    the idol — visible above the halo in the evening.
-  - sky dome: per-stop zenith/mid/horizon/sun/cloud colours, procedural stars and a faint
-    milky band that fade in after dusk, twinkling; a moon disc with a soft halo.
-  - light rig: sun/moon colour + intensity (with 2048² PCF shadows), hemisphere, cool fill,
-    warm bounce, PMREM environment intensity and tone-mapping exposure per stop; fog colour
-    and density follow.
-  - unlit foliage (grass, flowers, leaves, pollen) takes a time-of-day tint; pollen fades at
-    night while 72 additive **fireflies** blink on low over the meadow; the idol's ember,
-    runes, point lights and sparks gain 20–50 % at night so the shrine becomes the light
-    source.
-  - the finish pass adds a cool night grade, deeper/cooler vignette and a little extra bloom;
-    the pad filter darkens and **crickets** join the soundscape (birds mostly sleep).
-  - the HUD subtitle shows the hour's mood: *golden hour · sunset · dusk · moonlit · deep
-    night · first light · morning · high sun · afternoon*.
-- **Faith & weather miracles** (`src/weather.js`) — the first resource loop:
-  - **Faith** (0–100, starts at 20): every praying villager adds 0.85 faith per second, so
-    one full prayer wave (≈8 praying for ≈7 s) is worth about 40. The HUD's top-left meter
-    fills smoothly; spending flashes it, trying to cast while short shakes it.
-  - **Three miracles**, cast from the round buttons or keys `1` `2` `3` (works in both views):
-    - **Rain** — 20 faith, 55 s. Sky and fog wash grey, the sun softens to ~30 %, foliage
-      cools, 3 400 rain streaks fall around the camera, ripples ring the meadow grass, the
-      finish pass loses a little colour, and a rain hiss with individual drops joins the mix
-      (birds hush, pollen fades).
-    - **Sunbeam** — 18 faith, 35 s. Two soft additive shafts of warm light fall across the
-      idol and the clearing from the key light's direction; exposure, bloom and the key light
-      warm up, the sky clears a little, foliage turns golden.
-    - **Storm** — 40 faith, 45 s. Darker than rain with heavier, slanted streaks, stronger
-      wind sway in the grass, flowers and leaves, a low rumble bed, and lightning every
-      3–8 s: a brief sky + shadowless flash light + bloom pulse with thunder rolling in a
-      moment later.
-  - Weather channels ease in and out (never snap); when a miracle's time is up the sky
-    drifts back to clear by itself. Casting another miracle switches (same cost rules).
-  - Weather composes with the clock: night rain stays dark, a sunbeam at night is a golden
-    pillar, a storm at night lights up the clouds. Villagers keep their routine through any
-    weather.
-- **Post-processing** — HDR render target with 4× MSAA → UnrealBloom → ACES filmic + sRGB
-  output → custom finish pass: tilted-depth-of-field blur, warm/cool split toning, soft
-  S-curve, vignette, animated film grain, a gentle prayer veil, a night grade, a rain
-  desaturation and a lightning wash.
-- **Intro & HUD** — a paper-textured title veil (“Enter the clearing”) that unlocks audio,
-  then a slow fly-in across the treetops. In-scene HUD is deliberately spare: wordmark with
-  time of day, faith meter + three weather buttons + weather state (top-left), mode pill,
-  controls hint, sound toggle, prayer caption.
+On a normal first load, after “Enter the clearing”, a ~16 s in-engine story plays at dusk:
 
-### Not in this slice (on purpose)
+1. A wide dusk view of the clearing, the idol cold and dark. A lone wanderer walks up the
+   stepping-stone path toward it while the camera drifts in.
+2. They stop in front of the plinth and reach out. The ember ignites with a flare (light,
+   bloom, a cream bloom overlay, a low swell and chimes), the night passes into dawn in a
+   few seconds, and the wanderer kneels in prayer.
+3. A small golden halo appears above their head — the mark of a follower — and the camera
+   rises back to the god's-eye view as the HUD fades in and Faith I is announced.
 
-Housing, economy, animals, idol evolution, saving, weather that changes what villagers do
-(they pray right through rain and storm), and any deeper interaction between the pilgrim
-and the villagers beyond collision and pathfinding (no prayers addressed to *you* yet, no
-dialogue). The idol keeps one fixed form during this test.
+`?skipintro=1` goes straight to play (first morning, follower already marked);
+`?cutscene=1` forces the story (also in `shot` mode, e.g. `?shot=1&cutscene=1&t=9`).
+
+### The first follower (`src/follower.js`)
+
+One KayKit *Rogue_Hooded* wanderer (weapons/props stripped, warm-tinted, 1.23 m). The
+rest of the Twelve are stored in `src/villagers.js` for later — they are not loaded yet.
+
+- **The mark** — a small golden halo ring with a floating gem and soft glow hovers and turns
+  over a follower's head.
+- **Needs** — `hunger` rises over ~90 s; `devotion` (0–1) rises with prayer, being fed,
+  receiving timber and shelter, and sheltering from rain — and falls when hungry or caught
+  out in rain/storm.
+- **A small life** — the follower thinks, then does: gathers felled logs (pick up, carry one
+  over the shoulder, hand it over at the shelter site), fetches a ready cow and shares its
+  milk when hungry, runs under the roof when it rains, sleeps inside at night, prays at the
+  front of the idol about every half minute, and strolls otherwise. They break off a stroll
+  at once when timber is waiting, rain starts, or they are really hungry.
+- **Manners when blocked** — they follow A* routes (nav grid + dynamic pilgrim blockers) and
+  only stop to re-route after ~0.5 s without making progress, pausing ~0.6 s to look at
+  what is in the way first.
+- Activity words (“gathering wood”, “praying”, “sheltering”, “sleeping”, …) appear on the
+  HUD next to their devotion.
+
+### Faith, Faith Points & powers (`src/faith.js`)
+
+- **Faith** is the strength of belief in you, not a currency. It is the sum over all
+  followers of `12 + 48 × devotion` — so more followers, or more devoted ones, means more
+  Faith. It rises and falls with their devotion.
+- **Faith tiers** unlock the first time Faith reaches their threshold and are kept forever,
+  even if Faith later drops below it:
+
+  | Tier | Name | Faith | Unlocks |
+  | --- | --- | --- | --- |
+  | I | First Light | 8 | Fell Timber · Send Cattle |
+  | II | Kindled Flame | 22 | Rain |
+  | III | Answered Prayer | 38 | Sunbeam |
+  | IV | Storm-Caller | 55 | Storm |
+  | V | Small God | 85 | (future — needs more followers) |
+
+  With a single, fully devoted follower Faith tops out at 60, which reaches Tier IV.
+- **Faith Points** are the spendable currency. They are produced steadily at
+  `0.25 + 0.11 × Faith` points per second (about 2/s at the start, ~6.8/s at Faith 60),
+  capped at 60. Spending them never reduces Faith.
+- **Abilities** (buttons + keys `1`–`5`): Fell Timber 5 · Send Cattle 7 · Rain 14 ·
+  Sunbeam 11 · Storm 24. Locked abilities show a padlock and a tooltip naming their tier;
+  unaffordable ones dim. A cast flashes its button and a small chime plays.
+- **HUD (top-left)** — the Faith card (tier name, big Faith number, progress to the next
+  tier), the Faith Points bar with its live rate, the follower card (activity + devotion
+  bar), the five ability buttons and the current weather. First-time tier crossings raise a
+  centred banner (“Faith II · Kindled Flame — Rain unlocked”).
+- **Guidance** — a soft line under the title nudges the first steps (raise a shelter → send
+  cattle → watch Faith grow → try rain/sunbeam).
+
+### What the powers do
+
+- **Fell Timber (5)** — three logs tumble out of the canopy onto the meadow and thump into
+  the grass. The follower gathers them one by one and delivers them to the shelter site.
+- **Send Cattle (7)** — two chibi cows drop gently into the right-hand meadow (max 6; the
+  oldest ambles off when full). They graze and amble around their home, moo now and then,
+  and can be milked once every ~36 s; a cow you milked too recently is skipped until it is
+  ready again.
+- **The shelter (`src/homestead.js`)** — built by the follower at a marked spot left of the
+  plinth in three delivered logs: **frame** (four posts, slanted beams) → **walls** (plank
+  back and sides, windbreak) → **thatch** (layered straw roof, rolled ridge, fringe,
+  bedroll, doorstep, firewood). The finished hut is solid for the pilgrim and the herd.
+- **Rain (14, 55 s)** — grey sky and fog, softer sun, cooler grade, 3 400 rain streaks
+  around the camera, rain hiss and individual drops; birds hush, pollen fades. No splash
+  rings on the grass any more.
+- **Sunbeam (11, 35 s)** — two soft additive shafts of warm light over the idol and the
+  clearing, warmer key light, exposure and bloom lift, golden foliage.
+- **Storm (24, 45 s)** — darker, heavier slanted rain, stronger wind in grass, flowers and
+  leaves, a low rumble bed, and lightning every 3–8 s: cloud flash, a brief shadowless
+  light, a bloom pulse and thunder rolling in a moment later.
+- Weather channels ease in and out and revert to clear when their time is up; they compose
+  with the day/night cycle. Sunbeam warms the follower's devotion a little; rain/storm
+  without a roof erodes it.
+
+### World, day/night, avatar & audio
+
+- **The idol** — bespoke Blender sculpt (`tools/blender/build_idol.py` → GLB) re-shaded in
+  three.js: triplanar mossy PBR stone, procedural molten-ember bowl + plinth embers, pulsing
+  gold rune/stele/halo inlays, warm lights and sparks. It has an `awake` level: 0.14 cold and
+  dark for the cutscene, 1 normal, up to 1.6 in the awakening flare. **The idol never changes
+  form.**
+- **The clearing** — fully procedural: sky dome (gradient, clouds, sun, stars, moon), PMREM
+  environment, vertex-coloured meadow, low hills, ~60k instanced grass blades, wildflowers,
+  trees/bushes (10 near + 6 bushes + a 36-tree backdrop), stepping stones, boulders, pollen,
+  fireflies.
+- **Day/night (`src/daylight.js`)** — 480 s per day. A stop table keyed on sun elevation
+  drives the sun arc (sunrise 05:54 east, sunset 18:51 west), a low moon behind the idol
+  (rises 19:18, sets 05:24), sky colours, stars, light rig, fog, environment, exposure,
+  foliage tint, fireflies, night grade and crickets. The game's first morning starts at
+  06:21 (`DAWN_TOD`); the old golden-hour look is `?tod=16.81`.
+- **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
+  god view ↔ walking; `WASD` camera-relative, `Shift` run, `Space` hop, follow camera with
+  drag/zoom/auto-align, grass footsteps, HUD pill and cream flash.
+  **The idol's hitbox is its own sculpture**: a 3.5 cm top-down height field (158×158)
+  rasterised from the idol's triangles below 2.45 m (`src/heightfield.js`). The pilgrim can
+  walk up tiers 1–2, hop onto tier 3 and the top platform and stand beside the robe; the
+  robe and above are walls; flying off an edge drops them with gravity; overhangs above
+  head height never cast phantom air. Offering bowls are real bumps. `?hitbox=1` overlays it.
+  The pilgrim collides with the follower, cows-ignored stones and the finished hut, and the
+  follower routes around the pilgrim.
+- **Audio** — 100 % procedural WebAudio: wind, leaf rustle, six-chord pad, songbirds,
+  night crickets, rain hiss + drops, storm rumble, rolling thunder, FM pentatonic chimes,
+  footsteps, a cow's moo, a log thunk, the idol's awakening swell and the mode chime, all
+  through a generated reverb.
+- **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
+  toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
+  lightning wash.
+- **Intro & loading** — paper-textured title veil with progress, “Enter the clearing”.
+
+### Not in this chapter (on purpose)
+
+More followers, non-followers and how they join (a village near the forest stumbling on the
+clearing is the idea being mulled), housing beyond the first shelter, an economy, animals
+other than cattle, idol evolution, saving, and non-follower AI. Weather does not yet change
+what the follower decides beyond seeking shelter. The stored 12-villager system in
+`src/villagers.js` (wander ring, prayer waves, sitters) is kept for later use.
 
 ## Debugging & URL flags
 
 | Flag | Effect |
 | --- | --- |
-| `?shot=1` | Skips the veil, intro and HUD; good for headless screenshots |
+| `?shot=1` | Skips the veil, cutscene and HUD; good for headless screenshots |
 | `?hud=1` | Show the HUD in `shot` mode |
-| `?az=&el=&dist=` | Initial camera orbit (azimuth, elevation, distance) |
-| `?tx=&ty=&tz=` | Camera target |
-| `?wave=1` | Start a prayer wave immediately (`shot` mode) |
-| `?t=12` | Fast-forward the simulation by N seconds before first paint |
-| `?mode=avatar` | Start on foot (also works after “Enter the clearing”) |
-| `?tod=23` | Starting hour of the day (0–24; default 16.81 = golden hour) |
+| `?skipintro=1` | Skip the opening cutscene in normal play |
+| `?cutscene=1` | Force the opening cutscene (works with `shot`; `&t=9` jumps to 9 s) |
+| `?tod=16.81` | Starting hour of the day (0–24; default = dawn 06.35 after the cutscene) |
 | `?day=0` | Seconds per full day (default 480; `0` freezes the clock for stills) |
+| `?devotion=0.6` | Starting devotion of the first follower (unlocks more tiers quickly) |
+| `?points=60` | Starting Faith Points |
+| `?weather=rain\|sunbeam\|storm` | Start with that weather at full strength |
+| `?mode=avatar` | Start on foot (also works after “Enter the clearing”) |
+| `?az=&el=&dist=`, `?tx=&ty=&tz=` | Camera orbit / target |
 | `?hitbox=1` | Draw the idol's collision height field as a coloured overlay |
-| `?weather=rain\|sunbeam\|storm` | Start with that weather at full strength (good for stills) |
-| `?faith=80` | Starting faith (default 20) |
 | `?nopost` | Bypass the post-processing chain |
-| `?exp=1.1` | Base tone-mapping exposure (the clock multiplies its own exposure on top) |
+| `?exp=1.1` | Base tone-mapping exposure |
 
-`window.__game` exposes the scene graph, camera rig, world, idol, villagers, avatar,
-soundscape, daylight sample, and helpers (`advance(seconds)` for a rendered step,
-`simulate(seconds)` to fast-forward without rendering, `startWave()`, `setView(az, el, dist)`,
-`setMode('god' | 'avatar')`, `setTime(hours)`, `mode`, `enter()`, `faith`, `setFaith(n)`,
-`castWeather('rain' | 'sunbeam' | 'storm')`, `faithWx` (its `state` holds faith, weather,
-timeLeft and the eased rain/storm/beam/flash channels)). `idol.collision` is the height
-field (`heightAt(x, z)`); `avatar.setCam(az, el, dist)` and `avatar.place(x, z, yaw)` are
-handy for scripted screenshots.
+`window.__game` exposes `scene, camera, renderer, world, idol, follower, avatar, cattle,
+homestead, sound, rig, post, sim, daylight, faith, weather, cutscene` and helpers:
+`enter()`, `setMode('god' | 'avatar')`, `setView(az, el, dist)`, `setTime(hours)`,
+`advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering),
+`castAbility(key)` / `castWeather(key)`, `setFaithPoints(n)`, `setDevotion(v)`,
+`skipCutscene()`, `mode`, `faithValue`, `faithPoints`, `render()`.
 
-Dev helpers (need Playwright + Chromium available; set `PLAYWRIGHT_MODULE` if it is not
-resolvable from this folder): `tools/shoot.mjs` for a headless screenshot at a given query
-string (`SG_BASE` overrides the server URL), `tools/flow.mjs` for the veil → enter →
-prayer-wave flow. In headless SwiftShader the frame rate is low, so timings there are not
-representative of a real GPU.
+Dev helpers (need Playwright + Chromium; set `PLAYWRIGHT_MODULE` if not resolvable from
+this folder): `tools/shoot.mjs` (headless screenshot at a query string; `SG_BASE`
+overrides the server URL), `tools/flow.mjs`. In headless SwiftShader the frame rate is low,
+so timings there are not representative of a real GPU.
 
 ## Project layout
 
 ```
-index.html            markup for stage, veil and HUD
-src/main.js           boot, loaders, loop, HUD wiring, shot-mode flags
-src/world.js          sky, lights, terrain, grass, flowers, trees, rocks, motes
-src/stone.js          triplanar mossy stone material (onBeforeCompile)
-src/idol.js           idol GLB shading: stone, ember, runes, lights, sparks, hitbox build
+index.html            markup for stage, veil, HUD (faith panel, guidance, toast), cutscene skip
+src/main.js           boot, loop, cutscene wiring, faith/abilities, HUD, shot/debug flags
+src/cutscene.js       the opening story: camera keys, scripted walk, dusk→dawn, idol waking
+src/follower.js       the first follower: model, halo mark, needs, task AI, nav, cutscene hooks
+src/faith.js          Faith from followers' devotion, tiers & permanent unlocks, Faith Points
+src/homestead.js      felled logs, the shelter site and its three build stages
+src/cattle.js         procedural low-poly cattle: spawning, grazing, milking cooldown
+src/weather.js        rain / storm / sunbeam channels, timers and lightning
 src/heightfield.js    top-down solid height field rasterised from the idol's triangles
-src/villagers.js      KayKit loading, character FSM, steering, path following, prayer waves
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
-src/avatar.js         the player's pilgrim: input, physics, height-field collision, follow camera
 src/daylight.js       clock → sun/moon positions, sky palette, light rig, grade, labels
-src/weather.js        faith store + weather miracles: costs, timers, eased channels, lightning
-src/audio.js          procedural WebAudio soundscape (wind, pad, birds, crickets, rain, thunder, chimes, footsteps)
+src/idol.js           idol shading (stone, ember, runes, lights, sparks, awake level) + hitbox
+src/world.js          sky, lights, terrain, grass, flowers, trees, rain, sunbeams, fireflies
+src/avatar.js         the player's golden pilgrim: input, physics, height-field collision
+src/villagers.js      the stored 12-villager cast & Anim helper (used for the follower's Anim)
+src/audio.js          procedural WebAudio soundscape
 src/cameraRig.js      orbit camera with damping and idle drift (has an `enabled` toggle)
-src/post.js           composer: bloom, ACES output, finishing grade (prayer veil, night grade)
+src/post.js           composer: bloom, ACES output, finishing grade (night/rain/flash)
 src/util.js           RNG, easing, GLSL noise/fog chunks
-src/style.css         veil, HUD, responsive tweaks
+src/style.css         veil, HUD, powers panel, guidance, toast, cutscene skip, responsive
 public/models/        idol + villager GLBs (plus KayKit licence)
 public/textures/      Poly Haven stone maps
 public/fonts/         self-hosted OFL font subsets
 tools/blender/        build_idol.py — source of truth for the idol mesh
 ```
 
-## Regenerating the idol
+## Roadmap (proposed next steps)
 
-`tools/blender/build_idol.py` is a self-contained Blender 4.x/5.x script that builds the
-whole statue from primitives, modifiers and procedural detail, then saves a GLB. It was
-developed against Blender 5.3.1 on Windows via the MCP bridge; edit the output folder
-constants at the top if you run it elsewhere. Blender materials are placeholders — all
-shading happens in three.js (`src/idol.js`, `src/stone.js`).
-
-## Roadmap (proposed next steps, in order)
-
-1. ~~**Third-person avatar control**~~ — done: the golden pilgrim, follow camera, walking,
-   running, hopping, real-sculpture collision and climbable plinth, in
-   [src/avatar.js](./src/avatar.js).
-2. ~~**Day/night cycle**~~ — done: [src/daylight.js](./src/daylight.js), stars, moon,
-   fireflies, night grade and crickets.
-3. ~~**Weather miracles + faith loop**~~ — done: [src/weather.js](./src/weather.js), rain,
-   sunbeam, storm/lightning, faith meter and hotkeys.
-4. **Atmosphere & feel polish** after feedback (palette tuning per time of day and weather,
-   faith pacing and miracle costs, follow-camera framing, optional sound-level trims).
-5. **Weather that matters to the villagers** — e.g. seeking shelter in rain, huddling at
-   night, praying harder in a sunbeam — and a *meaningful* plinth interaction (the pilgrim
-   kneeling/offering, villagers acknowledging the player). A **Wrath / Blessing** branch of
-   powers (drought, windfall, curse) could sit beside weather.
-6. **Animals** (wolves, cattle, birds) and a first emergent settlement layer inspired by
-   WorldBox.
+1. ~~Third-person pilgrim, real idol hitbox~~ — done.
+2. ~~Day/night cycle~~ — done.
+3. ~~Weather miracles + faith loop~~ — done, reworked into Faith tiers → Faith Points.
+4. ~~First follower, survival (cattle, timber, shelter), opening cutscene~~ — done.
+5. **Non-followers & how they join** — a village near the forest, NPCs stumbling on the
+   clearing, witnessing miracles and converting; Faith then scales with several followers
+   (which also opens Tier V+). A **Wrath/Blessing** branch could sit beside weather.
+6. **Weather that matters to the follower** — huddling, praying harder in a sunbeam, storms
+   dimming or testing devotion; deeper shelter/firewood/cooking loops.
+7. **Atmosphere & feel polish** — palette tuning per time of day and weather, faith-point
+   pacing, camera framing, sound balance; then animals and a settlement layer.
 
 ## Credits & licences
 
