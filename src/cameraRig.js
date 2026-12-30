@@ -4,9 +4,10 @@
 //   WASD / arrows        pan the focus point (camera-relative), Shift = faster
 //   scroll / pinch       zoom
 //   C / Home             glide back to the idol's home framing
-// The focus point follows the terrain height, is clamped to the forest bowl, and the
-// camera never sinks into the ground. After a few idle seconds near home it drifts
-// slowly on its own again.
+// The god's camera is free: it passes through trees and canopies without colliding
+// with them. The focus point follows the terrain height and may roam far out through
+// the forest; only the ground (camera never sinks below it) and the edge of the world
+// mesh contain it. After a few idle seconds near home it drifts slowly on its own.
 import * as THREE from 'three';
 import { clamp, damp } from './util.js';
 
@@ -25,9 +26,8 @@ export function createCameraRig(camera, dom, opts = {}) {
     x: homeT[0], y: homeT[1], z: homeT[2],
   };
   const groundAt = typeof opts.groundAt === 'function' ? opts.groundAt : null;
-  const camBlockers = opts.camBlockers || []; // { x, y, z, r } spheres (tree & bush canopies)
-  const CAM_R = opts.camMaxRadius ?? 22;      // the camera stays inside the tree line
-  const PAN_R = opts.panRadius ?? 24;         // how far from the idol the focus may roam
+  const CAM_R = opts.camMaxRadius ?? 58;      // only the edge of the terrain mesh contains the camera
+  const PAN_R = opts.panRadius ?? 46;         // how far from the idol the focus may roam (through the forest)
   const baseY = home.y;
 
   const target = new THREE.Vector3(home.x, home.y, home.z);
@@ -207,30 +207,17 @@ export function createCameraRig(camera, dom, opts = {}) {
 
     const ce = Math.cos(state.el), se = Math.sin(state.el);
     const sa = Math.sin(state.az), ca = Math.cos(state.az);
-    // spring arm: if the camera would sit inside a canopy or beyond the tree line,
-    // slide it in along the view ray toward the focus (without touching the zoom target)
-    const free = (x, y, z) => {
-      if (x * x + z * z > CAM_R * CAM_R) return false;
-      for (let i = 0; i < camBlockers.length; i++) {
-        const s = camBlockers[i];
-        const dx = x - s.x, dy = y - s.y, dz = z - s.z;
-        if (dx * dx + dy * dy + dz * dz < s.r * s.r) return false;
-      }
-      return true;
-    };
+    // The god passes freely through trees and canopies — no collision with them.
+    // Only the outer terrain mesh contains the camera: if the view ray would carry it
+    // past the edge of the world, slide it back along the ray toward the focus.
     let d = state.dist;
     let px = 0, py = 0, pz = 0;
-    for (let k = 0; k < 16; k++) {
+    for (let k = 0; k < 10; k++) {
       px = target.x + sa * ce * d;
       py = target.y + se * d;
       pz = target.z + ca * ce * d;
-      if (free(px, py, pz)) break;
-      d -= Math.max(0.35, d * 0.08);
-      if (d <= 3.2) {
-        d = 3.2;
-        px = target.x + sa * ce * d; py = target.y + se * d; pz = target.z + ca * ce * d;
-        break;
-      }
+      if (px * px + pz * pz <= CAM_R * CAM_R || d <= 3.2) break;
+      d *= 0.88;
     }
     camera.position.set(px, py, pz);
     // keep the camera above the meadow (and the camera itself inside the world)

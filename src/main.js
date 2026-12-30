@@ -156,8 +156,9 @@ async function boot() {
     target: [Number(params.get('tx') ?? 0), Number(params.get('ty') ?? 2.05), Number(params.get('tz') ?? 2.3)],
     autoDrift: !SHOT,
     groundAt: (x, z) => world.groundHeight(x, z),
-    camBlockers: world.canopies,
-    camMaxRadius: 22,
+    // the god's camera passes freely through the trees and canopies (no collisions)
+    panRadius: 46,
+    camMaxRadius: 58,
   });
   rig.update(0.016);
 

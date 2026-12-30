@@ -43,11 +43,12 @@ Built with **Vite 8** and **three.js 0.188**. No physics or game engine — just
 | `1` … `5` / the round ability buttons | Fell Timber · Send Goats · Rain · Sunbeam · Storm (spend faith points) | same |
 | Sound button | Mute / unmute the procedural soundscape | same |
 
-**Roaming the clearing in god view:** the focus point can be moved anywhere within 24 m
-of the idol with `WASD`/arrows or right-drag. Its height follows the terrain (hills lift the
-view), the camera stays inside the tree line and slides in along the view ray whenever it
-would pass through a tree or bush canopy. Near home, leaving the camera alone for a few
-seconds lets it drift slowly on its own again; far away it leaves your framing alone.
+**Roaming the forest in god view:** the god's camera is free — it passes straight through
+trees and canopies, with no collision against them. The focus point can roam up to 46 m from
+the idol with `WASD`/arrows or right-drag; its height follows the terrain (hills lift the
+view). Only the ground (the camera never sinks below it) and the edge of the terrain mesh
+contain it. Near home, leaving the camera alone for a few seconds lets it drift slowly on
+its own again; far away it leaves your framing alone.
 The opening story can be skipped with `Esc`, `Space`, `Enter`, a click, or the *skip the
 story* pill.
 
@@ -245,7 +246,7 @@ src/world.js          sky, lights, terrain, grass, flowers, trees, rain, sunbeam
 src/avatar.js         the player's golden pilgrim: input, physics, height-field collision
 src/villagers.js      the stored 12-villager cast & Anim helper (used for the follower's Anim)
 src/audio.js          procedural WebAudio soundscape
-src/cameraRig.js      god camera: orbit, pan (WASD/right-drag), zoom, canopy-aware spring arm, recentre
+src/cameraRig.js      god camera: free-flying orbit + pan (WASD/right-drag), zoom, recentre (no tree collision)
 src/post.js           composer: bloom, ACES output, finishing grade (night/rain/flash)
 src/util.js           RNG, easing, GLSL noise/fog chunks
 src/style.css         veil, HUD, powers panel, guidance, toast, cutscene skip, responsive

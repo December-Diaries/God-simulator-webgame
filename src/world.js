@@ -716,7 +716,6 @@ function buildTreesAndBushes(rand) {
   ];
 
   const obstacles = []; // {x, z, r} to steer villagers / block stones
-  const canopies = []; // {x, y, z, r} leaf spheres (for keeping the god camera out of the leaves)
   const barkGeos = [];
   const leafMatrices = [];
   const leafColors = [];
@@ -768,7 +767,6 @@ function buildTreesAndBushes(rand) {
   for (const t of trees) {
     const gy = groundHeight(t.x, t.z);
     obstacles.push({ x: t.x, z: t.z, r: 0.62 + t.r });
-    for (const bl of t.blobs) canopies.push({ x: t.x + bl[0], y: gy + bl[1], z: t.z + bl[2], r: bl[3] * 0.88 });
     // trunk + branches
     const topX = t.x + t.lean[0] * 0.9, topZ = t.z + t.lean[1] * 0.9;
     const trunkPts = [
@@ -806,7 +804,6 @@ function buildTreesAndBushes(rand) {
   for (const b of bushes) {
     const gy = groundHeight(b.x, b.z);
     obstacles.push({ x: b.x, z: b.z, r: 0.62 });
-    for (const bl of b.blobs) canopies.push({ x: b.x + bl[0], y: gy - 0.12 + bl[1], z: b.z + bl[2], r: bl[3] * 0.95 });
     addLeaves(b.x, gy - 0.12, b.z, b.blobs, b.leaves, b.palette);
     // a couple of little twigs poking out
     for (let k = 0; k < 2; k++) {
@@ -968,7 +965,7 @@ function buildTreesAndBushes(rand) {
   leaves.frustumCulled = false;
   leaves.name = 'Leaves';
 
-  return { bark, leaves, obstacles, trees, canopies };
+  return { bark, leaves, obstacles, trees };
 }
 
 // --------------------------------------------------------------------------
@@ -1374,7 +1371,7 @@ export function createWorld(scene, renderer, stoneMaps) {
   scene.add(rocks);
 
   // ---- trees & bushes ----
-  const { bark, leaves, obstacles, trees, canopies } = buildTreesAndBushes(rand);
+  const { bark, leaves, obstacles, trees } = buildTreesAndBushes(rand);
   scene.add(bark);
   scene.add(leaves);
   for (const o of obstacles) avoided.push({ x: o.x, z: o.z, r: o.r * 0.7 });
@@ -1570,7 +1567,6 @@ export function createWorld(scene, renderer, stoneMaps) {
     obstacles: allObstacles,
     walkObstacles, // solid things only (no stepping stones) — used by the avatar
     trees,
-    canopies,
     mats: { idolStoneMat, pathStoneMat, boulderMat },
     sun,
     hemi,
