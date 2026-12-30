@@ -35,6 +35,7 @@ html, body {
   outline: none;
 }
 #stage.grabbing { cursor: grabbing; }
+#stage.panning { cursor: move; }
 #stage canvas { display: block; width: 100%; height: 100%; }
 
 /* ------------------------------------------------------------------ */

@@ -464,45 +464,44 @@ export class Soundscape {
     setTimeout(() => { try { g.disconnect(); cg.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 3400);
   }
 
-  /** A gentle cow's moo: a warm, falling hum. */
-  moo(strength = 1) {
+  /** A goat kid's bleat: a bright, vibrato "meh-eh-eh". */
+  bleat(strength = 1) {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
     const ctx = this.ctx;
     const t = ctx.currentTime + 0.02;
     const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
     if (pan) pan.pan.value = Math.random() * 1.2 - 0.6;
     const out = ctx.createGain();
+    const dur = 0.5 + Math.random() * 0.18;
     out.gain.setValueAtTime(0.0001, t);
-    out.gain.linearRampToValueAtTime(0.085 * strength, t + 0.14);
-    out.gain.setValueAtTime(0.085 * strength, t + 0.55);
-    out.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 620; lp.Q.value = 1.2;
+    out.gain.linearRampToValueAtTime(0.07 * strength, t + 0.05);
+    out.gain.setValueAtTime(0.066 * strength, t + dur * 0.6);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.12);
+
+    // vibrato gives the bleat its "eh-eh-eh" wobble
     const vib = ctx.createOscillator();
-    vib.frequency.value = 5.2;
+    vib.frequency.value = 6.4 + Math.random() * 2;
     const vibG = ctx.createGain();
-    vibG.gain.value = 4.2;
+    vibG.gain.value = 15;
     vib.connect(vibG);
-    const voices = [
-      { f0: 178, f1: 128, f2: 142, g: 1.0, type: 'sawtooth' },
-      { f0: 89, f1: 64, f2: 71, g: 0.6, type: 'triangle' },
-    ];
-    for (const v of voices) {
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'bandpass'; lp.frequency.value = 1150; lp.Q.value = 1.2;
+    const base = 340 + Math.random() * 70;
+    for (const [f0, f1, g] of [[base, base * 0.76, 1.0], [base * 2.0, base * 1.55, 0.3], [base * 0.5, base * 0.42, 0.45]]) {
       const o = ctx.createOscillator();
-      o.type = v.type;
-      o.frequency.setValueAtTime(v.f0, t);
-      o.frequency.exponentialRampToValueAtTime(v.f1, t + 0.7);
-      o.frequency.linearRampToValueAtTime(v.f2, t + 1.05);
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0 * 1.08, t);
+      o.frequency.exponentialRampToValueAtTime(f1, t + dur);
       vibG.connect(o.frequency);
-      const g = ctx.createGain();
-      g.gain.value = v.g;
-      o.connect(g); g.connect(lp);
-      o.start(t); o.stop(t + 1.25);
+      const og = ctx.createGain();
+      og.gain.value = g;
+      o.connect(og); og.connect(lp);
+      o.start(t); o.stop(t + dur + 0.15);
     }
-    vib.start(t); vib.stop(t + 1.25);
+    vib.start(t); vib.stop(t + dur + 0.2);
     lp.connect(out); out.connect(pan || this.master);
     if (pan) { pan.connect(this.master); pan.connect(this.reverb); }
-    setTimeout(() => { try { out.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 1600);
+    setTimeout(() => { try { out.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 1400);
   }
 
   /** A heavy log thumping into the grass. */

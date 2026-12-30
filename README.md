@@ -33,15 +33,21 @@ Built with **Vite 8** and **three.js 0.188**. No physics or game engine — just
 | Input | God's-eye view | On foot (the pilgrim) |
 | --- | --- | --- |
 | `Tab` / mode pill | Walk the meadow | Return to the sky |
-| `W` `A` `S` `D` / arrows | — | Walk, relative to the camera |
-| `Shift` | — | Run |
+| `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
+| `Shift` | Roam faster | Run |
 | `Space` | — | Hop |
-| `1` … `5` / the round ability buttons | Fell Timber · Send Cattle · Rain · Sunbeam · Storm (spend faith points) | same |
-| Drag | Orbit around the clearing | Orbit the follow camera around the pilgrim |
+| Left-drag | Orbit around the focus point | Orbit the follow camera around the pilgrim |
+| Right-drag / middle-drag | Pan the focus point (the ground follows the cursor) | — |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
+| `C` / `Home` | Glide back to the idol's home framing | — |
+| `1` … `5` / the round ability buttons | Fell Timber · Send Goats · Rain · Sunbeam · Storm (spend faith points) | same |
 | Sound button | Mute / unmute the procedural soundscape | same |
 
-Leave the god camera alone for a few seconds and it begins to drift slowly on its own.
+**Roaming the clearing in god view:** the focus point can be moved anywhere within 24 m
+of the idol with `WASD`/arrows or right-drag. Its height follows the terrain (hills lift the
+view), the camera stays inside the tree line and slides in along the view ray whenever it
+would pass through a tree or bush canopy. Near home, leaving the camera alone for a few
+seconds lets it drift slowly on its own again; far away it leaves your framing alone.
 The opening story can be skipped with `Esc`, `Space`, `Enter`, a click, or the *skip the
 story* pill.
 
@@ -73,9 +79,10 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
   receiving timber and shelter, and sheltering from rain — and falls when hungry or caught
   out in rain/storm.
 - **A small life** — the follower thinks, then does: gathers felled logs (pick up, carry one
-  over the shoulder, hand it over at the shelter site), fetches a ready cow and shares its
-  milk when hungry, runs under the roof when it rains, sleeps inside at night, prays at the
-  front of the idol about every half minute, and strolls otherwise. They break off a stroll
+  over the right shoulder — held high and clear of the hood, arms and halo — and hand it
+  over at the shelter site), fetches a ready goat and shares its milk when hungry, runs
+  under the roof when it rains, sleeps inside at night, prays at the front of the idol about
+  every half minute, and strolls otherwise. They break off a stroll
   at once when timber is waiting, rain starts, or they are really hungry.
 - **Manners when blocked** — they follow A* routes (nav grid + dynamic pilgrim blockers) and
   only stop to re-route after ~0.5 s without making progress, pausing ~0.6 s to look at
@@ -117,14 +124,21 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
 
 - **Fell Timber (5)** — three logs tumble out of the canopy onto the meadow and thump into
   the grass. The follower gathers them one by one and delivers them to the shelter site.
-- **Send Cattle (7)** — two chibi cows drop gently into the right-hand meadow (max 6; the
-  oldest ambles off when full). They graze and amble around their home, moo now and then,
-  and can be milked once every ~36 s; a cow you milked too recently is skipped until it is
-  ready again.
+- **Send Goats (7)** — two animated brown goat kids (`public/models/animals/brown-goat-kid.glb`,
+  the Mint "Brown Goat Kid" with Idle / LookAround / Walk / Trot / Eat / Call / Jump clips)
+  drop gently into the right-hand meadow (max 6; the oldest ambles off when full). They
+  browse their corner of the clearing — grazing with the Eat clip, looking around, ambling
+  between spots and bleating (`Call`). A goat can be milked once every ~36 s.
+  Each goat carries a 0.40 m hit circle: the pilgrim cannot walk through them, they step
+  around the pilgrim, the follower, log piles, other goats, rocks, the idol's plinth and
+  the finished hut, and they bolt (`Trot`) when someone walks right up to them.
 - **The shelter (`src/homestead.js`)** — built by the follower at a marked spot left of the
   plinth in three delivered logs: **frame** (four posts, slanted beams) → **walls** (plank
   back and sides, windbreak) → **thatch** (layered straw roof, rolled ridge, fringe,
-  bedroll, doorstep, firewood). The finished hut is solid for the pilgrim and the herd.
+  bedroll, doorstep, firewood). It is tall enough to stand and sleep in with room for the
+  halo; the finished hut is solid for the pilgrim and the herd, and the follower always
+  enters and leaves through its open front (doorway legs in their route) instead of
+  walking through the walls.
 - **Rain (14, 55 s)** — grey sky and fog, softer sun, cooler grade, 3 400 rain streaks
   around the camera, rain hiss and individual drops; birds hush, pollen fades. No splash
   rings on the grass any more.
@@ -155,7 +169,8 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
   06:21 (`DAWN_TOD`); the old golden-hour look is `?tod=16.81`.
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
   god view ↔ walking; `WASD` camera-relative, `Shift` run, `Space` hop, follow camera with
-  drag/zoom/auto-align, grass footsteps, HUD pill and cream flash.
+  drag/zoom/auto-align, grass footsteps, HUD pill and cream flash. Collides with the idol's
+  height field, rocks/trees, the hut, the follower and every goat.
   **The idol's hitbox is its own sculpture**: a 3.5 cm top-down height field (158×158)
   rasterised from the idol's triangles below 2.45 m (`src/heightfield.js`). The pilgrim can
   walk up tiers 1–2, hop onto tier 3 and the top platform and stand beside the robe; the
@@ -201,8 +216,8 @@ what the follower decides beyond seeking shelter. The stored 12-villager system 
 
 `window.__game` exposes `scene, camera, renderer, world, idol, follower, avatar, cattle,
 homestead, sound, rig, post, sim, daylight, faith, weather, cutscene` and helpers:
-`enter()`, `setMode('god' | 'avatar')`, `setView(az, el, dist)`, `setTime(hours)`,
-`advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering),
+`enter()`, `setMode('god' | 'avatar')`, `setView(az, el, dist)`, `rig.setFocus(x, z)`, `rig.recenter()`, `rig.focus`, `setTime(hours)`,
+`advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering), `cattle` (the goat herd), 
 `castAbility(key)` / `castWeather(key)`, `setFaithPoints(n)`, `setDevotion(v)`,
 `skipCutscene()`, `mode`, `faithValue`, `faithPoints`, `render()`.
 
@@ -220,7 +235,7 @@ src/cutscene.js       the opening story: camera keys, scripted walk, dusk→dawn
 src/follower.js       the first follower: model, halo mark, needs, task AI, nav, cutscene hooks
 src/faith.js          Faith from followers' devotion, tiers & permanent unlocks, Faith Points
 src/homestead.js      felled logs, the shelter site and its three build stages
-src/cattle.js         procedural low-poly cattle: spawning, grazing, milking cooldown
+src/cattle.js         the goat herd: animated brown goat kids, grazing/ambling AI, hit boxes, milking cooldown
 src/weather.js        rain / storm / sunbeam channels, timers and lightning
 src/heightfield.js    top-down solid height field rasterised from the idol's triangles
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
@@ -230,11 +245,11 @@ src/world.js          sky, lights, terrain, grass, flowers, trees, rain, sunbeam
 src/avatar.js         the player's golden pilgrim: input, physics, height-field collision
 src/villagers.js      the stored 12-villager cast & Anim helper (used for the follower's Anim)
 src/audio.js          procedural WebAudio soundscape
-src/cameraRig.js      orbit camera with damping and idle drift (has an `enabled` toggle)
+src/cameraRig.js      god camera: orbit, pan (WASD/right-drag), zoom, canopy-aware spring arm, recentre
 src/post.js           composer: bloom, ACES output, finishing grade (night/rain/flash)
 src/util.js           RNG, easing, GLSL noise/fog chunks
 src/style.css         veil, HUD, powers panel, guidance, toast, cutscene skip, responsive
-public/models/        idol + villager GLBs (plus KayKit licence)
+public/models/        idol + villager GLBs (KayKit licence) + animals/brown-goat-kid.glb
 public/textures/      Poly Haven stone maps
 public/fonts/         self-hosted OFL font subsets
 tools/blender/        build_idol.py — source of truth for the idol mesh

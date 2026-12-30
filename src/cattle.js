@@ -1,290 +1,337 @@
-// Cattle: gentle low-poly cows the god can send to the meadow. They graze and
-// amble around their corner of the clearing; the follower can go to a cow that
-// is ready and share its milk, after which the cow needs a little while to
-// recover.
+// The herd: animated brown goat kids ("Brown Goat Kid" by Mint — Idle, LookAround,
+// Walk, Trot, Eat, Call, Jump…). The god can send a pair of them into the meadow;
+// they amble around their corner of the clearing, graze, call now and then, and the
+// follower can go to a ready one to share its milk (after which it needs a while).
+//
+// Every goat carries a round hit box (`blocker`) that the pilgrim collides with,
+// that the follower steps around, and that other goats, the idol's plinth, rocks,
+// the hut and the people all push against — so nothing walks through anything.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
+import { Anim } from './villagers.js';
 import { clamp, dampAngle, TAU } from './util.js';
 
-export const COW_MAX = 6;
-const READY_AFTER = 36;      // seconds before a tended cow can give again
-const WALK_SPEED = 0.42;
+export const HERD_MAX = 6;
+const MODEL_URL = './models/animals/brown-goat-kid.glb';
+export const GOAT_HEIGHT = 0.82;   // metres at the shoulder-tip of the horns (bind height 0.503)
+export const GOAT_RADIUS = 0.4;    // hit box radius used for collisions
+const READY_AFTER = 36;            // seconds before a tended goat can give again
+const WALK_SPEED = 0.62;
+const TROT_SPEED = 1.3;
+const SPOT_FREE_PAD = 0.55;
 
-const M = {
-  cream: new THREE.MeshStandardMaterial({ color: '#efe2cb', roughness: 1, metalness: 0, flatShading: true }),
-  brown: new THREE.MeshStandardMaterial({ color: '#8a6244', roughness: 1, metalness: 0, flatShading: true }),
-  dark: new THREE.MeshStandardMaterial({ color: '#43362c', roughness: 1, metalness: 0, flatShading: true }),
-  horn: new THREE.MeshStandardMaterial({ color: '#e6d8bc', roughness: 0.9, metalness: 0, flatShading: true }),
-  snout: new THREE.MeshStandardMaterial({ color: '#e7a99c', roughness: 0.95, metalness: 0, flatShading: true }),
-  eye: new THREE.MeshStandardMaterial({ color: '#241c16', roughness: 0.5, metalness: 0 }),
-};
+export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [], onBleat = null, onSpawn = null }) {
+  const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
+  const template = gltf.scene;
+  const box = new THREE.Box3().setFromObject(template);
+  const bindH = Math.max(0.1, box.max.y - box.min.y);
+  const scale = GOAT_HEIGHT / bindH;
+  const clips = gltf.animations;
 
-function part(geo, mat, parent, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.scale.set(sx, sy, sz);
-  m.rotation.set(rx, ry, rz);
-  m.castShadow = true;
-  parent.add(m);
-  return m;
-}
+  // one shared material tuned for the clearing (the GLB has a single skinned mesh)
+  const matCache = new Map();
+  template.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const tweaked = mats.map((m) => {
+      let c = matCache.get(m);
+      if (!c) {
+        c = m.clone();
+        c.roughness = 1.0;
+        c.metalness = 0.0;
+        c.envMapIntensity = 0.45;
+        matCache.set(m, c);
+      }
+      return c;
+    });
+    o.material = Array.isArray(o.material) ? tweaked : tweaked[0];
+  });
 
-/** Build one stylised cow. Faces +Z. About 1.05 m long, 0.95 m at the horn tips. */
-export function makeCow() {
-  const g = new THREE.Group();
-  const body = new THREE.Group(); // bobs while walking
-  g.add(body);
-
-  const blob = new THREE.SphereGeometry(1, 9, 7);
-  // torso
-  part(blob, M.cream, body, 0, 0.66, 0, 0.34, 0.33, 0.55);
-  // brown patches
-  part(blob, M.brown, body, 0.12, 0.76, -0.18, 0.26, 0.22, 0.3);
-  part(blob, M.brown, body, -0.2, 0.62, 0.14, 0.2, 0.22, 0.28);
-  part(blob, M.brown, body, 0.05, 0.52, -0.38, 0.18, 0.16, 0.18);
-
-  // head group (lowers to graze)
-  const head = new THREE.Group();
-  head.position.set(0, 0.86, 0.5);
-  body.add(head);
-  part(blob, M.cream, head, 0, 0.02, 0.12, 0.21, 0.21, 0.24);
-  part(blob, M.brown, head, 0.12, 0.12, 0.06, 0.12, 0.12, 0.14);
-  part(blob, M.snout, head, 0, -0.06, 0.32, 0.135, 0.11, 0.12);
-  part(blob, M.eye, head, 0.125, 0.07, 0.24, 0.032, 0.04, 0.03);
-  part(blob, M.eye, head, -0.125, 0.07, 0.24, 0.032, 0.04, 0.03);
-  // ears
-  part(new THREE.ConeGeometry(0.07, 0.17, 5), M.cream, head, 0.24, 0.04, 0.06, 1, 1, 1, 0, 0, -1.25);
-  part(new THREE.ConeGeometry(0.07, 0.17, 5), M.cream, head, -0.24, 0.04, 0.06, 1, 1, 1, 0, 0, 1.25);
-  // little horns
-  part(new THREE.ConeGeometry(0.04, 0.15, 5), M.horn, head, 0.12, 0.23, 0.05, 1, 1, 1, -0.2, 0, -0.35);
-  part(new THREE.ConeGeometry(0.04, 0.15, 5), M.horn, head, -0.12, 0.23, 0.05, 1, 1, 1, -0.2, 0, 0.35);
-
-  // legs
-  const legGeo = new THREE.CylinderGeometry(0.062, 0.052, 0.4, 6);
-  const hoofGeo = new THREE.CylinderGeometry(0.066, 0.07, 0.07, 6);
-  const legs = [];
-  for (const [lx, lz] of [[0.2, 0.32], [-0.2, 0.32], [0.2, -0.32], [-0.2, -0.32]]) {
-    const leg = new THREE.Group();
-    leg.position.set(lx, 0.44, lz);
-    part(legGeo, M.cream, leg, 0, -0.2, 0);
-    part(hoofGeo, M.dark, leg, 0, -0.4, 0);
-    body.add(leg);
-    legs.push(leg);
-  }
-  // udder + tail
-  part(blob, M.snout, body, 0, 0.42, -0.22, 0.12, 0.1, 0.14);
-  const tail = new THREE.Group();
-  tail.position.set(0, 0.82, -0.5);
-  part(new THREE.CylinderGeometry(0.018, 0.024, 0.36, 5), M.brown, tail, 0, -0.18, -0.04, 1, 1, 1, 0.25, 0, 0);
-  part(blob, M.dark, tail, 0, -0.38, -0.07, 0.05, 0.07, 0.05);
-  body.add(tail);
-
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
-  g.userData = { body, head, legs, tail };
-  return g;
-}
-
-export function createCattle({ world, scene, max = COW_MAX, onMoo = null, onSpawn = null, stayOutOf = [] }) {
   const group = new THREE.Group();
-  group.name = 'Cattle';
+  group.name = 'Herd';
   scene.add(group);
-  const cows = [];
+  const goats = [];
+  const blockerList = []; // { x, z, r } circles shared with the avatar (and follower avoidance)
 
-  const blocked = (x, z, pad = 0.55) => {
+  const gy = (x, z) => world.groundHeight(x, z) - 0.015;
+
+  function blockedSpot(x, z, pad = 0.6) {
     const r = Math.hypot(x, z);
-    if (r < 3.25 + pad * 0.5) return true; // the idol's plinth
+    if (r < 3.45 + pad * 0.5) return true; // the idol's plinth
     if (r > 9.2) return true;
-    for (const o of world.walkObstacles || world.obstacles) {
-      const dx = x - o.x, dz = z - o.z;
-      const rr = o.r + pad;
-      if (dx * dx + dz * dz < rr * rr) return true;
+    for (const o of (world.walkObstacles || world.obstacles)) {
+      if (Math.hypot(x - o.x, z - o.z) < o.r + pad) return true;
     }
     for (const s of stayOutOf) {
-      const dx = x - s.x, dz = z - s.z;
-      const rr = (s.r || 1.2) + pad;
-      if (dx * dx + dz * dz < rr * rr) return true;
+      if (Math.hypot(x - s.x, z - s.z) < (s.r || 1.2) + pad) return true;
     }
     return false;
-  };
+  }
 
   function findSpot() {
-    for (let k = 0; k < 60; k++) {
-      // the open right-hand side of the meadow, in front of the idol
-      const a = -0.3 + Math.random() * 1.35; // radians, roughly +x..+z/+x
-      const rr = 4.1 + Math.random() * 2.6;
+    for (let k = 0; k < 80; k++) {
+      // the open right-hand meadow, in front of the idol
+      const a = -0.35 + Math.random() * 1.4;
+      const rr = 4.2 + Math.random() * 2.4;
       const x = Math.sin(a) * rr + 0.6, z = Math.cos(a) * rr;
-      if (blocked(x, z, 0.9)) continue;
-      if (cows.some((c) => Math.hypot(c.pos.x - x, c.pos.z - z) < 1.6)) continue;
+      if (blockedSpot(x, z, 0.75)) continue;
+      if (goats.some((g) => Math.hypot(g.pos.x - x, g.pos.z - z) < 1.5)) continue;
       return { x, z };
     }
-    return { x: 4.2 + Math.random(), z: 5.4 + Math.random() };
+    return { x: 4.4, z: 5.6 };
+  }
+
+  function pickTarget(g) {
+    for (let k = 0; k < 18; k++) {
+      const a = Math.random() * TAU;
+      const rr = 0.7 + Math.random() * 2.4;
+      const x = g.home.x + Math.cos(a) * rr, z = g.home.z + Math.sin(a) * rr;
+      if (blockedSpot(x, z, 0.6)) continue;
+      if (goats.some((o) => o !== g && Math.hypot(o.pos.x - x, o.pos.z - z) < 0.9)) continue;
+      return { x, z };
+    }
+    return null;
+  }
+
+  /** Flee target: a free spot roughly away from (fx, fz). */
+  function fleeTarget(g, fx, fz) {
+    const ax = g.pos.x - fx, az = g.pos.z - fz;
+    const d = Math.hypot(ax, az) || 1;
+    const dx = ax / d, dz = az / d;
+    for (const [turn, dist] of [[0, 2.0], [0.5, 2.0], [-0.5, 2.0], [0.9, 1.8], [-0.9, 1.8], [0, 1.2]]) {
+      const c = Math.cos(turn), s = Math.sin(turn);
+      const x = g.pos.x + (dx * c - dz * s) * dist, z = g.pos.z + (dx * s + dz * c) * dist;
+      if (!blockedSpot(x, z, 0.65) && Math.hypot(x - (stayOutOf[0] ? stayOutOf[0].x : 0), z - (stayOutOf[0] ? stayOutOf[0].z : 0)) > 1.0) return { x, z };
+    }
+    return null;
+  }
+
+  function setState(g, state) {
+    g.state = state;
+    const a = g.anim;
+    if (state === 'idle') {
+      if (Math.random() < 0.35) a.play('LookAround', { fade: 0.25, loop: true, timeScale: 0.9 + Math.random() * 0.25 });
+      else a.play('Idle', { fade: 0.25, loop: true, timeScale: 0.92 + Math.random() * 0.2 });
+      g.stateT = 1.2 + Math.random() * 2.4;
+    } else if (state === 'walk') {
+      a.play('Walk', { fade: 0.25, loop: true, timeScale: 1.0 + Math.random() * 0.12 });
+      g.stateT = 4 + Math.random() * 5;
+    } else if (state === 'graze') {
+      a.play('Eat', { fade: 0.3, loop: true, timeScale: 0.85 + Math.random() * 0.2 });
+      g.stateT = 2.2 + Math.random() * 2.4;
+    } else if (state === 'call') {
+      a.play('Call', { fade: 0.2, loop: false, clampEnd: true, timeScale: 1.0, restart: true });
+      g.stateT = 2.1;
+    } else if (state === 'flee') {
+      a.play('Trot', { fade: 0.18, loop: true, timeScale: 1.12 });
+      g.stateT = 1.0 + Math.random() * 0.3;
+    } else if (state === 'arrive') {
+      a.play('Jump', { fade: 0.05, loop: false, clampEnd: true, timeScale: 0.95, restart: true });
+    }
   }
 
   function spawn(count = 2) {
     const added = [];
     for (let i = 0; i < count; i++) {
-      // when full, the oldest cow wanders off to make room
-      if (cows.length >= max) removeCow(cows[0]);
+      if (goats.length >= max) removeCow(goats[0]);
       const spot = findSpot();
-      const obj = makeCow();
-      const y = world.groundHeight(spot.x, spot.z) - 0.015;
-      obj.position.set(spot.x, y + 3.4, spot.z);
-      group.add(obj);
+      const root = skeletonClone(template);
+      root.scale.setScalar(scale);
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.receiveShadow = false;
+        o.frustumCulled = false;
+      });
       const yaw = Math.random() * TAU;
-      obj.rotation.y = yaw;
-      const cow = {
-        obj, pos: obj.position, home: { x: spot.x, z: spot.z },
-        yaw, targetYaw: yaw, speed: 0,
-        state: 'idle', t: 0.8 + Math.random() * 2.5, target: null,
-        ready: true, readyT: 0, mooIn: 5 + Math.random() * 12,
-        phase: Math.random() * 10, spawnT: 0, graze: 0,
+      root.position.set(spot.x, gy(spot.x, spot.z) + 2.6, spot.z);
+      root.rotation.y = yaw;
+      group.add(root);
+      const blocker = { x: spot.x, z: spot.z, r: GOAT_RADIUS };
+      blockerList.push(blocker);
+      const g = {
+        root, pos: root.position, blocker, name: `Goat_${goats.length}`,
+        anim: new Anim(new THREE.AnimationMixer(root), clips),
+        home: { x: spot.x, z: spot.z },
+        yaw, targetYaw: yaw,
+        state: 'arrive', stateT: 0, target: null,
+        speed: 0, spawnT: 0, landed: false,
+        ready: true, readyT: 0, bleatIn: 4 + Math.random() * 8,
+        phase: Math.random() * 10, startle: 0,
       };
-      cows.push(cow);
-      added.push(cow);
-      if (onSpawn) onSpawn(cow);
+      goats.push(g);
+      added.push(g);
+      setState(g, 'arrive');
     }
     return added;
   }
 
-  function removeCow(cow) {
-    const i = cows.indexOf(cow);
-    if (i >= 0) cows.splice(i, 1);
-    group.remove(cow.obj);
+  function removeCow(g) {
+    const i = goats.indexOf(g);
+    if (i >= 0) goats.splice(i, 1);
+    const bi = blockerList.indexOf(g.blocker);
+    if (bi >= 0) blockerList.splice(bi, 1);
+    group.remove(g.root);
   }
 
-  function pickTarget(cow) {
-    for (let k = 0; k < 16; k++) {
-      const a = Math.random() * TAU;
-      const rr = Math.random() * 2.8;
-      const x = cow.home.x + Math.cos(a) * rr, z = cow.home.z + Math.sin(a) * rr;
-      if (!blocked(x, z, 0.6)) return { x, z };
-    }
-    return { x: cow.home.x, z: cow.home.z };
-  }
-
-  /** Nearest cow that still has milk to share. */
+  /** Nearest goat that still has milk to share (and has landed). */
   function nearestReady(x, z, maxDist = 40) {
     let best = null, bd = maxDist;
-    for (const c of cows) {
-      if (!c.ready || c.spawnT < 1) continue;
-      const d = Math.hypot(c.pos.x - x, c.pos.z - z);
-      if (d < bd) { bd = d; best = c; }
+    for (const g of goats) {
+      if (!g.ready || g.state === 'arrive') continue;
+      const d = Math.hypot(g.pos.x - x, g.pos.z - z);
+      if (d < bd) { bd = d; best = g; }
     }
     return best;
   }
 
-  function anyCow() { return cows[0] || null; }
+  function anyCow() { return goats[0] || null; }
 
-  /** The follower shared a cow's milk: it needs a while before it can give again. */
-  function tend(cow) {
-    cow.ready = false;
-    cow.readyT = READY_AFTER;
+  /** The follower shared a goat's milk: it needs a while before it can give again. */
+  function tend(g) {
+    g.ready = false;
+    g.readyT = READY_AFTER;
   }
 
-  function update(dt, time, blockers = []) {
-    for (const c of cows) {
-      const u = c.obj.userData;
-      // ---- arrival pop ----
-      if (c.spawnT < 1) {
-        c.spawnT = Math.min(1, c.spawnT + dt / 0.55);
-        const k = c.spawnT;
-        // drop from the sky with a tiny squash on landing
-        const fall = 1 - (1 - k) * (1 - k);
-        c.pos.y = world.groundHeight(c.pos.x, c.pos.z) - 0.015 + (1 - fall) * 3.4 - Math.sin(k * Math.PI) * 0.05;
-        const sq = k < 0.86 ? 1 : 1 + Math.sin((k - 0.86) / 0.14 * Math.PI) * 0.1;
-        u.body.scale.set(1 / Math.sqrt(sq) * (0.82 + 0.18 * k), sq * (0.82 + 0.18 * k), 1 / Math.sqrt(sq) * (0.82 + 0.18 * k));
-        u.body.rotation.x = (1 - k) * 0.25;
-        if (c.spawnT >= 1) { u.body.scale.set(1, 1, 1); u.body.rotation.x = 0; c.pos.y = world.groundHeight(c.pos.x, c.pos.z) - 0.015; }
+  /**
+   * advance(dt, time, avoid): `avoid` is a list of circles { x, z, r } the herd
+   * should keep out of (the pilgrim, the follower, logs lying on the grass…).
+   */
+  function update(dt, time, avoid = []) {
+    for (const g of goats) {
+      // ---- arrival: drop from the sky, land, bleat ----
+      if (g.state === 'arrive') {
+        g.spawnT = Math.min(1, g.spawnT + dt / 0.6);
+        const k = g.spawnT;
+        g.pos.y = gy(g.pos.x, g.pos.z) + (1 - k * k) * 2.6;
+        if (k >= 1) {
+          g.landed = true;
+          g.pos.y = gy(g.pos.x, g.pos.z);
+          setState(g, 'call');
+          if (onSpawn) onSpawn(g);
+        }
+        g.anim.update(dt);
+        g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
         continue;
       }
-      // ---- milk timer ----
-      if (!c.ready) {
-        c.readyT -= dt;
-        if (c.readyT <= 0) { c.ready = true; c.mooIn = Math.min(c.mooIn, 2 + Math.random() * 3); }
-      }
-      c.phase += dt;
-      // ---- moo now and then ----
-      c.mooIn -= dt;
-      if (c.mooIn <= 0) {
-        c.mooIn = 9 + Math.random() * 14;
-        if (onMoo) onMoo(c);
-      }
-      // ---- grazing / ambling ----
-      let walking = false;
-      if (c.state === 'idle') {
-        c.t -= dt;
-        c.speed *= Math.max(0, 1 - dt * 6);
-        if (c.t <= 0) {
-          c.state = 'walk';
-          c.target = pickTarget(c);
-          c.t = 8 + Math.random() * 6;
-        }
-      } else {
-        c.t -= dt;
-        const dx = c.target.x - c.pos.x, dz = c.target.z - c.pos.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 0.25 || c.t <= 0) {
-          c.state = 'idle';
-          c.t = 1.5 + Math.random() * 3.5;
-        } else {
-          walking = true;
-          c.targetYaw = Math.atan2(dx, dz);
-          c.speed += (WALK_SPEED - c.speed) * Math.min(1, dt * 3);
-          const step = c.speed * dt;
-          let nx = c.pos.x + (dx / d) * step, nz = c.pos.z + (dz / d) * step;
-          // gentle keep-out: plinth, rocks, other cows, and the pilgrim
-          const rr0 = Math.hypot(nx, nz) || 0.001;
-          if (rr0 < 3.3) { const k = 3.3 / rr0; nx *= k; nz *= k; }
-          for (const o of (world.walkObstacles || world.obstacles)) {
-            const ox = nx - o.x, oz = nz - o.z;
-            const rr = o.r + 0.45;
-            const od = Math.hypot(ox, oz);
-            if (od < rr && od > 1e-4) { nx = o.x + (ox / od) * rr; nz = o.z + (oz / od) * rr; }
-          }
-          for (const other of cows) {
-            if (other === c || other.spawnT < 1) continue;
-            const ox = nx - other.pos.x, oz = nz - other.pos.z;
-            const od = Math.hypot(ox, oz);
-            if (od < 1.0 && od > 1e-4) { nx = other.pos.x + (ox / od) * 1.0; nz = other.pos.z + (oz / od) * 1.0; }
-          }
-          for (const b of blockers) {
-            const ox = nx - b.x, oz = nz - b.z;
-            const od = Math.hypot(ox, oz);
-            if (od < 1.2 && od > 1e-4) { nx = b.x + (ox / od) * 1.2; nz = b.z + (oz / od) * 1.2; }
-          }
-          // stay in the meadow
-          const rr = Math.hypot(nx, nz);
-          if (rr > 9.4) { nx *= 9.4 / rr; nz *= 9.4 / rr; }
-          c.pos.x = nx; c.pos.z = nz;
-        }
-      }
-      c.yaw = dampAngle(c.yaw, c.targetYaw, walking ? 4.5 : 1.5, dt);
-      c.obj.rotation.y = c.yaw;
-      c.pos.y = world.groundHeight(c.pos.x, c.pos.z) - 0.015;
 
-      // ---- little body animation: legs, head, tail ----
-      const swing = walking ? Math.sin(c.phase * 7.5) : 0;
-      const legAmp = walking ? 0.42 : 0;
-      u.legs[0].rotation.x = swing * legAmp;
-      u.legs[3].rotation.x = swing * legAmp;
-      u.legs[1].rotation.x = -swing * legAmp;
-      u.legs[2].rotation.x = -swing * legAmp;
-      if (walking) {
-        u.body.position.y = Math.abs(Math.sin(c.phase * 7.5)) * 0.025;
-        u.head.rotation.x = -0.06 + Math.sin(c.phase * 7.5) * 0.04;
-        u.tail.rotation.z = Math.sin(c.phase * 5.0) * 0.35;
-      } else {
-        // grazing: head sinks toward the grass and sways a little
-        c.graze += ((c.t > 0.6 ? 1 : 0) - c.graze) * Math.min(1, dt * 1.6);
-        u.body.position.y *= Math.max(0, 1 - dt * 6);
-        u.head.rotation.x = 0.05 + c.graze * 0.72 + Math.sin(c.phase * 1.3) * 0.03 * c.graze;
-        u.head.rotation.z = Math.sin(c.phase * 0.9) * 0.07 * c.graze;
-        u.tail.rotation.z = Math.sin(c.phase * 1.6) * 0.28 + Math.sin(c.phase * 4.3) * 0.08;
+      // ---- milk timer ----
+      if (!g.ready) {
+        g.readyT -= dt;
+        if (g.readyT <= 0) { g.ready = true; g.bleatIn = Math.min(g.bleatIn, 1.5 + Math.random() * 2.5); }
       }
+      g.phase += dt;
+      g.startle = Math.max(0, g.startle - dt);
+
+      // ---- state machine ----
+      g.stateT -= dt;
+      let moving = false, wantSpeed = 0;
+      if (g.state === 'idle') {
+        g.speed = 0;
+        if (g.stateT <= 0) {
+          const r = Math.random();
+          if (r < 0.3) { setState(g, 'graze'); }
+          else if (r < 0.38) { setState(g, 'call'); if (onBleat) onBleat(g); }
+          else {
+            const t = pickTarget(g);
+            if (t) { g.target = t; setState(g, 'walk'); } else setState(g, 'graze');
+          }
+        }
+      } else if (g.state === 'graze' || g.state === 'call') {
+        g.speed = 0;
+        if (g.stateT <= 0) setState(g, 'idle');
+      } else if (g.state === 'walk' || g.state === 'flee') {
+        moving = true;
+        wantSpeed = g.state === 'flee' ? TROT_SPEED : WALK_SPEED;
+        const tx = g.target ? g.target.x : g.pos.x, tz = g.target ? g.target.z : g.pos.z;
+        const dx = tx - g.pos.x, dz = tz - g.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (!g.target || d < 0.24 || g.stateT <= 0) {
+          setState(g, 'idle');
+          g.speed = 0; moving = false;
+        } else {
+          g.targetYaw = Math.atan2(dx, dz); // the goat model faces +Z
+        }
+      }
+
+      // ---- startled by someone stepping too close ----
+      if (g.state !== 'flee') {
+        for (const b of avoid) {
+          const br = b.r || 0.4;
+          if (b.person && Math.hypot(g.pos.x - b.x, g.pos.z - b.z) < br + GOAT_RADIUS + 0.35) {
+            if (g.startle <= 0) {
+              g.startle = 1.6;
+              const ft = fleeTarget(g, b.x, b.z);
+              if (ft) { g.target = ft; setState(g, 'flee'); if (Math.random() < 0.6 && onBleat) onBleat(g); }
+            }
+            break;
+          }
+        }
+      }
+
+      // ---- amble ----
+      if (moving) {
+        g.speed += (wantSpeed - g.speed) * Math.min(1, dt * (wantSpeed > g.speed ? 5 : 7));
+        const tx = g.target.x, tz = g.target.z;
+        const dx = tx - g.pos.x, dz = tz - g.pos.z;
+        const d = Math.hypot(dx, dz) || 1e-4;
+        const step = Math.min(d, g.speed * dt);
+        let nx = g.pos.x + (dx / d) * step, nz = g.pos.z + (dz / d) * step;
+
+        // hit boxes: idol plinth
+        let rr = Math.hypot(nx, nz) || 0.001;
+        const PLINTH = 3.45 + GOAT_RADIUS;
+        if (rr < PLINTH) { nx *= PLINTH / rr; nz *= PLINTH / rr; }
+        // rocks, trees, bushes, the finished hut
+        for (const o of (world.walkObstacles || world.obstacles)) {
+          const ox = nx - o.x, oz = nz - o.z;
+          const r = o.r + GOAT_RADIUS + 0.08;
+          const od = Math.hypot(ox, oz);
+          if (od < r && od > 1e-4) { nx = o.x + (ox / od) * r; nz = o.z + (oz / od) * r; }
+        }
+        // other goats
+        for (const other of goats) {
+          if (other === g || other.state === 'arrive') continue;
+          const ox = nx - other.pos.x, oz = nz - other.pos.z;
+          const r = GOAT_RADIUS * 2 + 0.06;
+          const od = Math.hypot(ox, oz);
+          if (od < r && od > 1e-4) { nx = other.pos.x + (ox / od) * r; nz = other.pos.z + (oz / od) * r; }
+        }
+        // people and logs on the grass
+        for (const b of avoid) {
+          const ox = nx - b.x, oz = nz - b.z;
+          const r = (b.r || 0.4) + GOAT_RADIUS + 0.1;
+          const od = Math.hypot(ox, oz);
+          if (od < r && od > 1e-4) { nx = b.x + (ox / od) * r; nz = b.z + (oz / od) * r; }
+        }
+        // stay inside the working meadow
+        rr = Math.hypot(nx, nz) || 0.001;
+        if (rr > 9.4) { nx *= 9.4 / rr; nz *= 9.4 / rr; }
+        g.pos.x = nx; g.pos.z = nz;
+      }
+
+      // ---- random bleat while ambling about ----
+      g.bleatIn -= dt;
+      if (g.bleatIn <= 0) {
+        g.bleatIn = 9 + Math.random() * 12;
+        if ((g.state === 'idle' || g.state === 'graze' || g.state === 'walk') && Math.random() < 0.75) {
+          setState(g, 'call');
+          if (onBleat) onBleat(g);
+        }
+      }
+
+      // ---- pose ----
+      g.yaw = dampAngle(g.yaw, g.targetYaw, moving ? 5.5 : 2.2, dt);
+      g.root.rotation.y = g.yaw;
+      g.pos.y = gy(g.pos.x, g.pos.z);
+      g.anim.update(dt);
+      g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
     }
   }
 
   return {
-    group, cows, spawn, update, nearestReady, anyCow, tend, removeCow,
-    get count() { return cows.length; },
+    group, goats, blockerList, spawn, update, nearestReady, anyCow, tend, removeCow,
+    get count() { return goats.length; },
   };
 }

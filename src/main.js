@@ -11,7 +11,7 @@ import { loadIdol } from './idol.js';
 import { loadFollower, PRAY_SPOT } from './follower.js';
 import { loadAvatar } from './avatar.js';
 import { createHomestead } from './homestead.js';
-import { createCattle } from './cattle.js';
+import { loadCattle } from './cattle.js';
 import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, START_POINTS } from './faith.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
@@ -134,16 +134,16 @@ async function boot() {
       sound.thunk(0.8);
       if (data && data.complete) { sound.chime(4, 0.42, 0, 0.85); sound.chime(6, 0.36, 0.15, 0.9); }
       else sound.chime(2, 0.28, 0, 0.7);
-    } else if (name === 'eat') { sound.moo(0.7); sound.chime(5, 0.26, 0, 0.8); }
+    } else if (name === 'eat') { sound.bleat(0.55); sound.chime(5, 0.26, 0, 0.8); }
     else if (name === 'prayStart') sound.chime(3, 0.26, 0, 0.7);
     else if (name === 'pray') sound.chime(6, 0.32, 0, 0.85);
   };
 
-  const cattle = createCattle({
+  const cattle = await loadCattle({
     world, scene,
     stayOutOf: [{ x: homestead.site.x, z: homestead.site.z, r: 1.6 }],
-    onMoo: () => sound.moo(0.72),
-    onSpawn: () => sound.moo(0.85),
+    onBleat: () => sound.bleat(0.6),
+    onSpawn: () => sound.bleat(0.85),
   });
 
   // ---------------- camera, post, audio ----------------
@@ -155,6 +155,9 @@ async function boot() {
     dist: Number(params.get('dist') ?? 16.2),
     target: [Number(params.get('tx') ?? 0), Number(params.get('ty') ?? 2.05), Number(params.get('tz') ?? 2.3)],
     autoDrift: !SHOT,
+    groundAt: (x, z) => world.groundHeight(x, z),
+    camBlockers: world.canopies,
+    camMaxRadius: 22,
   });
   rig.update(0.016);
 
@@ -168,7 +171,7 @@ async function boot() {
   let muted = false;
 
   // the player's golden pilgrim (the god's own avatar body; hidden during the story)
-  const avatar = await loadAvatar({ world, scene, camera, dom: stage, sound, idolField: idol.collision, others: [follower] });
+  const avatar = await loadAvatar({ world, scene, camera, dom: stage, sound, idolField: idol.collision, others: () => [follower, ...cattle.blockerList] });
   follower.setBlockers([avatar.blocker]);
   avatar.group.visible = !WANT_CUTSCENE;
 
@@ -429,12 +432,12 @@ async function boot() {
     const wx = weather.state;
     if (!homestead.built) {
       if (follower.carrying || homestead.logs.some((l) => l.state === 'rest')) return 'Your follower gathers the timber you felled.';
-      if (follower.hunger > 0.7 && cattle.count === 0) return 'They are hungry — send cattle to the meadow (2).';
-      return 'Help them survive: fell timber (1) for a shelter, and send cattle (2) for food.';
+      if (follower.hunger > 0.7 && cattle.count === 0) return 'They are hungry — send goats to the meadow (2).';
+      return 'Help them survive: fell timber (1) for a shelter, and send goats (2) for food.';
     }
     if (follower.hunger > 0.62) {
-      if (cattle.count === 0) return 'They are hungry. Send cattle to the meadow (2).';
-      if (!cattle.nearestReady(follower.pos.x, follower.pos.z)) return 'The cattle are resting — milk will come again soon.';
+      if (cattle.count === 0) return 'They are hungry. Send goats to the meadow (2).';
+      if (!cattle.nearestReady(follower.pos.x, follower.pos.z)) return 'The goats are resting — milk will come again soon.';
     }
     if (faith.state.tier < 2) return 'They are safe under their roof. Their devotion — and your Faith — grows with every kindness.';
     if (faith.state.tier < 3 && wx.weather === 'clear') return 'Rain answers Faith now (3). A sunbeam waits at Faith 38.';
@@ -470,7 +473,7 @@ async function boot() {
   let mode = 'god';
   let hintTimer = 0;
   const HINTS = {
-    god: 'drag to look around · scroll to draw near',
+    god: 'WASD roam · right-drag pan · drag orbit · scroll zoom · C recenter',
     avatar: 'WASD to walk · Shift to run · Space to leap · drag to look',
   };
   function refreshHint(ms) {
@@ -572,7 +575,12 @@ async function boot() {
     // ---- the follower's small life ----
     follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle });
     homestead.update(dt);
-    cattle.update(dt, sim.time, [avatar.blocker]);
+    // the herd keeps clear of people and of logs lying on the grass
+    const fBlock = { x: follower.pos.x, z: follower.pos.z, r: 0.26, person: true };
+    const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
+    const avoid = [aBlock, fBlock];
+    for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
+    cattle.update(dt, sim.time, avoid);
 
     // ---- faith: from the follower's devotion → tiers (permanent unlocks) → faith points ----
     const newly = faith.update(believers(), dt);

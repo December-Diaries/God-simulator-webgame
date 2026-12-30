@@ -16,7 +16,7 @@ export const FOLLOWERS_BASE = 12;
 export const FOLLOWERS_DEVOTION = 48;
 
 export const TIERS = [
-  { n: 1, roman: 'I', name: 'First Light', at: 8, unlocks: ['timber', 'cattle'], line: 'Fell Timber · Send Cattle' },
+  { n: 1, roman: 'I', name: 'First Light', at: 8, unlocks: ['timber', 'cattle'], line: 'Fell Timber · Send Goats' },
   { n: 2, roman: 'II', name: 'Kindled Flame', at: 22, unlocks: ['rain'], line: 'Rain' },
   { n: 3, roman: 'III', name: 'Answered Prayer', at: 38, unlocks: ['sunbeam'], line: 'Sunbeam' },
   { n: 4, roman: 'IV', name: 'Storm-Caller', at: 55, unlocks: ['storm'], line: 'Storm' },
@@ -25,7 +25,7 @@ export const TIERS = [
 
 export const ABILITIES = {
   timber: { key: 'timber', name: 'Fell Timber', verb: 'timber falling', cost: 5 },
-  cattle: { key: 'cattle', name: 'Send Cattle', verb: 'cattle', cost: 7 },
+  cattle: { key: 'cattle', name: 'Send Goats', verb: 'goats', cost: 7 },
   rain: { key: 'rain', name: 'Rain', verb: 'raining', cost: 14 },
   sunbeam: { key: 'sunbeam', name: 'Sunbeam', verb: 'sunbeam', cost: 11 },
   storm: { key: 'storm', name: 'Storm', verb: 'storm', cost: 24 },

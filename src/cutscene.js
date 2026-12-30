@@ -77,7 +77,7 @@ export function createCutscene({ camera, rig, follower, home }) {
     state.awake = 1;
     // hand the camera back exactly at the god view's home framing
     if (rig && rig.target) {
-      rig.target.set(0, 2.05, 2.3);
+      rig.recenter(true);
       rig.setView(home.az, home.el, home.dist);
       rig.update(0);
     }

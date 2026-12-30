@@ -103,8 +103,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
 
   // log carried over the shoulder (hidden unless carrying)
   const carryMesh = makeLogMesh(0.72, 0.1);
-  carryMesh.position.set(0.16, 1.12, -0.14);
-  carryMesh.rotation.set(0.35, 0.25, 0.55);
+  // rides above the shoulder, clear of the hood, the arms and the halo
+  carryMesh.position.set(0.33, 1.25, -0.12);
+  carryMesh.rotation.set(0.06, Math.PI / 2 + 0.2, 0.1);
   carryMesh.visible = false;
   group.add(carryMesh);
 
@@ -156,6 +157,19 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
 
   function playWalk() {
     anim.play('Walking_A', { fade: 0.24, timeScale: WALK_TS });
+  }
+
+  // When the hut is finished it becomes a solid obstacle for the nav grid; the
+  // doorway legs in startTask/walkUpdate handle entering and leaving through
+  // its open front so nobody walks through the walls or roof.
+  function blockHutInNav(site) {
+    if (!nav || !nav.base) return;
+    const R = 0.86;
+    for (let iz = 0; iz < nav.n; iz++) {
+      for (let ix = 0; ix < nav.n; ix++) {
+        if (Math.hypot(nav.cx(ix) - site.x, nav.cz(iz) - site.z) < R) nav.base[iz * nav.n + ix] = 1;
+      }
+    }
   }
 
   function enterThink(delay = 0.4) {
@@ -225,11 +239,28 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
 
   function startTask(task) {
     if (!task) { enterThink(0.4); return; }
+    // The finished hut is solid: go in and out through its open front only.
+    const home = S.env ? S.env.homestead : null;
+    if (home && home.built) {
+      const nearHut = Math.hypot(pos.x - home.inside.x, pos.z - home.inside.z) < 0.8;
+      if (task.type === 'shelter' || task.type === 'sleep') {
+        if (!nearHut) { task.leg = 'toDoor'; task.target = { x: home.door.x, z: home.door.z }; }
+      } else if (nearHut) {
+        task.leg = 'outDoor'; task.realTarget = task.target; task.target = { x: home.door.x, z: home.door.z };
+      }
+    }
     S.task = task;
     S.state = 'walk';
     S.paused = false; S.blockedT = 0;
     S.stuck = 0; S.lastCheck.x = pos.x; S.lastCheck.z = pos.z;
-    planPath();
+    if (task.leg === 'outDoor') {
+      // straight out through the doorway (the inside cell is blocked in the nav grid)
+      S.path = [{ x: task.target.x, z: task.target.z }]; S.pathI = 0;
+      S.navGoal = { x: task.target.x, z: task.target.z };
+      S.wpIdx = -1; S.wpBestD = Infinity; S.wpT = 0;
+    } else {
+      planPath();
+    }
     playWalk();
   }
 
@@ -285,6 +316,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.carrying = false;
       const res = env.homestead.deliverLog();
       S.devotion = clamp(S.devotion + (res.complete ? 0.11 : 0.035), 0, 1);
+      if (res.complete && !S.hutBlocked) { S.hutBlocked = true; blockHutInNav(env.homestead.site); }
       emit('deposit', res);
       if (res.complete) emit('built');
       enterThink(0.45);
@@ -306,7 +338,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   }
 
   // Something worth breaking off a stroll for? (timber waiting, rain with a roof to
-  // shelter under, or real hunger when a cow is ready)
+  // shelter under, or real hunger when a goat is ready)
   function urgent(env) {
     const { wx, homestead, cattle } = env;
     if (homestead.logs.some((l) => l.state === 'rest' && !l.claimed) && !homestead.built) return true;
@@ -320,7 +352,27 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     const task = S.task;
     if (!task) { enterThink(0.2); return; }
     if (task.type === 'wander' && urgent(env)) { enterThink(0.15); return; }
-    // moving cows: follow them with the route when they drift away
+    const home = env.homestead;
+    // doorway legs for the finished hut (toDoor → inside, inside → outDoor → errand)
+    const legGoalD = S.navGoal ? Math.hypot(pos.x - S.navGoal.x, pos.z - S.navGoal.z) : 1e9;
+    if (task.leg === 'toDoor') {
+      if (legGoalD < 0.42) {
+        task.leg = 'inside';
+        task.target = { x: home.inside.x, z: home.inside.z };
+        S.path = [{ x: task.target.x, z: task.target.z }]; S.pathI = 0;
+        S.navGoal = { x: task.target.x, z: task.target.z };
+        S.wpIdx = -1; S.wpBestD = Infinity; S.wpT = 0;
+        playWalk();
+      }
+    } else if (task.leg === 'outDoor') {
+      if (legGoalD < 0.44) {
+        task.leg = null;
+        task.target = task.realTarget;
+        S.paused = false; S.blockedT = 0;
+        planPath(); playWalk();
+      }
+    }
+    // moving goats: follow them with the route when they drift away
     if (task.type === 'eat' && task.cow) {
       const cow = task.cow;
       if (!cow.ready && !(Math.hypot(pos.x - cow.pos.x, pos.z - cow.pos.z) < 1.25)) { enterThink(0.3); return; }
@@ -330,14 +382,16 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       }
     }
 
-    // arrival checks
+    // arrival checks (not while a doorway leg is still under way)
     let arrived = false;
-    const dGoal = S.navGoal ? Math.hypot(pos.x - S.navGoal.x, pos.z - S.navGoal.z) : 1e9;
-    if (task.type === 'eat') arrived = Math.hypot(pos.x - task.cow.pos.x, pos.z - task.cow.pos.z) < 1.05 || dGoal < 0.28;
-    else if (task.type === 'getLog') arrived = dGoal < 0.28;
-    else if (task.type === 'deliver' || task.type === 'shelter' || task.type === 'sleep') arrived = dGoal < 0.32;
-    else if (task.type === 'pray') arrived = dGoal < 0.24;
-    else arrived = dGoal < 0.3;
+    const dGoal = legGoalD;
+    if (task.leg !== 'toDoor' && task.leg !== 'outDoor') {
+      if (task.type === 'eat') arrived = Math.hypot(pos.x - task.cow.pos.x, pos.z - task.cow.pos.z) < 1.05 || dGoal < 0.28;
+      else if (task.type === 'getLog') arrived = dGoal < 0.28;
+      else if (task.type === 'deliver' || task.type === 'shelter' || task.type === 'sleep') arrived = dGoal < 0.32;
+      else if (task.type === 'pray') arrived = dGoal < 0.24;
+      else arrived = dGoal < 0.3;
+    }
     if (arrived) { S.paused = false; S.blockedT = 0; startArrivalAct(env); return; }
 
     if (S.paused) {
@@ -367,6 +421,14 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       const ox = pos.x, oz = pos.z;
       pos.x = ox + (sx / sd) * step;
       pos.z = oz + (sz / sd) * step;
+      // step around the goats (except the one this errand is about)
+      for (const goat of env.cattle.goats) {
+        if (task.type === 'eat' && task.cow === goat) continue;
+        const gx = pos.x - goat.pos.x, gz = pos.z - goat.pos.z;
+        const gd = Math.hypot(gx, gz);
+        const gr = 0.4 + 0.28;
+        if (gd < gr && gd > 1e-4) { pos.x = goat.pos.x + (gx / gd) * gr; pos.z = goat.pos.z + (gz / gd) * gr; }
+      }
       // stay inside the working meadow
       const rr = Math.hypot(pos.x, pos.z);
       if (rr > 10.2) { pos.x *= 10.2 / rr; pos.z *= 10.2 / rr; }
@@ -434,6 +496,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   // ---------------- frame ----------------
   function update(dt, time, env) {
     if (!(dt > 0)) dt = 0.0001;
+    S.env = env;
     const wx = env.wx;
 
     // needs (always ticking, even during scripted moments)
@@ -476,7 +539,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
 
     // carried log
     carryMesh.visible = S.carrying;
-    if (S.carrying) carryMesh.rotation.y = 0.25 + Math.sin(time * 5.5) * 0.05;
+    if (S.carrying) carryMesh.rotation.y = Math.PI / 2 + 0.2 + Math.sin(time * 5.5) * 0.04;
 
     anim.update(dt);
 
@@ -485,10 +548,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     if (S.script) word = S.script.type === 'pray' ? 'praying' : 'walking the path';
     else if (S.state === 'think') word = S.hunger > 0.75 ? 'hungry' : 'looking around';
     else if (S.state === 'act') {
-      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a cow', pray: 'praying', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
+      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', pray: 'praying', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
       word = m[S.act ? S.act.type : ''] || 'busy';
     } else if (S.state === 'walk' && S.task) {
-      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a cow', pray: 'to pray', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
+      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a goat', pray: 'to pray', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
       word = m[S.task.type] || 'walking';
     }
     S.activity = word;

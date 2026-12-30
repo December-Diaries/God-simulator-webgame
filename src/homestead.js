@@ -103,7 +103,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
   // ---------- stage 1: frame ----------
   const st1 = new THREE.Group();
   hut.add(st1);
-  const FRONT_Y = 1.6, BACK_Y = 1.08;
+  const FRONT_Y = 1.86, BACK_Y = 1.34;
   for (const sx of [-0.72, 0.72]) {
     cyl(0.055, 0.07, FRONT_Y, 6, M.wood, sx, FRONT_Y / 2, 0.58, 0, 0, 0, st1);
     cyl(0.05, 0.065, BACK_Y, 6, M.woodDark, sx, BACK_Y / 2, -0.56, 0, 0, 0, st1);
@@ -120,7 +120,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
   const st2 = new THREE.Group();
   hut.add(st2);
   // back wall planks
-  const backPlankY = [0.2, 0.42, 0.64, 0.86];
+  const backPlankY = [0.2, 0.42, 0.64, 0.86, 1.08];
   backPlankY.forEach((y, i) => {
     box(1.5 - (i % 2) * 0.05, 0.185, 0.055, i % 2 ? M.wood : M.woodDark, (i % 2 ? 0.02 : -0.02), y, -0.6, 0, 0, (i - 1.5) * 0.01, st2);
   });
@@ -131,7 +131,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
     }
   }
   // a low front-left windbreak
-  box(0.5, 0.6, 0.055, M.wood, -0.46, 0.3, 0.62, 0, 0, 0, st2);
+  box(0.5, 0.72, 0.055, M.wood, -0.46, 0.36, 0.62, 0, 0, 0, st2);
 
   // ---------- stage 3: thatch roof + bed ----------
   const st3 = new THREE.Group();
@@ -280,7 +280,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
 
   // where the follower stands to hand over a log / rest inside
   const door = toWorld(0.05, 0.98);
-  const inside = toWorld(0.05, -0.12);
+  const inside = toWorld(0.05, 0.12);
 
   return {
     root, hut, logs, site,

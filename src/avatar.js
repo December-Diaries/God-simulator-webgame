@@ -244,12 +244,19 @@ export async function loadAvatar({ world, scene, camera, dom, sound, idolField =
       const rr = o.r + 0.26;
       if (dx * dx + dz * dz < rr * rr) return true;
     }
-    for (const v of others) {
-      const dx = x - v.pos.x, dz = z - v.pos.z;
-      if (dx * dx + dz * dz < 0.58 * 0.58) return true;
+    const list = typeof others === 'function' ? others() : others;
+    for (const v of list) {
+      const dx = x - otherX(v), dz = z - otherZ(v);
+      const rr = 0.32 + otherR(v);
+      if (dx * dx + dz * dz < rr * rr) return true;
     }
     return false;
   }
+
+  // other characters / animals: { pos } or { x, z }, radius in `.r` (default body 0.25)
+  function otherX(v) { return v.pos ? v.pos.x : v.x; }
+  function otherZ(v) { return v.pos ? v.pos.z : v.z; }
+  function otherR(v) { return v.r !== undefined ? v.r : (v.radius !== undefined ? v.radius : 0.25); }
 
   // Move with wall sliding: if the direct step is blocked, try each axis alone.
   function resolveMove(ox, oz, nx, nz, feet) {
@@ -260,15 +267,18 @@ export async function loadAvatar({ world, scene, camera, dom, sound, idolField =
       else if (free(ox, nz)) { x = ox; z = nz; }
       else { x = ox; z = oz; }
     }
-    // gentle radial settle for people who walked into us, then the meadow edge
+    // gentle radial settle for people/animals who walked into us, then the meadow edge
+    const liveOthers = typeof others === 'function' ? others() : others;
     for (let pass = 0; pass < 2; pass++) {
-      for (const v of others) {
-        const dx = x - v.pos.x, dz = z - v.pos.z;
+      for (const v of liveOthers) {
+        const vx = otherX(v), vz = otherZ(v);
+        const rr = 0.32 + otherR(v);
+        const dx = x - vx, dz = z - vz;
         const d2 = dx * dx + dz * dz;
-        if (d2 < 0.58 * 0.58 && d2 > 1e-8) {
+        if (d2 < rr * rr && d2 > 1e-8) {
           const d = Math.sqrt(d2);
-          x = v.pos.x + (dx / d) * 0.58;
-          z = v.pos.z + (dz / d) * 0.58;
+          x = vx + (dx / d) * rr;
+          z = vz + (dz / d) * rr;
         }
       }
     }
