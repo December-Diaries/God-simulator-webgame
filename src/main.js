@@ -995,9 +995,19 @@ async function boot() {
     idol.update(dt, sim.time, camera, sim.prayer, daytime.night, 1);
     sound.prayer = sim.prayer;
     if (world.river) {
+      // The river is only heard when someone is right beside it (or in it):
+      //  · the god's eye (camera) close to the water — within ~6 m of the edge, low
+      //    enough to be near the surface, fading as the camera rises;
+      //  · the pilgrim standing in or next to the shallows (within ~5 m of the edge).
+      // Everywhere else — the home view, the village, the wider valley — silence.
       world.river.query(camera.position.x, camera.position.z, riverScratch);
-      // quiet from anywhere but the bank: fades out within ~12 m of the water's edge
-      sound.setRiver(clamp(1 - Math.max(0, riverScratch.d - riverScratch.hw) / 12, 0, 1));
+      const edgeCam = Math.max(0, riverScratch.d - riverScratch.hw);
+      const above = Math.max(0, camera.position.y - (riverScratch.wy + 1.0));
+      const proxGod = clamp(1 - edgeCam / 6, 0, 1) * clamp(1 - above / 7, 0, 1);
+      world.river.query(avatar.pos.x, avatar.pos.z, riverScratch);
+      const edgeAvatar = Math.max(0, riverScratch.d - riverScratch.hw);
+      const proxAvatar = clamp(1 - edgeAvatar / 5, 0, 1);
+      sound.setRiver(Math.max(proxGod, proxAvatar));
     }
     sound.update(dt, sim.time);
     return sim.prayer;

@@ -114,7 +114,7 @@ export class Soundscape {
     rvLfo2.connect(rvLfo2G); rvLfo2G.connect(rvSwell.gain); rvLfo2.start();
     rvSrc.connect(rvHP); rvHP.connect(rvBP); rvBP.connect(rvLP); rvLP.connect(this.riverGain);
     this.riverGain.connect(rvSwell); rvSwell.connect(this.master);
-    const rvWet = ctx.createGain(); rvWet.gain.value = 0.1; rvSwell.connect(rvWet); rvWet.connect(this.reverb);
+    const rvWet = ctx.createGain(); rvWet.gain.value = 0.05; rvSwell.connect(rvWet); rvWet.connect(this.reverb);
     rvSrc.start(t + 0.4);
 
     // wind: low, rolling
@@ -659,11 +659,12 @@ export class Soundscape {
       this.rainGain.gain.setTargetAtTime(Math.max(0.0001, 0.115 * this.rain * (0.72 + 0.4 * this.storm)), t, 0.45);
       this.rumbleGain.gain.setTargetAtTime(Math.max(0.0001, 0.13 * this.storm), t, 0.6);
     }
-    // river babble follows how close the camera is to the water — a quiet bedside
-    // trickle up close, nothing at all from across the clearing (≈ -33 dB at home)
+    // river babble: only when the god's camera or the pilgrim is right at the water,
+    // and even then a barely-there trickle (max gain 0.009 ≈ 1/18th of the wind;
+    // silent from anywhere else in the valley). `riverProx` is computed in main.js.
     if (this.riverGain && Math.abs(this.riverProx - this._lastRiver) > 0.02) {
       this._lastRiver = this.riverProx;
-      this.riverGain.gain.setTargetAtTime(Math.max(0.00001, 0.019 * Math.pow(this.riverProx, 2.1) * (1 + 0.2 * this.rain)), t, 0.6);
+      this.riverGain.gain.setTargetAtTime(Math.max(0.00001, 0.009 * Math.pow(this.riverProx, 2.6) * (1 + 0.15 * this.rain)), t, 0.7);
     }
 
     // individual raindrops tapping on leaves
