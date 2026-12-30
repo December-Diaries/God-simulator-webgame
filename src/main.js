@@ -92,6 +92,7 @@ const inspGoodsEl = document.getElementById('insp-goods');
 const preachHintEl = document.getElementById('preach-hint');
 const placeHintEl = document.getElementById('place-hint');
 const animalMenuEl = document.getElementById('animal-menu');
+const animalPickBtn = document.getElementById('animal-pick');
 
 // clock: `?tod=` starting hour (0..24), `?day=` seconds per full day (0 freezes time)
 const DAY_LEN = params.has('day') ? Math.max(0, Number(params.get('day'))) : DAY_LENGTH;
@@ -526,7 +527,7 @@ async function boot() {
 
   // pointer handling for placement: capture phase on the stage so the camera & grab never see it
   stage.addEventListener('pointerdown', (e) => {
-    if (!placing) return;
+    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); return; }
     e.stopPropagation();
     e.preventDefault();
     if (e.pointerType === 'mouse' && e.button !== 0) { cancelPlacement(); return; }
@@ -535,8 +536,9 @@ async function boot() {
   }, true);
   window.addEventListener('pointermove', (e) => { if (placing) placeGhostFromEvent(e); });
 
-  // ---- the Spawn Animals picker ----
+  // ---- Spawn Animals: the small arrow is a dropdown that picks Goat / Chicken / Cow ----
   let animalMenuOpen = false;
+  let selectedAnimal = 'goat';
   const ANIMAL_ICON = { goat: 'Goat', chicken: 'Hen', cow: 'Cow' };
   function renderAnimalMenu() {
     if (!animalMenuEl) return;
@@ -544,9 +546,21 @@ async function boot() {
     for (const k of ANIMAL_ORDER) {
       const a = ANIMALS[k];
       const btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'animal-opt'; btn.dataset.animal = k; btn.setAttribute('role', 'menuitem');
+      btn.type = 'button'; btn.className = 'animal-opt'; btn.dataset.animal = k; btn.setAttribute('role', 'menuitemradio');
       btn.innerHTML = `<span class="ao-icon" aria-hidden="true">${ANIMAL_ICON[k]}</span><span class="ao-text"><b>${a.name}</b><em>${a.cost} pts · ${a.produces}</em></span><span class="ao-state"></span>`;
       animalMenuEl.appendChild(btn);
+    }
+  }
+  /** Reflect the chosen animal on the Spawn Animals button (icon + aria) and its arrow. */
+  function syncAnimalButton() {
+    const a = ANIMALS[selectedAnimal] || ANIMALS.goat;
+    const b = abilityBtns.cattle;
+    if (b) b.dataset.animal = a.key;
+    if (animalPickBtn) {
+      animalPickBtn.title = `Choose which animal to spawn — now ${a.name}`;
+      animalPickBtn.setAttribute('aria-label', `Choose which animal to spawn — now ${a.name}`);
+      animalPickBtn.setAttribute('aria-expanded', animalMenuOpen ? 'true' : 'false');
+      animalPickBtn.classList.toggle('open', animalMenuOpen);
     }
   }
   function updateAnimalMenu() {
@@ -556,47 +570,60 @@ async function boot() {
       animalMenuEl.classList.toggle('on', open);
       animalMenuEl.setAttribute('aria-hidden', open ? 'false' : 'true');
     }
+    if (animalPickBtn) {
+      animalPickBtn.classList.toggle('open', open);
+      animalPickBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
     if (!animalMenuEl.classList.contains('on')) return;
     for (const btn of animalMenuEl.querySelectorAll('.animal-opt')) {
       const k = btn.dataset.animal; const a = ANIMALS[k];
-      const unlocked = faith.isUnlocked(a.unlock);
-      const poor = faith.state.points < a.cost;
-      const cd = abilityCd.cattle > 0.05;
-      btn.classList.toggle('locked', !unlocked);
-      btn.classList.toggle('poor', unlocked && poor);
-      btn.classList.toggle('cooling', unlocked && cd);
-      const st = btn.querySelector('.ao-state');
+      const locked = !faith.isUnlocked('cattle') || !faith.isUnlocked(a.unlock);
+      const sel = k === selectedAnimal;
+      btn.classList.toggle('locked', locked);
+      btn.classList.toggle('selected', sel && !locked);
+      btn.setAttribute('aria-checked', sel && !locked ? 'true' : 'false');
       const tier = TIERS.find((t) => t.unlocks.includes(a.unlock));
-      let txt = 'Drop';
-      if (!unlocked) txt = `Faith ${tier ? tier.at : '?'}`;
-      else if (cd) txt = `${Math.ceil(abilityCd.cattle)}s`;
-      else if (poor) txt = `Need ${a.cost}`;
+      const st = btn.querySelector('.ao-state');
+      const txt = locked ? `Faith ${tier ? tier.at : '?'}` : sel ? 'In use' : 'Choose';
       if (st.textContent !== txt) st.textContent = txt;
       const em = btn.querySelector('em');
-      const sub = unlocked
-        ? `${a.cost} pts · ${a.produces} · ${a.shed === 'coop' ? 'needs a coop' : 'needs a shed'}`
-        : `${a.cost} pts · unlocks at Faith ${tier ? tier.at : '?'} (${tier ? tier.name : ''})`;
+      const sub = locked
+        ? `${a.cost} pts · unlocks at Faith ${tier ? tier.at : '?'} (${tier ? tier.name : ''})`
+        : `${a.cost} pts · ${a.produces} · ${a.shed === 'coop' ? 'needs a coop' : 'needs a shed'}`;
       if (em.textContent !== sub) em.textContent = sub;
     }
   }
-  function toggleAnimalMenu() { animalMenuOpen = !animalMenuOpen; updateAnimalMenu(); }
-  function closeAnimalMenu() { if (animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); } }
+  function toggleAnimalMenu() { animalMenuOpen = !animalMenuOpen; updateAnimalMenu(); syncAnimalButton(); }
+  function closeAnimalMenu() { if (animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); syncAnimalButton(); } }
+  /** Pick which animal Spawn Animals drops (only animals whose tier is unlocked). */
+  function chooseAnimal(k) {
+    const a = ANIMALS[k];
+    if (!a) return false;
+    if (!faith.isUnlocked('cattle') || !faith.isUnlocked(a.unlock)) {
+      if (powersEl) { powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny'); }
+      const tier = TIERS.find((t) => t.unlocks.includes(a.unlock));
+      flashPreach(`${a.plural} are still locked — reach Faith ${tier ? tier.at : '?'}`, true);
+      return false;
+    }
+    selectedAnimal = k;
+    syncAnimalButton();
+    closeAnimalMenu();
+    updatePowersHud();
+    sound.chime(4, 0.2, 0, 0.45);
+    flashPreach(`Spawn Animals will now bring a ${a.name.toLowerCase()} (${a.cost} pts)`, false);
+    return true;
+  }
   if (animalMenuEl) {
     animalMenuEl.addEventListener('click', (e) => {
       const btn = e.target.closest && e.target.closest('.animal-opt'); if (!btn) return;
-      const k = btn.dataset.animal; const a = ANIMALS[k];
-      const chk = checkCast('cattle', k);
-      if (!chk.ok) {
-        if (powersEl) { powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny'); }
-        const tier = TIERS.find((t) => t.unlocks.includes(a.unlock));
-        if (chk.reason === 'locked') flashPreach(`${a.plural} are still locked — reach Faith ${tier ? tier.at : '?'}`, true);
-        else if (chk.reason === 'cooldown') flashPreach(`The animals are resting — ready in ${Math.ceil(chk.left)}s`, true);
-        else if (chk.reason === 'points') flashPreach(`Not enough Faith Points for a ${a.name.toLowerCase()} (${a.cost})`, true);
-        updatePowersHud();
-        return;
-      }
-      closeAnimalMenu();
-      startPlacement({ kind: 'animal', animal: k });
+      chooseAnimal(btn.dataset.animal);
+    });
+  }
+  if (animalPickBtn) {
+    animalPickBtn.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!faith.isUnlocked('cattle')) return;
+      toggleAnimalMenu();
     });
   }
   renderAnimalMenu();
@@ -608,13 +635,13 @@ async function boot() {
     if (!faith.isUnlocked(key)) return { ok: false, reason: 'locked' };
     let cost = ab.cost;
     if (key === 'cattle') {
-      const a = ANIMALS[animalKey || 'goat'] || ANIMALS.goat;
+      const a = ANIMALS[animalKey || selectedAnimal] || ANIMALS.goat;
       if (!faith.isUnlocked(a.unlock)) return { ok: false, reason: 'locked' };
       cost = a.cost;
     }
     if (abilityCd[key] > 0.05) return { ok: false, reason: 'cooldown', left: abilityCd[key] };
     if (faith.state.points < cost) return { ok: false, reason: 'points', cost };
-    return { ok: true, cost, animalKey: key === 'cattle' ? (animalKey || 'goat') : null };
+    return { ok: true, cost, animalKey: key === 'cattle' ? (animalKey || selectedAnimal) : null };
   }
 
   /** Claim an animal for the nearest village keeper (dropping it at their feet highlights them). */
@@ -640,15 +667,16 @@ async function boot() {
   function castAbility(key, opts = {}) {
     const ab = ABILITIES[key];
     if (!ab) return false;
-    const chk = checkCast(key, key === 'cattle' ? (opts.animal || 'goat') : null);
+    const chk = checkCast(key, key === 'cattle' ? (opts.animal || selectedAnimal) : null);
     if (!chk.ok) {
       if (powersEl && (chk.reason === 'points' || chk.reason === 'cooldown' || chk.reason === 'locked')) {
         powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny');
       }
       if (chk.reason === 'cooldown') flashPreach(`${ab.name} is resting — ready in ${Math.ceil(chk.left)}s`, true);
       else if (chk.reason === 'locked') {
-        const lt = key === 'cattle' ? TIERS.find((t) => t.unlocks.includes(ANIMALS[opts.animal || 'goat'].unlock)) : lockTierFor(key);
-        flashPreach(`${key === 'cattle' ? ANIMALS[opts.animal || 'goat'].plural : ab.name} locked — reach Faith ${lt ? lt.at : '?'}`, true);
+        const selA = ANIMALS[opts.animal || selectedAnimal] || ANIMALS.goat;
+        const lt = key === 'cattle' ? TIERS.find((t) => t.unlocks.includes(selA.unlock)) : lockTierFor(key);
+        flashPreach(`${key === 'cattle' ? selA.plural : ab.name} locked — reach Faith ${lt ? lt.at : '?'}`, true);
       }
       updatePowersHud();
       return false;
@@ -698,9 +726,11 @@ async function boot() {
   function uiAbilityClick(key) {
     if (sim.cutsceneActive || !hud.classList.contains('visible')) return;
     if (key === 'cattle') {
-      if (!faith.isUnlocked('cattle')) { castAbility('cattle'); return; }
+      const chk = checkCast('cattle', selectedAnimal);
+      if (!chk.ok) { castAbility('cattle', { animal: selectedAnimal }); return; }
       if (placing) cancelPlacement();
-      toggleAnimalMenu();
+      closeAnimalMenu();
+      startPlacement({ kind: 'animal', animal: selectedAnimal });
       return;
     }
     if (key === 'timber') {
@@ -876,15 +906,16 @@ async function boot() {
       if (!b) continue;
       const ab = ABILITIES[key];
       const unlocked = faith.isUnlocked(key);
-      const cost = key === 'cattle' ? ANIMALS.goat.cost : ab.cost;
+      const selDef = key === 'cattle' ? (ANIMALS[selectedAnimal] || ANIMALS.goat) : null;
+      const cost = selDef ? selDef.cost : ab.cost;
       const cd = abilityCd[key] || 0;
-      const cdMax = key === 'cattle' ? ANIMALS.goat.cooldown : ab.cooldown;
+      const cdMax = selDef ? selDef.cooldown : ab.cooldown;
       const cooling = unlocked && cd > 0.05;
       const poor = unlocked && st.points < cost;
       const active = (key === 'rain' || key === 'sunbeam' || key === 'storm') && wx.weather === key;
       const isPlacing = !!placing && ((key === 'timber' && placing.kind === 'logs') || (key === 'cattle' && placing.kind === 'animal'));
       const cdSec = cooling ? Math.ceil(cd) : 0;
-      const sig = (unlocked ? 'u' : 'l') + (poor ? 'p' : 'a') + (active ? '1' : '0') + (cooling ? 'c' + cdSec : '') + (isPlacing ? 'P' : '');
+      const sig = (unlocked ? 'u' : 'l') + (poor ? 'p' : 'a') + (active ? '1' : '0') + (cooling ? 'c' + cdSec : '') + (isPlacing ? 'P' : '') + (selDef ? selectedAnimal + cost : '');
       if (powerCache.btn[key] !== sig) {
         powerCache.btn[key] = sig;
         b.classList.toggle('locked', !unlocked);
@@ -897,14 +928,15 @@ async function boot() {
         const lt = lockTierFor(key);
         let tip = unlocked
           ? key === 'timber' ? `Spawn Resources — ${cost} faith points (${i + 1}) · choose where three logs fall`
-            : key === 'cattle' ? `Spawn Animals (${i + 1}) — Goats · Chickens · Cows, choose an animal and where to drop it`
+            : key === 'cattle' ? `Spawn Animals: ${selDef.name} — ${cost} faith points (${i + 1}) · click, then choose where to drop (the small arrow switches animal)`
             : `${ab.name} — ${cost} faith points (${i + 1})`
-          : `${ab.name} — locked. Reach Faith ${lt ? lt.at : '?'} (${lt ? lt.name : ''}) to unlock.`;
+          : `${key === 'cattle' ? 'Spawn Animals' : ab.name} — locked. Reach Faith ${lt ? lt.at : '?'} (${lt ? lt.name : ''}) to unlock.`;
         if (cooling) tip += ` · resting, ready in ${cdSec}s`;
         b.title = tip;
         b.setAttribute('aria-label', tip);
         const cdEl = b.querySelector('.ab-cd');
         if (cdEl) cdEl.textContent = cooling ? `${cdSec}s` : '';
+        if (key === 'cattle' && animalPickBtn) animalPickBtn.hidden = !unlocked;
       }
       if (cooling) {
         const sweep = b.querySelector('.ab-sweep');
@@ -1656,6 +1688,7 @@ async function boot() {
       goats: cattle.snapshot(),
       logs: homestead.snapshotLogs(),
       cooldowns: { ...abilityCd },
+      animal: selectedAnimal,
       npcs: npcs.npcs.map((n) => n.snapshot()),
       huts: village.huts.map((h) => h.woodCount),
       sheds: village.snapshotSheds(),
@@ -1679,6 +1712,10 @@ async function boot() {
     weather.restore(s.weather || {});
     homestead.restore({ ...(s.homestead || {}), logs: s.logs || [] });
     faith.restore(s.faith);
+    animalMenuOpen = false;
+    selectedAnimal = (s.animal && ANIMALS[s.animal]) ? s.animal : 'goat';
+    if (!faith.isUnlocked('cattle') || !faith.isUnlocked(ANIMALS[selectedAnimal].unlock)) selectedAnimal = 'goat';
+    syncAnimalButton();
     follower.restore({
       ...(s.follower || {}),
       hutBuilt: !!(s.homestead && s.homestead.built),
@@ -1847,6 +1884,9 @@ async function boot() {
       return confirmPlacement();
     },
     toggleAnimalMenu,
+    chooseAnimal,
+    get selectedAnimal() { return selectedAnimal; },
+    setAnimal(k) { return chooseAnimal(k); },
     get abilityCooldowns() { return { ...abilityCd }; },
     skipCutscene() { if (sim.cutsceneActive) cutscene.skip(); },
     resolveDrop,

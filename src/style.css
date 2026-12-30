@@ -712,45 +712,79 @@ html, body {
   z-index: 2;
 }
 .ability.locked .ab-lock { display: grid; }
-.ability.locked > svg:first-child { opacity: 0.25; }
-/* ability cooldown: dimmed face, counting number, amber fill rising from the bottom */
+.ability.locked > svg:first-child, .ability.locked > .ab-ico { opacity: 0.25; }
+/* Spawn Animals: a small dropdown arrow sits where the cost badge used to be; the button's
+   icon shows whichever animal is currently selected. */
+.ability-wrap { position: relative; width: 40px; height: 40px; flex: 0 0 auto; }
+.ability-wrap > .ability { width: 100%; height: 100%; }
+.ab-ico { display: none; }
+#ab-cattle[data-animal="goat"] .ico-goat,
+#ab-cattle[data-animal="chicken"] .ico-chicken,
+#ab-cattle[data-animal="cow"] .ico-cow { display: block; }
+.ab-pick {
+  position: absolute; right: -5px; bottom: -5px; z-index: 3;
+  width: 19px; height: 17px; padding: 0; display: grid; place-items: center;
+  border-radius: 99px; border: 1px solid rgba(255, 236, 208, 0.4);
+  background: rgba(40, 28, 16, 0.94); color: #ffe9c4; cursor: pointer;
+  box-shadow: 0 3px 6px rgba(20, 12, 4, 0.45);
+  transition: background 0.2s, color 0.2s, transform 0.12s, border-color 0.2s;
+  pointer-events: auto;
+}
+.ab-pick:hover { background: rgba(96, 64, 32, 0.96); }
+.ab-pick:active { transform: scale(0.92); }
+.ab-pick:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 2px; }
+.ab-pick.open { background: #ffcf86; color: #3b2c20; border-color: #ffcf86; }
+.ab-pick[hidden] { display: none; }
+.hud:not(.visible) .ab-pick { pointer-events: none; }
+
+/* ability cooldown: the button turns dark, its seconds count down in bright cream and an
+   amber fill rises from the bottom until the ability is ready again */
 .ab-sweep {
   display: none; position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
-  background: linear-gradient(180deg, rgba(255, 206, 132, 0.9), rgba(214, 142, 62, 0.9));
-  opacity: 0.6; pointer-events: none; z-index: 1; border-radius: 0 0 22px 22px;
+  background: linear-gradient(180deg, rgba(255, 200, 116, 0.62), rgba(214, 132, 52, 0.92));
+  opacity: 0.9; pointer-events: none; z-index: 1; border-radius: 0 0 20px 20px;
 }
 .ab-cd {
   display: none; position: absolute; inset: 0; place-items: center;
-  font-family: var(--sans); font-size: 10.5px; font-weight: 700; letter-spacing: 0;
-  color: #fff6e6; text-shadow: 0 1px 4px rgba(20, 12, 4, 0.8); pointer-events: none; z-index: 2; text-transform: none;
+  font-family: var(--sans); font-size: 11px; font-weight: 800; letter-spacing: 0;
+  color: #fff6e6; text-shadow: 0 1px 4px rgba(10, 6, 2, 0.95), 0 0 2px rgba(10, 6, 2, 0.9);
+  pointer-events: none; z-index: 2; text-transform: none;
 }
 .ability.cooling .ab-sweep { display: block; }
 .ability.cooling .ab-cd { display: grid; }
-.ability.cooling > svg:first-child, .ability.cooling > .ab-cost { opacity: 0.12; }
-.ability.cooling { cursor: default; }
+.ability.cooling {
+  background: linear-gradient(180deg, rgba(58, 40, 22, 0.95), rgba(30, 21, 12, 0.95));
+  color: #ffe9c4;
+  border-color: rgba(255, 214, 150, 0.6);
+  box-shadow: 0 8px 18px -10px rgba(40, 24, 8, 0.65), inset 0 1px 0 rgba(255, 236, 200, 0.12);
+  cursor: default;
+}
+.ability.cooling > .ab-ico, .ability.cooling > .ab-cost, .ability.cooling > svg:first-child { opacity: 0.24; }
+.ability.cooling .ab-pick { opacity: 0.9; }
 .ability.placing { box-shadow: 0 0 0 2px rgba(255, 214, 140, 0.9), 0 0 22px rgba(255, 180, 90, 0.6); }
 #stage.placing { cursor: crosshair; }
 
-/* the Spawn Animals picker (Goat / Chicken / Cow) */
+/* the Spawn Animals dropdown (Goat / Chicken / Cow) */
 .animal-menu {
-  display: none; flex-direction: column; gap: 5px; width: 204px; margin-top: 1px;
-  pointer-events: auto;
+  display: none; flex-direction: column; gap: 2px; width: 198px; margin-top: 4px; padding: 5px;
+  border-radius: 15px; pointer-events: auto;
+  background: rgba(38, 27, 15, 0.72); border: 1px solid rgba(255, 228, 180, 0.32);
+  box-shadow: 0 16px 34px -18px rgba(20, 12, 4, 0.85), 0 0 22px rgba(255, 180, 90, 0.1);
+  backdrop-filter: blur(10px) saturate(1.12); -webkit-backdrop-filter: blur(10px) saturate(1.12);
 }
 .animal-menu.on { display: flex; }
 .animal-opt {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px 6px 7px;
-  border-radius: 12px; border: 1px solid rgba(255, 228, 180, 0.34);
-  background: rgba(40, 28, 16, 0.55); color: #fff3e0; cursor: pointer; text-align: left;
-  backdrop-filter: blur(8px) saturate(1.1); -webkit-backdrop-filter: blur(8px) saturate(1.1);
-  box-shadow: 0 10px 22px -14px rgba(20, 12, 4, 0.8);
-  transition: background 0.2s, transform 0.12s, opacity 0.2s;
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 7px 6px 6px;
+  border-radius: 11px; border: 1px solid transparent;
+  background: transparent; color: #fff3e0; cursor: pointer; text-align: left;
+  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
   pointer-events: auto;
 }
-.animal-opt:hover { background: rgba(76, 52, 26, 0.68); transform: translateY(-1px); }
-.animal-opt:active { transform: scale(0.98); }
-.animal-opt:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 2px; }
-.animal-opt.locked { opacity: 0.58; }
-.animal-opt.poor, .animal-opt.cooling { opacity: 0.74; }
+.animal-opt:hover { background: rgba(255, 196, 110, 0.16); }
+.animal-opt:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 1px; }
+.animal-opt.locked { opacity: 0.58; cursor: default; }
+.animal-opt.selected { background: rgba(255, 196, 110, 0.24); border-color: rgba(255, 214, 150, 0.65); }
+.animal-opt.selected .ao-state { background: #ffcf86; color: #3b2c20; }
 .ao-icon {
   flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
   background: radial-gradient(circle at 35% 30%, #fff1d4, #d7b782); color: #5a3c1c;
@@ -765,7 +799,7 @@ html, body {
   flex: 0 0 auto; font-family: var(--sans); font-size: 8px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
   color: #ffe0a8; padding: 3px 6px; border-radius: 99px; background: rgba(255, 196, 110, 0.16); white-space: nowrap;
 }
-.animal-opt.locked .ao-state, .animal-opt.poor .ao-state { color: rgba(255, 236, 208, 0.65); background: rgba(255, 240, 214, 0.08); }
+.animal-opt.locked .ao-state { color: rgba(255, 236, 208, 0.65); background: rgba(255, 240, 214, 0.08); }
 .ability.active {
   background: rgba(46, 32, 18, 0.38);
   color: #fff6e4;
@@ -1059,6 +1093,8 @@ html, body {
   .follower-name { font-size: 13px; }
   .abilities { gap: 6px; }
   .ability { width: 34px; height: 34px; }
+  .ability-wrap { width: 34px; height: 34px; }
+  .ab-pick { width: 17px; height: 15px; right: -4px; bottom: -4px; }
   .ability svg { width: 16px; height: 16px; }
   .ab-cost { min-width: 16px; height: 13px; font-size: 7.5px; right: -3px; bottom: -3px; }
   .weather-state { font-size: 13px; padding-left: 2px; }

@@ -146,10 +146,17 @@ else (hearts stirring, scoffs, shop sales, loans, shared meals, shop hours, anim
 sheds built, cottage plans) is left out of the screen and lives only in the world itself,
 the toasts' absence being the point: the walk and the inspector tell you the rest.
 
-**Cooldowns on the ability buttons:** while an ability is resting its button dims, fills
-with amber as it recovers and shows the seconds left (e.g. `12s`); a line under the
-ability row spells it out — *Resting · Resources 12s · Animals 4s* — and the tooltip says
-"resting, ready in Ns".
+**Cooldowns on the ability buttons:** while an ability is resting its button turns dark,
+its seconds count down in bright cream (e.g. `12s`) and an amber fill rises from the bottom
+until it is ready; a line under the ability row spells it out — *Resting · Resources 12s ·
+Animals 4s* — and the tooltip says "resting, ready in Ns". The timer stays visible from the
+first second until the button can be used again.
+
+**Spawn Animals dropdown:** the Spawn Animals button carries a small dark arrow button where
+its cost badge used to sit. Click the arrow to open a compact dropdown (Goat / Chicken /
+Cow, with cost, produce, shelter needed and lock tier); the chosen animal becomes the
+button's icon and clicking the big button drops *that* animal (the picker no longer opens
+from the main button). The choice is saved with the valley (`state.animal`).
 
 **The inspector (followers only):** click a follower to open a small card on the right (and
 a pale ring under their feet, and the top-left card mirrors them). It shows their **mood**
