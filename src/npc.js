@@ -960,6 +960,24 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.held = false; S.falling = true; S.vy = 0;
         if (!hasJumpIdle) anim.play('Idle', { fade: 0.15 });
       },
+      /** On-foot greeting from the pilgrim: stop, face them, cheer back, warm a little. */
+      greet(ax, az, time = 0) {
+        if (S.held || S.falling || S.wading) return { ok: false };
+        S.targetYaw = Math.atan2(ax - pos.x, az - pos.z);
+        if (S.act && (S.act.type === 'sleep' || S.act.type === 'convert' || S.act.type === 'preach')) return { ok: false, busy: true };
+        if (time - (S.lastGreet === undefined ? -999 : S.lastGreet) < 25) return { ok: false, cooling: true };
+        S.lastGreet = time;
+        const calm = S.state === 'think' ||
+          (S.state === 'act' && S.act && (S.act.type === 'idle' || S.act.type === 'sit' || S.act.type === 'watch')) ||
+          (S.state === 'walk' && S.task && S.task.type === 'wander');
+        if (calm) {
+          cancelTask(); S.task = { type: 'wander' }; S.aweT = 0;
+          S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.7, clip: 'Cheer' };
+          anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
+        }
+        addDevotion(S.stance === 'fanatic' ? 0.006 : 0.014, 'greet');
+        return { ok: true };
+      },
       /** Load a saved villager: clears any errand and puts them back on their feet. */
       restore(d = {}) {
         cancelTask();

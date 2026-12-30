@@ -309,11 +309,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   follower routes around the pilgrim.
 - **Audio** — 100 % procedural WebAudio: wind, leaf rustle, six-chord pad, songbirds,
   night crickets, rain hiss + drops, storm rumble, rolling thunder, FM pentatonic chimes,
-  footsteps, goat bleats, a barely-there river trickle that is only heard when the god's
-  camera is low and within ~6 m of the water's edge or the pilgrim is standing in/near the
-  shallows (silent everywhere else, and about 1/18th of the wind's level even then), a
-  splash when someone lands in the river, a log thunk, the idol's awakening swell and the
-  mode chime, all through a generated reverb.
+  footsteps, animal calls, a splash when someone lands in the river, a log thunk, the
+  idol's awakening swell and the mode chime, all through a generated reverb. The river
+  itself makes no sound at all.
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.

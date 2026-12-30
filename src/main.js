@@ -63,6 +63,10 @@ const pointsRateEl = document.getElementById('points-rate');
 const pointsFillEl = document.getElementById('points-fill');
 const pointsBarEl = document.getElementById('points-bar');
 const followerNameEl = document.getElementById('follower-name');
+const followerPrevEl = document.getElementById('follower-prev');
+const followerNextEl = document.getElementById('follower-next');
+const followerLocateEl = document.getElementById('follower-locate');
+const inspLocateEl = document.getElementById('insp-locate');
 const followerActEl = document.getElementById('follower-act');
 const devFillEl = document.getElementById('dev-fill');
 const devNumEl = document.getElementById('dev-num');
@@ -430,6 +434,89 @@ async function boot() {
     return true;
   }
 
+  // ---------------- follower switcher (‹ ›), locate, and on-foot greetings ----------------
+  /** Every follower, Mira first — the list the ‹ › arrows cycle through. */
+  function followerList() { return believers(); }
+
+  /** The follower the top-left card is showing (selection, or Mira). */
+  function currentFollower() {
+    return selected && selected.isFollower ? selected : follower;
+  }
+
+  function focusOn(agent) {
+    if (!agent || !agent.isFollower || mode !== 'god' || sim.cutsceneActive || sim.hold) return false;
+    rig.setFocus(agent.pos.x, agent.pos.z);
+    // if the camera is very far out, come in a little so the follower is easy to see
+    if (rig.state.tDist > 21) rig.setView(rig.state.tAz, Math.min(Math.max(rig.state.tEl, 0.3), 0.5), 18);
+    sound.chime(4, 0.22, 0, 0.55);
+    return true;
+  }
+
+  /** Move the god's eye to whoever the card is showing (F key / Locate button). */
+  function locateCurrent() {
+    const t = currentFollower();
+    if (!t || !t.isFollower) return false;
+    if (selected !== t) selectAgent(t);
+    return focusOn(t);
+  }
+
+  /** ‹ › : step through the followers and select them. */
+  function cycleFollower(dir = 1) {
+    if (mode !== 'god' || sim.cutsceneActive) return false;
+    const list = followerList();
+    if (!list.length) return false;
+    const cur = currentFollower();
+    let i = list.indexOf(cur);
+    if (i < 0) i = 0;
+    const next = list[(i + dir + list.length) % list.length];
+    if (next && next !== cur) {
+      selectAgent(next);
+      sound.chime(5, 0.16, 0, 0.4);
+    }
+    return true;
+  }
+
+  if (followerPrevEl) followerPrevEl.addEventListener('click', () => { cycleFollower(-1); followerPrevEl.blur(); });
+  if (followerNextEl) followerNextEl.addEventListener('click', () => { cycleFollower(1); followerNextEl.blur(); });
+  if (followerLocateEl) followerLocateEl.addEventListener('click', () => { locateCurrent(); followerLocateEl.blur(); });
+  if (inspLocateEl) inspLocateEl.addEventListener('click', () => { if (selected) focusOn(selected); inspLocateEl.blur(); });
+
+  /** On foot: E greets the nearest person (they cheer back) or pets the nearest animal. */
+  let greetHintAt = 0;
+  function avatarInteract() {
+    if (mode !== 'avatar' || sim.cutsceneActive) return false;
+    const ax = avatar.pos.x, az = avatar.pos.z;
+    // a person first
+    let bestP = null, bd = 2.7;
+    for (const p of [follower, ...npcs.npcs]) {
+      if (!p || !p.group || p.group.visible === false || p.held || p.falling) continue;
+      const d = Math.hypot(p.pos.x - ax, p.pos.z - az);
+      if (d < bd) { bd = d; bestP = p; }
+    }
+    if (bestP) {
+      const r = bestP.greet ? bestP.greet(ax, az, sim.time) : { ok: false };
+      if (r.ok) {
+        sound.chime(5, 0.2, 0, 0.5);
+        flashPreach(bestP.isFollower ? `${bestP.name} smiles and waves back` : `${bestP.name} nods hello${bestP.home && bestP.home.id === 'shop' ? '' : ''}`, false);
+      } else if (r.cooling) {
+        flashPreach(`${bestP.name} already said hello — give them a moment`, false);
+      } else {
+        flashPreach(`${bestP.name} is busy right now`, true);
+      }
+      return true;
+    }
+    // otherwise an animal
+    const g = cattle.nearestAny ? cattle.nearestAny(ax, az, 2.3) : null;
+    if (g) {
+      cattle.pet(g);
+      sound.bleat(0.5);
+      flashPreach(`You stroke the ${g.kindName || 'goat'} — it leans into your hand`, false);
+      return true;
+    }
+    flashPreach('Nobody close enough to greet — walk up to a villager or an animal', true);
+    return false;
+  }
+
   // ---------------- HUD: powers panel, guidance, prayer caption ----------------
   const powerCache = { tier: -1, faith: -1, next: '', fill: -1, points: -1, rate: '', pfill: -1, name: '', act: '', dev: -1, wx: '', btn: {} };
   function updatePowersHud() {
@@ -473,13 +560,21 @@ async function boot() {
       powerCache.rate = rateTxt;
       if (pointsRateEl) pointsRateEl.textContent = rateTxt;
     }
-    // the card mirrors the selected follower, or the first follower otherwise
-    const shown = selected && selected.isFollower ? selected : follower;
+    // the card mirrors the selected follower, or Mira; ‹ › step through every follower
+    const shown = currentFollower();
     const totalBelievers = (follower.isFollower ? 1 : 0) + npcs.npcs.filter((n) => n.isFollower).length;
-    const nm = selected && selected.isFollower ? selected.name : totalBelievers > 1 ? `${follower.name} +${totalBelievers - 1}` : 'First follower';
+    const nm = (selected && selected.isFollower) || totalBelievers > 1
+      ? `${shown.name}${totalBelievers > 1 ? ` +${totalBelievers - 1}` : ''}`
+      : 'First follower';
     if (nm !== powerCache.name) {
       powerCache.name = nm;
       if (followerNameEl) followerNameEl.textContent = nm;
+    }
+    if (powerCache.nav !== totalBelievers) {
+      powerCache.nav = totalBelievers;
+      const multi = totalBelievers > 1;
+      if (followerPrevEl) followerPrevEl.disabled = !multi;
+      if (followerNextEl) followerNextEl.disabled = !multi;
     }
     const act = shown.isFollower ? shown.activity : 'not yet a believer';
     if (act !== powerCache.act) {
@@ -582,8 +677,8 @@ async function boot() {
   let mode = 'god';
   let hintTimer = 0;
   const HINTS = {
-    god: 'WASD roam · drag orbit · right-drag pan · scroll zoom · drag a follower to lift · click to inspect',
-    avatar: 'WASD to walk · Shift to run · Space to leap · drag to look',
+    god: 'WASD roam · drag orbit · right-drag pan · click a follower · drag to lift · ‹ › switch followers · F locate',
+    avatar: 'WASD to walk · Shift to run · Space to leap · E greet / pet · drag to look',
   };
   function refreshHint(ms) {
     if (!hintEl) return;
@@ -636,6 +731,16 @@ async function boot() {
       handlePreachKey();
       return;
     }
+    if (e.code === 'KeyE' && mode === 'avatar') {
+      e.preventDefault();
+      avatarInteract();
+      return;
+    }
+    if (e.code === 'KeyF' && mode === 'god') {
+      e.preventDefault();
+      locateCurrent();
+      return;
+    }
     if (e.code === 'Escape') {
       if (!grab.busy) deselect();
       return;
@@ -664,7 +769,6 @@ async function boot() {
   liftRing.renderOrder = 3;
   scene.add(liftRing);
   const ringState = { hover: null, held: false };
-  const riverScratch = { d: 0, t: 0, hw: 0, wy: 0, cx: 0, cz: 0, nx: 0, nz: 0 };
 
   function updateLiftRing() {
     const show = (!!ringState.hover || ringState.held) && mode === 'god' && !sim.cutsceneActive;
@@ -994,21 +1098,6 @@ async function boot() {
     sim.prayer += (praying - sim.prayer) * (1 - Math.exp(-2.2 * dt));
     idol.update(dt, sim.time, camera, sim.prayer, daytime.night, 1);
     sound.prayer = sim.prayer;
-    if (world.river) {
-      // The river is only heard when someone is right beside it (or in it):
-      //  · the god's eye (camera) close to the water — within ~6 m of the edge, low
-      //    enough to be near the surface, fading as the camera rises;
-      //  · the pilgrim standing in or next to the shallows (within ~5 m of the edge).
-      // Everywhere else — the home view, the village, the wider valley — silence.
-      world.river.query(camera.position.x, camera.position.z, riverScratch);
-      const edgeCam = Math.max(0, riverScratch.d - riverScratch.hw);
-      const above = Math.max(0, camera.position.y - (riverScratch.wy + 1.0));
-      const proxGod = clamp(1 - edgeCam / 6, 0, 1) * clamp(1 - above / 7, 0, 1);
-      world.river.query(avatar.pos.x, avatar.pos.z, riverScratch);
-      const edgeAvatar = Math.max(0, riverScratch.d - riverScratch.hw);
-      const proxAvatar = clamp(1 - edgeAvatar / 5, 0, 1);
-      sound.setRiver(Math.max(proxGod, proxAvatar));
-    }
     sound.update(dt, sim.time);
     return sim.prayer;
   }
@@ -1391,6 +1480,9 @@ async function boot() {
     skipCutscene() { if (sim.cutsceneActive) cutscene.skip(); },
     resolveDrop,
     get selected() { return selected ? selected.getInfo() : null; },
+    get currentFollower() { return currentFollower(); },
+    get followers() { return followerList(); },
+    cycleFollower, locateCurrent, focusOn, avatarInteract,
     get selectedAgent() { return selected; },
     select: selectById,
     deselect,

@@ -31,8 +31,6 @@ export class Soundscape {
     this._nextDrip = 0;
     this._lastRain = -1;
     this._lastStorm = -1;
-    this.riverProx = 0;
-    this._lastRiver = -1;
   }
 
   async start() {
@@ -95,27 +93,6 @@ export class Soundscape {
     this.rumbleGain = ctx.createGain(); this.rumbleGain.gain.value = 0.0001;
     rumSrc.connect(rumLP); rumLP.connect(this.rumbleGain); this.rumbleGain.connect(this.master);
     rumSrc.start(t + 0.35);
-
-    // ---- river babble: a soft, low, rounded trickle — kept well under the wind ----
-    // (a narrow band of noise with the hiss filtered off, breathing gently through its
-    //  own swell stage so the level LFO never fights the proximity gain)
-    const rvSrc = ctx.createBufferSource();
-    rvSrc.buffer = noiseBuf; rvSrc.loop = true; rvSrc.playbackRate.value = 0.8;
-    const rvBP = ctx.createBiquadFilter(); rvBP.type = 'bandpass'; rvBP.frequency.value = 540; rvBP.Q.value = 0.95;
-    const rvLP = ctx.createBiquadFilter(); rvLP.type = 'lowpass'; rvLP.frequency.value = 1300; rvLP.Q.value = 0.35;
-    const rvHP = ctx.createBiquadFilter(); rvHP.type = 'highpass'; rvHP.frequency.value = 240;
-    const rvLfo = ctx.createOscillator(); rvLfo.frequency.value = 0.21;
-    const rvLfoG = ctx.createGain(); rvLfoG.gain.value = 85;
-    rvLfo.connect(rvLfoG); rvLfoG.connect(rvBP.frequency); rvLfo.start();
-    this.riverGain = ctx.createGain(); this.riverGain.gain.value = 0.0001;
-    const rvSwell = ctx.createGain(); rvSwell.gain.value = 0.82;
-    const rvLfo2 = ctx.createOscillator(); rvLfo2.frequency.value = 0.43;
-    const rvLfo2G = ctx.createGain(); rvLfo2G.gain.value = 0.16;
-    rvLfo2.connect(rvLfo2G); rvLfo2G.connect(rvSwell.gain); rvLfo2.start();
-    rvSrc.connect(rvHP); rvHP.connect(rvBP); rvBP.connect(rvLP); rvLP.connect(this.riverGain);
-    this.riverGain.connect(rvSwell); rvSwell.connect(this.master);
-    const rvWet = ctx.createGain(); rvWet.gain.value = 0.05; rvSwell.connect(rvWet); rvWet.connect(this.reverb);
-    rvSrc.start(t + 0.4);
 
     // wind: low, rolling
     const windSrc = ctx.createBufferSource();
@@ -659,14 +636,6 @@ export class Soundscape {
       this.rainGain.gain.setTargetAtTime(Math.max(0.0001, 0.115 * this.rain * (0.72 + 0.4 * this.storm)), t, 0.45);
       this.rumbleGain.gain.setTargetAtTime(Math.max(0.0001, 0.13 * this.storm), t, 0.6);
     }
-    // river babble: only when the god's camera or the pilgrim is right at the water,
-    // and even then a barely-there trickle (max gain 0.009 ≈ 1/18th of the wind;
-    // silent from anywhere else in the valley). `riverProx` is computed in main.js.
-    if (this.riverGain && Math.abs(this.riverProx - this._lastRiver) > 0.02) {
-      this._lastRiver = this.riverProx;
-      this.riverGain.gain.setTargetAtTime(Math.max(0.00001, 0.009 * Math.pow(this.riverProx, 2.6) * (1 + 0.15 * this.rain)), t, 0.7);
-    }
-
     // individual raindrops tapping on leaves
     if (this.rain > 0.15) {
       if (this._nextDrip === 0) this._nextDrip = t + 0.05;
@@ -733,11 +702,6 @@ export class Soundscape {
   /** 0 = full day, 1 = deep night (drives crickets, birds and pad colour). */
   setNight(level) {
     this.night = Math.max(0, Math.min(1, level));
-  }
-
-  /** How close the camera is to the river (0..1): scales the river babble. */
-  setRiver(prox) {
-    this.riverProx = Math.max(0, Math.min(1, prox));
   }
 
   /** Weather channels 0..1: rain hiss + drops, storm rumble/wind; birds and crickets hush. */

@@ -66,8 +66,18 @@
             <div class="points-bar" id="points-bar" role="progressbar" aria-label="Faith Points" aria-valuemin="0" aria-valuemax="60" aria-valuenow="4"><span id="points-fill" class="points-fill"></span></div>
           </div>
           <div class="follower-card" id="follower-card">
-            <div class="follower-row"><span class="follower-name" id="follower-name">First follower</span><span class="follower-act" id="follower-act">looking around</span></div>
-            <div class="dev-row"><span class="dev-label">Devotion</span><div class="dev-bar"><span id="dev-fill"></span></div><span class="dev-num" id="dev-num">8%</span></div>
+            <div class="follower-row">
+              <button id="follower-prev" class="follower-nav" type="button" aria-label="Previous follower" title="Previous follower">&#8249;</button>
+              <span class="follower-name" id="follower-name">First follower</span>
+              <span class="follower-act" id="follower-act">looking around</span>
+              <button id="follower-next" class="follower-nav" type="button" aria-label="Next follower" title="Next follower">&#8250;</button>
+            </div>
+            <div class="dev-row">
+              <span class="dev-label">Devotion</span><div class="dev-bar"><span id="dev-fill"></span></div><span class="dev-num" id="dev-num">8%</span>
+              <button id="follower-locate" class="follower-locate" type="button" aria-label="Move the god's eye to this follower" title="Locate — fly the god's camera to them (F)">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2.6v4M12 17.4v4M2.6 12h4M17.4 12h4"/></svg>
+              </button>
+            </div>
           </div>
           <div class="abilities" role="group" aria-label="Powers">
             <button class="ability" id="ab-timber" data-ability="timber" type="button" aria-pressed="false" title="Fell Timber — 5 faith points (1)">
@@ -121,6 +131,9 @@
 
         <!-- clicking a follower opens their heart: mood, desires, faith, and a nudge to preach -->
         <aside id="inspector" class="inspector" aria-label="Follower" aria-hidden="true">
+          <button id="insp-locate" class="insp-close insp-locate" type="button" aria-label="Move the god's eye to them" title="Locate — fly the god's camera to them (F)">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2.6v4M12 17.4v4M2.6 12h4M17.4 12h4"/></svg>
+          </button>
           <button id="inspector-close" class="insp-close" type="button" aria-label="Close">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
           </button>

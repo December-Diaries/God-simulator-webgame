@@ -147,7 +147,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     const blocker = { x: spot.x, z: spot.z, r: GOAT_RADIUS };
     blockerList.push(blocker);
     const g = {
-      root, pos: root.position, blocker, name: `Goat_${goats.length}`,
+      root, pos: root.position, blocker, name: `Goat_${goats.length}`, kind: 'goat', kindName: 'goat', ownerId: null,
       anim: new Anim(new THREE.AnimationMixer(root), clips),
       home: { x: spot.x, z: spot.z },
       yaw, targetYaw: yaw,
@@ -209,6 +209,26 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   }
 
   function anyCow() { return goats[0] || null; }
+
+  /** Nearest animal (any species) that is up and about — for petting on foot. */
+  function nearestAny(x, z, maxDist = 2.2) {
+    let best = null, bd = maxDist;
+    for (const g of goats) {
+      if (g.state === 'arrive' || g.pos.y > gy(g.pos.x, g.pos.z) + 0.25) continue;
+      const d = Math.hypot(g.pos.x - x, g.pos.z - z);
+      if (d < bd) { bd = d; best = g; }
+    }
+    return best;
+  }
+
+  /** The pilgrim strokes an animal: it calls softly and settles, and gives a little sooner. */
+  function pet(g) {
+    if (!g || g.state === 'arrive') return false;
+    g.startle = 0.6;
+    setState(g, 'call');
+    if (!g.ready) g.readyT = Math.max(0, g.readyT - 5);
+    return true;
+  }
 
   /** The follower shared a goat's milk: it needs a while before it can give again. */
   function tend(g) {
@@ -353,7 +373,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   }
 
   return {
-    group, goats, blockerList, spawn, restore, update, nearestReady, anyCow, tend, removeCow,
+    group, goats, blockerList, spawn, restore, update, nearestReady, nearestAny, pet, anyCow, tend, removeCow,
     get count() { return goats.length; },
   };
 }

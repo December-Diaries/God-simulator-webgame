@@ -592,8 +592,27 @@ html, body {
   background: linear-gradient(90deg, #ffd98a, #fff1cf);
   transition: width 0.25s linear;
 }
-.follower-card { padding: 7px 12px 8px 11px; border-radius: 13px; }
-.follower-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.follower-card { padding: 7px 10px 8px 8px; border-radius: 13px; }
+.follower-row { display: flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 0; }
+.follower-nav {
+  flex: 0 0 auto; width: 20px; height: 20px; display: grid; place-items: center;
+  pointer-events: auto; cursor: pointer; border-radius: 50%; border: 1px solid rgba(255, 236, 208, 0.28);
+  background: rgba(255, 246, 230, 0.1); color: #fff3dc; font-size: 15px; line-height: 1; padding: 0 0 3px;
+  transition: background 0.2s, opacity 0.2s, transform 0.12s;
+}
+.follower-nav:hover:not(:disabled) { background: rgba(255, 200, 120, 0.32); }
+.follower-nav:active:not(:disabled) { transform: scale(0.92); }
+.follower-nav:disabled { opacity: 0.3; cursor: default; }
+.follower-nav:focus-visible, .follower-locate:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 2px; }
+.follower-locate {
+  flex: 0 0 auto; width: 20px; height: 20px; display: grid; place-items: center; margin-left: 1px;
+  pointer-events: auto; cursor: pointer; border-radius: 50%; border: 1px solid rgba(255, 214, 150, 0.42);
+  background: rgba(255, 196, 110, 0.16); color: #ffe6b8; padding: 0;
+  transition: background 0.2s, transform 0.12s;
+}
+.follower-locate:hover { background: rgba(255, 196, 110, 0.38); }
+.follower-locate:active { transform: scale(0.92); }
+.insp-close.insp-locate { right: 37px; color: #ffe0a8; }
 .follower-name {
   font-family: var(--serif);
   font-weight: 500;
@@ -938,7 +957,12 @@ html, body {
 /* nothing in the HUD should catch clicks while the HUD is still hidden */
 .hud:not(.visible) .mode-btn,
 .hud:not(.visible) .ability,
-.hud:not(.visible) .sound-btn { pointer-events: none; }
+.hud:not(.visible) .sound-btn,
+.hud:not(.visible) .follower-nav,
+.hud:not(.visible) .follower-locate,
+.hud:not(.visible) .insp-preach,
+.hud:not(.visible) .insp-close,
+.hud:not(.visible) .save-chip { pointer-events: none; }
 
 @media (max-width: 760px) {
   .hint { order: 3; flex-basis: 100%; justify-content: center; text-align: center; white-space: normal; }

@@ -783,6 +783,21 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     name: 'Mira',
     role: 'the first follower',
     id: 'first',
+    /** On-foot greeting from the pilgrim: face them, maybe cheer back, warm a little. */
+    greet(ax, az, time = 0) {
+      if (S.held || S.falling || S.script) return { ok: false };
+      S.targetYaw = Math.atan2(ax - pos.x, az - pos.z);
+      if (time - (S.lastGreet === undefined ? -999 : S.lastGreet) < 25) return { ok: false, cooling: true };
+      S.lastGreet = time;
+      const calm = S.state === 'think' || (S.state === 'act' && S.act && (S.act.type === 'idle' || S.act.type === 'pray'));
+      if (calm) {
+        S.task = { type: 'wander' }; S.path = null; S.navGoal = null; S.praying = false;
+        S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.6, clip: 'Cheer' };
+        anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
+      }
+      S.devotion = clamp(S.devotion + 0.01, 0, 1);
+      return { ok: true };
+    },
     get preaching() { return S.preaching; },
     /** Nudge to preach: they go to the nearest non-believer in earshot and preach. */
     commandPreach() {
