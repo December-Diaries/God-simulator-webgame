@@ -1,6 +1,6 @@
 // Gentle orbital "god camera".
-//   left-drag            orbit around the focus point
-//   right / middle drag  pan the focus point across the meadow (ground-follows-cursor)
+//   left-drag (or middle) pan the focus point across the valley (ground-follows-cursor)
+//   right-drag            orbit around the focus point
 //   WASD / arrows        pan the focus point (camera-relative), Shift = faster
 //   scroll / pinch       zoom
 //   C / Home             glide back to the idol's home framing
@@ -60,7 +60,8 @@ export function createCameraRig(camera, dom, opts = {}) {
     state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (state.pointers.size === 1) {
       state.dragging = true;
-      state.dragMode = e.pointerType === 'mouse' && (e.button === 2 || e.button === 1) ? 'pan' : 'orbit';
+      // left button (or middle) pans, right button orbits
+      state.dragMode = e.pointerType === 'mouse' && e.button === 2 ? 'orbit' : 'pan';
       state.lastX = e.clientX;
       state.lastY = e.clientY;
       dom.classList.add(state.dragMode === 'pan' ? 'panning' : 'grabbing');

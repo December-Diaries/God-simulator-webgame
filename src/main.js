@@ -72,10 +72,8 @@ const devFillEl = document.getElementById('dev-fill');
 const devNumEl = document.getElementById('dev-num');
 const weatherStateEl = document.getElementById('weather-state');
 const guidanceEl = document.getElementById('guidance');
-const toastEl = document.getElementById('toast');
-const toastKicker = document.getElementById('toast-kicker');
-const toastTitle = document.getElementById('toast-title');
-const toastSub = document.getElementById('toast-sub');
+const noticeListEl = document.getElementById('notice-list');
+const cdStatusEl = document.getElementById('cd-status');
 const fatalEl = document.getElementById('fatal');
 const inspectorEl = document.getElementById('inspector');
 const inspClose = document.getElementById('inspector-close');
@@ -199,30 +197,9 @@ async function boot() {
   setStatus('waking the neighbours');
   const npcs = await loadVillagers({ world, scene, idolField: idol.collision, village });
 
-  // the village talks back: toasts when hearts turn, scoffs when they don't
+  // the village talks back: only real milestones reach the player (bottom-right notice board)
   npcs.onEvent = (name, data) => {
-    if (name === 'stance') {
-      if (data.to === 'curious') {
-        queueToast('A heart stirs', `${data.npc.name} is starting to wonder`, `No longer a fanatic in their eyes — keep answering their needs.`);
-        sound.chime(3, 0.3, 0, 0.6);
-      } else if (data.to === 'drawn') {
-        queueToast('A heart turns', `${data.npc.name} is drawn to your light`, `A sermon or a kindness now may win them over.`);
-        sound.chime(4, 0.34, 0, 0.7);
-      }
-    } else if (name === 'scoff') {
-      if (!data.debug || !data.debug.fanaticToast) {
-        if (data.debug) data.debug.fanaticToast = true;
-        queueToast('Fanatic', `${data.name} scoffs at your follower`, `"A fanatic," they mutter. Show them a miracle.`);
-        sound.chime(0, 0.2, 0.15, 0.45);
-      }
-    } else if (name === 'visitStart') {
-      // first time a villager comes to watch the clearing, they see a fanatic
-      if (!data.debug.fanaticToast && data.stance === 'fanatic') {
-        data.debug.fanaticToast = true;
-        queueToast('Fanatic', `${data.name} watches from the tree line`, `"They seem like fanatics," ${data.name} mutters. Show them a miracle.`);
-        sound.chime(0, 0.2, 0.15, 0.45);
-      }
-    } else if (name === 'convert') {
+    if (name === 'convert') {
       queueToast('A new follower', `${data.name} joins the faith`, `${data.role} · the halo finds them · Faith grows`);
       sound.chime(7, 0.46, -0.1, 0.95); sound.chime(8, 0.4, 0.15, 0.95);
       updateGuidance();
@@ -231,39 +208,16 @@ async function boot() {
       sound.chime(6, 0.2, 0, 0.5);
     } else if (name === 'pray') {
       npcs.witnessPrayer(data.npc.pos.x, data.npc.pos.z, 7.5, data.npc);
-    } else if (name === 'shed') {
-      const what = data.kind === 'coop' ? 'chicken coop' : 'animal shed';
-      queueToast(data.kind === 'coop' ? 'A new coop' : 'A new shed', `${data.npc.name} built a ${what}`, 'Their animals have a roof of their own now.', 2800);
-      sound.chime(4, 0.34, 0, 0.7);
-    } else if (name === 'loan') {
-      queueToast('A loan of firewood', `${data.to} borrowed ${data.amount} log${data.amount === 1 ? '' : 's'} from ${data.fromName}`, 'It is paid back as firewood comes in.', 2400);
-    } else if (name === 'sale') {
-      const bits = [];
-      if (data.eggs) bits.push(`${data.eggs} egg${data.eggs === 1 ? '' : 's'}`);
-      if (data.milk) bits.push(`${data.milk} milk`);
-      queueToast('Sold at the shop', `${data.npc.name} sold ${bits.join(' and ')} for ${data.paid} coin${data.paid === 1 ? '' : 's'}`, data.paid < data.want ? 'The till is running low — the rest is on the house.' : `The till holds ${village.shop.till} coins.`, 2600);
-      sound.chime(5, 0.2, 0, 0.5);
-    } else if (name === 'meal') {
-      const key = [data.cook.id, data.eater.id].sort().join('>');
-      if (!mealPairs.has(key)) {
-        mealPairs.add(key);
-        queueToast('A shared meal', `${data.cook.name} shared a meal with ${data.eater.name}`, 'Friendships grow over the fire.', 2600);
-      }
-    } else if (name === 'housePlan') {
-      queueToast('A cottage is planned', `${data.npc.name} means to build a cottage to rent`, 'It needs 6 logs and 20 coins — it will take time.', 3000);
     } else if (name === 'houseStep') {
       if (data.plot) follower.blockNavCircle(data.plot.x, data.plot.z, 2.55);
     } else if (name === 'houseBuilt') {
-      queueToast('A new cottage stands', `${data.npc.name} finished a cottage to rent`, 'Someone may come to live there soon.', 3000);
       sound.chime(4, 0.38, 0, 0.8); sound.chime(6, 0.3, 0.15, 0.8);
     } else if (name === 'tenant') {
-      queueToast('A newcomer arrives', `${data.npc.name}, a ${data.npc.role}, rents ${data.landlord ? data.landlord.name + "'s" : 'a'} cottage`, 'They will make their home here — and pay rent each morning.', 3400);
+      queueToast('A newcomer arrives', `${data.npc.name}, a ${data.npc.role}, rents ${data.landlord ? data.landlord.name + "'s" : 'a'} new cottage`, 'A new home in the village — rent is paid each morning.');
       sound.chime(5, 0.34, 0, 0.7);
     } else if (name === 'drop') sound.thunk(0.5);
     else if (name === 'splash') sound.splash(1);
   };
-
-
 
   // ---------------- camera, post, audio ----------------
   // A slightly higher, forward-looking god view: the front meadow (where the
@@ -398,21 +352,24 @@ async function boot() {
     }
   });
 
-  // ---------------- toasts & tier unlocks ----------------
+  // ---------------- notices (bottom-right, important milestones only) ----------------
   let hudWanted = !NO_HUD && (!SHOT || params.has('hud'));
-  let toastChain = Promise.resolve();
-  function queueToast(kicker, title, sub, ms = 3800) {
-    if (!toastEl || !hudWanted) return;
-    toastChain = toastChain.then(() => new Promise((resolve) => {
-      toastKicker.textContent = kicker;
-      toastTitle.textContent = title;
-      toastSub.textContent = sub;
-      toastEl.classList.add('show');
-      setTimeout(() => {
-        toastEl.classList.remove('show');
-        setTimeout(resolve, 650);
-      }, ms);
-    }));
+  /** Show an important notice on the bottom-right board (max 3 at once, each fades on its own). */
+  function queueToast(kicker, title, sub, ms = 5200) {
+    if (!noticeListEl || !hudWanted) return;
+    const item = document.createElement('div');
+    item.className = 'notice';
+    const k = document.createElement('div'); k.className = 'notice-kicker'; k.textContent = kicker;
+    const t = document.createElement('div'); t.className = 'notice-title'; t.textContent = title;
+    item.append(k, t);
+    if (sub) { const sm = document.createElement('div'); sm.className = 'notice-sub'; sm.textContent = sub; item.append(sm); }
+    while (noticeListEl.children.length >= 3) noticeListEl.removeChild(noticeListEl.firstChild);
+    noticeListEl.appendChild(item);
+    requestAnimationFrame(() => item.classList.add('on'));
+    setTimeout(() => {
+      item.classList.add('out');
+      setTimeout(() => { if (item.parentNode) item.parentNode.removeChild(item); }, 500);
+    }, ms);
   }
   function announcePendingTiers() {
     const list = faith.takePending();
@@ -674,7 +631,6 @@ async function boot() {
       cattle.setOwner(g, owner.id, owner.name, yard);
       if (owner.claimAnimal) owner.claimAnimal(g, near);
       highlightKeeper(owner);
-      queueToast('A keeper claims it', `${owner.name} takes in the ${a.name.toLowerCase()}`, near ? 'Dropped right at their feet — they beam and wave.' : 'The nearest keeper to where it landed.');
       sound.chime(5, 0.28, 0, 0.6);
     }
     return g;
@@ -843,7 +799,8 @@ async function boot() {
   }
 
   // ---------------- HUD: powers panel, guidance, prayer caption ----------------
-  const powerCache = { tier: -1, faith: -1, next: '', fill: -1, points: -1, rate: '', pfill: -1, name: '', act: '', dev: -1, wx: '', btn: {} };
+  const powerCache = { tier: -1, faith: -1, next: '', fill: -1, points: -1, rate: '', pfill: -1, name: '', act: '', dev: -1, wx: '', cd: '', btn: {} };
+  const CD_NAME = { timber: 'Resources', cattle: 'Animals', rain: 'Rain', sunbeam: 'Sunbeam', storm: 'Storm' };
   function updatePowersHud() {
     if (NO_HUD || !powersEl) return;
     const st = faith.state;
@@ -947,7 +904,7 @@ async function boot() {
         b.title = tip;
         b.setAttribute('aria-label', tip);
         const cdEl = b.querySelector('.ab-cd');
-        if (cdEl) cdEl.textContent = cooling ? String(cdSec) : '';
+        if (cdEl) cdEl.textContent = cooling ? `${cdSec}s` : '';
       }
       if (cooling) {
         const sweep = b.querySelector('.ab-sweep');
@@ -958,6 +915,14 @@ async function boot() {
       }
     }
     updateAnimalMenu();
+    // a compact "time until it can be used again" line under the ability row
+    const cdParts = [];
+    for (const k of ABILITY_ORDER) if (abilityCd[k] > 0.05) cdParts.push(`${CD_NAME[k]} ${Math.ceil(abilityCd[k])}s`);
+    const cdTxt = cdParts.length ? `Resting · ${cdParts.join(' · ')}` : '';
+    if (cdTxt !== powerCache.cd) {
+      powerCache.cd = cdTxt;
+      if (cdStatusEl) { cdStatusEl.textContent = cdTxt; cdStatusEl.classList.toggle('on', !!cdTxt); }
+    }
     const wxTxt = wx.weather === 'clear' ? 'clear skies' : `${WEATHER[wx.weather].verb} · ${Math.max(0, Math.ceil(wx.timeLeft))}s`;
     if (wxTxt !== powerCache.wx) {
       powerCache.wx = wxTxt;
@@ -1023,7 +988,7 @@ async function boot() {
   let mode = 'god';
   let hintTimer = 0;
   const HINTS = {
-    god: 'WASD roam · drag orbit · right-drag pan · click a follower · drag to lift · ‹ › switch followers · F locate',
+    god: 'WASD roam · drag pan · right-drag orbit · click a follower · drag to lift · ‹ › switch · F locate',
     avatar: 'WASD to walk · Shift to run · Space to leap · E greet / pet · drag to look',
   };
   function refreshHint(ms) {
@@ -1416,20 +1381,7 @@ async function boot() {
     weather.update(dt);
     const wx = weather.state;
 
-    // village shop: opening, shift hand-over and closing
-    {
-      const openNow = SHOP.isOpen(sim.tod);
-      const who = SHOP.keeperOnShift(0, sim.tod) ? 'Orrin' : SHOP.keeperOnShift(1, sim.tod) ? 'Mara' : null;
-      if (openNow !== lastShop.open || who !== lastShop.who) {
-        const wasOpen = lastShop.open, wasWho = lastShop.who;
-        lastShop.open = openNow; lastShop.who = who;
-        if (gameStarted && !SHOT && !sim.cutsceneActive) {
-          if (openNow && !wasOpen) queueToast('The village shop', `${who} opens the stall`, 'Buys eggs (2 coins) and milk (3 coins) until dusk.', 3000);
-          else if (openNow && who && wasWho && who !== wasWho) queueToast('The village shop', `${who} takes over the stall`, 'The shop stays open.', 2600);
-          else if (!openNow && wasOpen) queueToast('The village shop', 'The stall closes for the night', 'Orrin and Mara count the coins and go home.', 2600);
-        }
-      }
-    }
+    // (shop hours show in the world — no notice needed)
 
     // ---- the follower's small life ----
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);

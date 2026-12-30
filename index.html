@@ -132,6 +132,7 @@
             </button>
           </div>
           <div id="animal-menu" class="animal-menu" role="menu" aria-label="Choose an animal" aria-hidden="true"></div>
+          <div id="cd-status" class="cd-status" aria-live="polite"></div>
           <div id="weather-state" class="weather-state">clear skies</div>
         </aside>
 
@@ -183,12 +184,11 @@
           <span class="save-chip-text" id="save-chip-text">Save</span>
           <span class="save-chip-name" id="save-chip-name"></span>
         </button>
-        <div id="guidance" class="guidance" aria-live="polite"></div>
-        <div id="toast" class="toast" aria-live="polite">
-          <div class="toast-kicker" id="toast-kicker"></div>
-          <div class="toast-title" id="toast-title"></div>
-          <div class="toast-sub" id="toast-sub"></div>
-        </div>
+        <!-- notices: the current nudge and important milestones, tucked into the bottom-right corner -->
+        <aside id="notice-board" class="notice-board" aria-label="Notices">
+          <div id="guidance" class="guidance" aria-live="polite"></div>
+          <div id="notice-list" class="notice-list" aria-live="polite"></div>
+        </aside>
         <div id="preach-hint" class="preach-hint" aria-live="polite"></div>
         <div id="place-hint" class="preach-hint place-hint" aria-live="polite"></div>
         <div id="prayer-note" class="prayer-note">

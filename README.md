@@ -89,7 +89,7 @@ move between devices) or a cloud backend without changing the slot model.
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop |
-| Left-drag | Orbit around the focus point — or **press on a follower to lift them** | Orbit the follow camera around the pilgrim |
+| Left-drag | Pan the focus point (ground follows the cursor) — or **press on a follower to lift them** / click the meadow to place spawns | Orbit the follow camera around the pilgrim |
 | Click a follower | Open the inspector: mood, desires, faith, and a *Nudge to preach* button (**followers only** — villagers you have not converted cannot be clicked) | — |
 | Drag a follower (god view) | Pick them up, carry them anywhere in the valley, release to drop (`Esc` sets them down gently where they are) | — |
 | `E` while carrying a follower | Nudge them to preach once set down (when their devotion is ≥ 50% and a non-believer is within earshot) | — |
@@ -98,7 +98,7 @@ move between devices) or a cloud backend without changing the slot model.
 | Locate button / `F` | Glide the god camera to the current follower | — |
 | While placing Spawn Resources / Animals | Move the pointer over the ground, click to drop; `Esc` or right-click cancels | — |
 | `Esc` | Cancel a carry, or close the inspector | — |
-| Right-drag / middle-drag | Pan the focus point (the ground follows the cursor) | — |
+| Right-drag (middle-drag also pans) | Orbit around the focus point | — |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
 | `C` / `Home` | Glide back to the idol's home framing | — |
 | `1` … `5` / the round ability buttons | Fell Timber · Send Goats · Rain · Sunbeam · Storm (spend faith points) | same |
@@ -132,6 +132,24 @@ preach when set down*, and the sermon begins as soon as they land. The hand only
 god view; switching to the pilgrim drops whoever is held and closes the inspector. Picking
 is in screen space (projected chest point + a radius that widens with their on-screen
 size), so it is forgiving at any zoom.
+
+**Mouse buttons in god view:** **left-drag pans** the focus point across the valley (the ground
+follows the cursor) and **right-drag orbits** the camera around it (middle-drag also pans);
+both were the other way round before. Pressing on a follower still lifts them instead of
+panning, and while placing Spawn Resources/Animals a left-click drops them at the cursor.
+
+**Notices (bottom-right, important only):** nothing is shown in the middle of the screen.
+A reserved notice board sits bottom-right: the current soft nudge in italics, and beneath
+it up to three milestone cards that fade on their own (~5 s) — **Faith tier unlocks**, **a
+villager joining the faith**, and **a newcomer arriving to rent a new cottage**. Everything
+else (hearts stirring, scoffs, shop sales, loans, shared meals, shop hours, animals claimed,
+sheds built, cottage plans) is left out of the screen and lives only in the world itself,
+the toasts' absence being the point: the walk and the inspector tell you the rest.
+
+**Cooldowns on the ability buttons:** while an ability is resting its button dims, fills
+with amber as it recovers and shows the seconds left (e.g. `12s`); a line under the
+ability row spells it out — *Resting · Resources 12s · Animals 4s* — and the tooltip says
+"resting, ready in Ns".
 
 **The inspector (followers only):** click a follower to open a small card on the right (and
 a pale ring under their feet, and the top-left card mirrors them). It shows their **mood**
