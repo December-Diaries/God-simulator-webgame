@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, rng, clamp, lerp, smoothstep, TAU, pick } from './util.js';
 import { createStoneMaterial } from './stone.js';
+import { VILLAGE, onVillageDirt, villageTreeBlocked, villageFloraSkip, villageGroundTint } from './village.js';
 
 export const SUN_DIR = new THREE.Vector3(-0.60, 0.50, 0.62).normalize(); // points towards the sun
 export const FOG_COLOR = new THREE.Color('#f0d4ae');
@@ -14,8 +15,13 @@ export const FOG_DENSITY = 0.0115;
 //  carves its bed and banks, and the water mesh reads the same samples.
 // --------------------------------------------------------------------------
 const RIVER_CTRL = [
-  [-30, -1.5], [-21, -8.2], [-13.2, -12.6], [-6.0, -13.2], [1.2, -14.1], [8.2, -13.0],
+  // upper reaches: out of the north-west hills, past the village's far side
+  [-98, -44], [-84, -34], [-68, -24], [-52, -17], [-39, -8], [-30, -1.5],
+  // the bend that cradles the clearing
+  [-21, -8.2], [-13.2, -12.6], [-6.0, -13.2], [1.2, -14.1], [8.2, -13.0],
   [13.2, -8.3], [15.2, -1.6], [15.0, 5.4], [17.0, 11.2], [22.5, 16.0], [31.5, 20.5],
+  // lower reaches: off to the south-east
+  [44, 27.5], [60, 31], [78, 40], [98, 56],
 ];
 const RIVER = [];
 (function sampleRiver() {
@@ -117,8 +123,10 @@ function baseHeight(x, z) {
       0.19 * Math.sin(x * 0.19 + 0.5) * Math.sin(z * 0.17 + 1.1)) *
     flat;
   const ang = Math.atan2(z, x);
-  const hill = smoothstep(15.5, 34, r);
-  h += hill * (2.4 + 1.5 * Math.sin(ang * 2.0 + 0.6) + 0.8 * Math.sin(ang * 5.0 + 1.1)) + hill * hill * 3.2;
+  // rolling rim hills: gentle around the clearing + village (r < 28), climbing
+  // to a wooded ridge at the edge of the world (r 30 → 70)
+  const hill = smoothstep(27, 66, r);
+  h += hill * (3.0 + 1.7 * Math.sin(ang * 2.0 + 0.6) + 0.9 * Math.sin(ang * 5.0 + 1.1)) + hill * hill * 4.2;
   return h;
 }
 
@@ -289,8 +297,8 @@ export function createSky() {
 //  Terrain mesh (vertex-coloured, receives shadows; mostly hidden by grass)
 // --------------------------------------------------------------------------
 function buildTerrain() {
-  const SIZE = 120;
-  const SEG = 210;
+  const SIZE = 190;
+  const SEG = 250;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -313,7 +321,7 @@ function buildTerrain() {
     const n = 0.5 + 0.5 * Math.sin(x * 0.31 + 1.2) * Math.cos(z * 0.27 + 0.4);
     const n2 = 0.5 + 0.5 * Math.sin(x * 0.9 + z * 0.7 + 2.0);
     tmp.copy(cGrassA).lerp(cGrassB, clamp(n * 0.8 + n2 * 0.2));
-    tmp.lerp(cGrassC, smoothstep(12, 34, r) * 0.45 * n2);
+    tmp.lerp(cGrassC, smoothstep(26, 62, r) * 0.45 * n2);
     // trampled soil / moss apron around the idol's plinth
     const apron = 1.0 - smoothstep(2.5, 4.6, r + (n2 - 0.5) * 1.2);
     tmp.lerp(n > 0.5 ? cMoss : cSoil, apron * 0.85);
@@ -329,6 +337,9 @@ function buildTerrain() {
       const wetK = 1 - smoothstep(rq.hw * 0.5, rq.hw + 0.2, rq.d);
       if (wetK > 0.001) tmp.lerp(cBed, wetK * 0.9);
     }
+    // the village: worn earth on its green, around the cottages and along the trail
+    const vk = villageGroundTint(x, z, n2);
+    if (vk > 0.001) tmp.lerp(cSoil, vk);
     colors[i * 3] = tmp.r;
     colors[i * 3 + 1] = tmp.g;
     colors[i * 3 + 2] = tmp.b;
@@ -351,19 +362,20 @@ function buildTerrain() {
 //  Grass: one instanced draw call of wind-blown blades
 // --------------------------------------------------------------------------
 function buildGrass(rand, avoided) {
-  const MAX = 62000;
+  const MAX = 76000;
   const offsets = [];
   const data = [];
   let tries = 0;
   while (offsets.length / 3 < MAX && tries < MAX * 6) {
     tries++;
-    const r = Math.sqrt(rand()) * 29.0;
+    const r = Math.sqrt(rand()) * 47.0;
     const a = rand() * TAU;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     if (r < 2.72) continue;
     if (river.isNear(x, z, 0.12)) continue; // the river & its wet edge stay bare
-    if (r > 15 && rand() < 0.45) continue; // thinner far out
+    if (villageFloraSkip(x, z)) continue; // trodden earth on the village green and trail
+    if (r > 27 && rand() < 0.35) continue; // thinner far out
     let blocked = false;
     for (let i = 0; i < avoided.length; i++) {
       const o = avoided[i];
@@ -486,8 +498,9 @@ function buildFlowers(rand, avoided) {
   const tints = [];
   const place = (x, z) => {
     const r = Math.hypot(x, z);
-    if (r < 3.05 || r > 15) return;
+    if (r < 3.05 || r > 36) return;
     if (river.isNear(x, z, 0.15)) return;
+    if (villageFloraSkip(x, z)) return;
     for (const o of avoided) {
       const dx = x - o.x, dz = z - o.z;
       if (dx * dx + dz * dz < o.r * o.r) return;
@@ -498,9 +511,9 @@ function buildFlowers(rand, avoided) {
     tints.push(pick(rand, PALETTE));
   };
   // drifts
-  for (let c = 0; c < 40; c++) {
+  for (let c = 0; c < 72; c++) {
     const a = rand() * TAU;
-    const rr = 3.6 + Math.sqrt(rand()) * 8.6;
+    const rr = 3.6 + Math.pow(rand(), 0.78) * 30;
     const cx = Math.cos(a) * rr;
     const cz = Math.sin(a) * rr;
     const color = pick(rand, PALETTE);
@@ -516,9 +529,9 @@ function buildFlowers(rand, avoided) {
     }
   }
   // scattered singles
-  for (let i = 0; i < 320; i++) {
+  for (let i = 0; i < 580; i++) {
     const a = rand() * TAU;
-    const rr = 3.2 + Math.sqrt(rand()) * 11;
+    const rr = 3.2 + Math.pow(rand(), 0.82) * 32;
     place(Math.cos(a) * rr, Math.sin(a) * rr);
   }
   const count = offsets.length / 3;
@@ -870,13 +883,14 @@ function buildTreesAndBushes(rand) {
     const CLEAR_CAMS = [{ x: 5.3, z: 13.3, r: 5.0 }, { x: 3.8, z: 11.5, r: 4.0 }];
     const taken = trees.map((t) => ({ x: t.x, z: t.z, rad: Math.max(2.4, t.h * 0.34 + 1.2) }));
     let made = 0, tries = 0;
-    while (made < 30 && tries < 900) {
+    while (made < 105 && tries < 9000) {
       tries++;
       const a = fr() * TAU;
-      const rr = 12.3 + Math.pow(fr(), 0.85) * 8.8;
+      const rr = 12.3 + Math.pow(fr(), 1.08) * 31.8;
       const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       if (river.isNear(x, z, 2.3)) continue;
-      const h = 3.5 + fr() * 3.0;
+      if (villageTreeBlocked(x, z)) continue; // keep the village glade and its footpath open
+      const h = 3.5 + fr() * 3.2;
       // keep clear of the home camera (nothing in front of the lens or right beside it)
       if (Math.hypot(x - CAM_HOME.x, z - CAM_HOME.z) < 6.8) continue;
       {
@@ -885,7 +899,7 @@ function buildTreesAndBushes(rand) {
         if (vd < 21 && (vx * CAM_HOME.dx + vy * CAM_HOME.dy + vz * CAM_HOME.dz) / vd > 0.80) continue;
       }
       if (CLEAR_CAMS.some((c) => Math.hypot(x - c.x, z - c.z) < c.r)) continue;
-      if (taken.some((o) => Math.hypot(o.x - x, o.z - z) < o.rad + 1.1)) continue;
+      if (taken.some((o) => Math.hypot(o.x - x, o.z - z) < o.rad + 0.95)) continue;
       const tr = 0.2 + fr() * 0.16;
       const palette = Math.floor(fr() * 4);
       const lean = [(fr() - 0.5) * 0.5, (fr() - 0.5) * 0.5];
@@ -895,7 +909,7 @@ function buildTreesAndBushes(rand) {
         const ba = (b / nb) * TAU + fr() * 0.8;
         blobs.push([Math.cos(ba) * h * 0.27, h * (0.86 + fr() * 0.34), Math.sin(ba) * h * 0.27, h * (0.21 + fr() * 0.1)]);
       }
-      trees.push({ x, z, lean, h, r: tr, palette, blobs, leaves: Math.round(290 + h * 60) });
+      trees.push({ x, z, lean, h, r: tr, palette, blobs, leaves: Math.round(250 + h * 48) });
       taken.push({ x, z, rad: Math.max(2.4, h * 0.34 + 1.2) });
       made++;
     }
@@ -908,6 +922,13 @@ function buildTreesAndBushes(rand) {
     { x: -3.6, z: 8.6, palette: 3, blobs: [[0, 0.5, 0, 0.72], [0.55, 0.42, -0.2, 0.48]], leaves: 270 },
     { x: 4.6, z: -8.2, palette: 1, blobs: [[0, 0.55, 0, 0.8], [-0.65, 0.45, 0.2, 0.5], [0.5, 0.48, 0.3, 0.52]], leaves: 300 },
     { x: -12.2, z: -1.2, palette: 2, blobs: [[0, 0.55, 0, 0.8], [0.6, 0.45, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.5]], leaves: 280 },
+    // the wider meadow & village edge
+    { x: -15.6, z: 10.4, palette: 1, blobs: [[0, 0.55, 0, 0.78], [0.6, 0.46, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.52]], leaves: 300 },
+    { x: -20.6, z: 4.0, palette: 3, blobs: [[0, 0.5, 0, 0.74], [0.55, 0.44, 0.2, 0.5]], leaves: 270 },
+    { x: -34.4, z: 10.2, palette: 0, blobs: [[0, 0.55, 0, 0.8], [0.62, 0.45, 0.22, 0.5], [-0.5, 0.48, -0.15, 0.52]], leaves: 300 },
+    { x: -23.0, z: 20.2, palette: 2, blobs: [[0, 0.52, 0, 0.76], [0.58, 0.44, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.5]], leaves: 280 },
+    { x: -16.2, z: 15.4, palette: 1, blobs: [[0, 0.5, 0, 0.72], [0.5, 0.42, -0.2, 0.48], [-0.52, 0.46, 0.2, 0.5]], leaves: 280 },
+    { x: 5.8, z: 16.6, palette: 0, blobs: [[0, 0.55, 0, 0.78], [0.6, 0.46, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.52]], leaves: 300 },
   ];
 
   const obstacles = []; // {x, z, r} to steer villagers / block stones
@@ -1000,6 +1021,7 @@ function buildTreesAndBushes(rand) {
     const gy = groundHeight(b.x, b.z);
     // bushes are soft foliage with no hit box — people and goats walk straight through them
     if (river.isNear(b.x, b.z, 0.6)) continue;
+    if (onVillageDirt(b.x, b.z)) continue; // not on the trodden green, trail or cottage floors
     addLeaves(b.x, gy - 0.12, b.z, b.blobs, b.leaves, b.palette);
     // a couple of little twigs poking out
     for (let k = 0; k < 2; k++) {
@@ -1018,15 +1040,16 @@ function buildTreesAndBushes(rand) {
 
   // ---- distant tree line ringing the meadow (depth + softened by fog) ----
   const farRand = rng(4242);
-  const FAR_N = 58;
+  const FAR_N = 112;
   for (let i = 0; i < FAR_N; i++) {
     const a = (i / FAR_N) * TAU + (farRand() - 0.5) * 0.2;
-    const rr = 22.2 + Math.pow(farRand(), 0.8) * 14.0;
+    const rr = 45 + Math.pow(farRand(), 0.9) * 35.0;
     const x = Math.cos(a) * rr;
     const z = Math.sin(a) * rr;
     if (river.isNear(x, z, 2.8)) continue; // the river slips between the far trees
+    if (villageTreeBlocked(x, z)) continue;
     const gy = groundHeight(x, z);
-    const h = 5.8 + farRand() * 3.8;
+    const h = 6.2 + farRand() * 4.2;
     const r = 0.32 + farRand() * 0.2;
     const spread = 0.9 + farRand() * 0.55;
     const blobs = [
@@ -1049,7 +1072,7 @@ function buildTreesAndBushes(rand) {
       tc.setXYZ(k, 0.21 * s + 0.04, 0.155 * s + 0.03, 0.105 * s + 0.02);
     }
     barkGeos.push(trunkGeo);
-    addLeaves(x, gy, z, blobs, 420 + Math.floor(h * 42), i % 4);
+    addLeaves(x, gy, z, blobs, 380 + Math.floor(h * 36), i % 4);
   }
 
   // ---- bark mesh ----
@@ -1170,13 +1193,13 @@ function buildTreesAndBushes(rand) {
 //  Drifting pollen / dust motes catching the low sun
 // --------------------------------------------------------------------------
 function buildMotes(rand) {
-  const N = 220;
+  const N = 320;
   const pos = [];
   const seed = [];
   for (let i = 0; i < N; i++) {
-    const r = Math.sqrt(rand()) * 20;
+    const r = Math.sqrt(rand()) * 36;
     const a = rand() * TAU;
-    pos.push(Math.cos(a) * r, 0.35 + rand() * 6.5, Math.sin(a) * r);
+    pos.push(Math.cos(a) * r, 0.35 + rand() * 7.5, Math.sin(a) * r);
     seed.push(rand(), rand(), 0.5 + rand());
   }
   const geo = new THREE.BufferGeometry();
@@ -1232,11 +1255,11 @@ function buildMotes(rand) {
 //  Fireflies: warm drifting sparks low over the meadow after dark
 // --------------------------------------------------------------------------
 function buildFireflies(rand) {
-  const N = 72;
+  const N = 110;
   const pos = [];
   const seed = [];
   for (let i = 0; i < N; i++) {
-    const r = 3.4 + Math.sqrt(rand()) * 9.2;
+    const r = 3.4 + Math.sqrt(rand()) * 27;
     const a = rand() * TAU;
     pos.push(Math.cos(a) * r, 0.35 + Math.pow(rand(), 1.4) * 1.9, Math.sin(a) * r);
     seed.push(rand(), rand(), 0.35 + rand() * 0.65);
@@ -1564,15 +1587,17 @@ export function createWorld(scene, renderer, stoneMaps) {
 
   // ---- lights ----
   const sun = new THREE.DirectionalLight('#ffd3a0', 3.35);
-  sun.position.copy(SUN_DIR).multiplyScalar(46);
+  const SUN_ANCHOR = { x: -9, y: 0, z: 3 }; // shadow frustum centred between clearing and village
+  sun.target.position.set(SUN_ANCHOR.x, SUN_ANCHOR.y, SUN_ANCHOR.z);
+  sun.position.copy(SUN_DIR).multiplyScalar(46).add(sun.target.position);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -19;
-  sun.shadow.camera.right = 19;
-  sun.shadow.camera.top = 19;
-  sun.shadow.camera.bottom = -19;
+  sun.shadow.mapSize.set(3072, 3072);
+  sun.shadow.camera.left = -30;
+  sun.shadow.camera.right = 30;
+  sun.shadow.camera.top = 30;
+  sun.shadow.camera.bottom = -30;
   sun.shadow.camera.near = 8;
-  sun.shadow.camera.far = 90;
+  sun.shadow.camera.far = 96;
   sun.shadow.bias = -0.00035;
   sun.shadow.normalBias = 0.035;
   sun.shadow.radius = 3.5;
@@ -1774,7 +1799,7 @@ export function createWorld(scene, renderer, stoneMaps) {
     const ky = Math.max(key.y, 0.1);
     const hl = Math.hypot(key.x, key.z) || 1e-4;
     const hk = Math.sqrt(Math.max(0.0001, 1 - ky * ky)) / hl;
-    sun.position.set(key.x * hk * 46, ky * 46, key.z * hk * 46);
+    sun.position.set(key.x * hk * 46 + SUN_ANCHOR.x, ky * 46 + SUN_ANCHOR.y, key.z * hk * 46 + SUN_ANCHOR.z);
     sun.color.copy(s.keyColor).lerp(PAL.beamSun, beam * 0.32 * (1 - 0.5 * nk));
     sun.intensity = s.keyIntensity * Math.max(0, 1 - 0.68 * overcast - 0.15 * storm) * (1 + 0.18 * beam);
 

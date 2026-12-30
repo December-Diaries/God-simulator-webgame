@@ -11,6 +11,7 @@ import { loadIdol } from './idol.js';
 import { loadFollower, PRAY_SPOT } from './follower.js';
 import { loadAvatar } from './avatar.js';
 import { createHomestead } from './homestead.js';
+import { createVillage } from './village.js';
 import { loadCattle } from './cattle.js';
 import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, START_POINTS } from './faith.js';
 import { createWeather, WEATHER } from './weather.js';
@@ -123,6 +124,9 @@ async function boot() {
     onLogLand: () => sound.thunk(0.9),
   });
 
+  setStatus('raising the village');
+  const village = createVillage({ world, scene });
+
   setStatus('finding the wanderer');
   const follower = await loadFollower({
     world, scene, idolField: idol.collision,
@@ -163,8 +167,8 @@ async function boot() {
     autoDrift: !SHOT,
     groundAt: (x, z) => world.groundHeight(x, z),
     // the god's camera passes freely through the trees and canopies (no collisions)
-    panRadius: 46,
-    camMaxRadius: 58,
+    panRadius: 60,
+    camMaxRadius: 88,
   });
   rig.update(0.016);
 
@@ -566,26 +570,28 @@ async function boot() {
     }
   }
 
-  // Where may the god set someone down? Clear of the idol, trees, rocks, the hut and
-  // other solid things, within the clearing / inner river bank; out over the water's
-  // very edge is allowed (they land with a splash and wade back out).
+  // Where may the god set someone down? Anywhere on the larger map — the clearing,
+  // the forest edges and the village — kept clear of the idol's plinth, trees, rocks,
+  // cottages, the hut and other solid things, and inside the follower's walkable
+  // radius. Water is allowed: they land with a splash and wade out to the bank.
+  const DROP_R = 42;
   function resolveDrop(x, z) {
-    const rin = world.river ? world.river.innerEdge(x, z) : 99;
-    const rmax = Math.min(15.6, rin + 0.5);
     for (let pass = 0; pass < 4; pass++) {
       let r = Math.hypot(x, z) || 1e-4;
-      if (r > rmax) { x *= rmax / r; z *= rmax / r; }
+      if (r > DROP_R) { x *= DROP_R / r; z *= DROP_R / r; }
       r = Math.hypot(x, z) || 1e-4;
       if (r < 3.55) { x *= 3.55 / r; z *= 3.55 / r; }
       for (const o of (world.walkObstacles || world.obstacles)) {
-        const dx = x - o.x, dz = z - o.z;
+        let dx = x - o.x, dz = z - o.z;
         const rr = o.r + 0.5;
-        const d = Math.hypot(dx, dz);
-        if (d < rr && d > 1e-4) { x = o.x + (dx / d) * rr; z = o.z + (dz / d) * rr; }
+        let d = Math.hypot(dx, dz);
+        if (d >= rr) continue;
+        if (d < 1e-4) { dx = 1; dz = 0; d = 1; } // dead centre: step off to the east
+        x = o.x + (dx / d) * rr; z = o.z + (dz / d) * rr;
       }
     }
     const r = Math.hypot(x, z) || 1e-4;
-    if (r > rmax) { x *= rmax / r; z *= rmax / r; }
+    if (r > DROP_R) { x *= DROP_R / r; z *= DROP_R / r; }
     return { x, z, groundY: world.groundHeight(x, z) };
   }
 
@@ -646,6 +652,7 @@ async function boot() {
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
     follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw });
     homestead.update(dt);
+    village.update(dt, daytime.night);
     // the herd keeps clear of people (unless one is being carried by the god) and of logs
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
     const avoid = [aBlock];
@@ -735,7 +742,7 @@ async function boot() {
 
   // ---------------- debug / automation hook ----------------
   const api = {
-    THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, homestead, sound, rig, post, sim,
+    THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, homestead, village, sound, rig, post, sim,
     daylight: daytime, faith, weather, cutscene, grab,
     ready: false,
     enter,

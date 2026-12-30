@@ -24,7 +24,7 @@ const BODY_R = 0.32;          // against round obstacles / villagers
 const FOOT_R = 0.24;          // probes on the idol's height field
 const STEP_UP = 0.28;         // tallest ledge the pilgrim climbs without hopping
 const WALL = 0.95;            // stone higher than this (robe, arms, bowl, halo) is a wall, never a perch
-const BOUND_R = 17.6;         // meadow + the near bank of the river (the god is free, the pilgrim wades)
+const BOUND_R = 41.0;         // the whole valley on foot: clearing, river shallows, forest edge & village
 const GO_WALK = 0.015;        // feet sink this far into the meadow grass
 
 // Clip playback speeds. The chibi rigs have short legs (a slow natural stride),

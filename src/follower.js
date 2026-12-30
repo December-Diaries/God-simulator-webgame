@@ -110,11 +110,13 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   group.add(carryMesh);
 
   // ---------------- state ----------------
+  // the walkable map: clearing, village and the forest lane between them (r ≤ 44)
   const nav = createNav({
-    half: 16.8, cell: 0.42,
+    half: 44, cell: 0.45,
     obstacles: world.obstacles.filter((o) => !o.slab && !o.rest),
     idolField,
   });
+  const WALK_R = nav.half - 0.8;
   // the river is not walkable — except when the god drops the follower in, in which
   // case they wade straight out to the bank and pick up their route from there
   if (world.river) {
@@ -442,9 +444,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         const gr = 0.4 + 0.28;
         if (gd < gr && gd > 1e-4) { pos.x = goat.pos.x + (gx / gd) * gr; pos.z = goat.pos.z + (gz / gd) * gr; }
       }
-      // stay inside the working meadow (the nav grid covers up to ~16.2 m)
+      // stay inside the walkable map (the nav grid covers up to ~43.2 m)
       const rr = Math.hypot(pos.x, pos.z);
-      if (rr > 16.2) { pos.x *= 16.2 / rr; pos.z *= 16.2 / rr; }
+      if (rr > WALK_R) { pos.x *= WALK_R / rr; pos.z *= WALK_R / rr; }
       if (step > 0.004) S.targetYaw = Math.atan2(pos.x - ox, pos.z - oz);
       // blocked manners: only stop & reroute after no progress toward the waypoint
       const dWp = Math.hypot(tx - pos.x, tz - pos.z);

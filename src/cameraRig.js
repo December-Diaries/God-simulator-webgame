@@ -46,7 +46,7 @@ export function createCameraRig(camera, dom, opts = {}) {
     autoDrift: opts.autoDrift ?? true,
   };
 
-  const LIMITS = { elMin: 0.07, elMax: 1.12, dMin: 7.5, dMax: 26 };
+  const LIMITS = { elMin: 0.07, elMax: 1.12, dMin: 7.5, dMax: 34 };
   const keys = new Set();
   const cooldowns = { recenter: 0 };
 
