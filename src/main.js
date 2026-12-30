@@ -479,9 +479,9 @@ async function boot() {
 
   function placeHintText() {
     if (!placing) return '';
-    if (placing.kind === 'logs') return '<kbd>Click</kbd> drop three logs here · <kbd>Esc</kbd> cancel';
+    if (placing.kind === 'logs') return '<kbd>Click</kbd> drop three logs here · right-drag orbits · <kbd>Esc</kbd> cancel';
     const a = ANIMALS[placing.animal];
-    return `<kbd>Click</kbd> drop the ${a.name.toLowerCase()} here · the nearest keeper claims it · <kbd>Esc</kbd> cancel`;
+    return `<kbd>Click</kbd> drop the ${a.name.toLowerCase()} here · right-drag orbits · <kbd>Esc</kbd> cancel`;
   }
   function updatePlaceHint(force = false) {
     if (!placeHintEl) return;
@@ -525,12 +525,14 @@ async function boot() {
     return ok;
   }
 
-  // pointer handling for placement: capture phase on the stage so the camera & grab never see it
+  // Pointer handling for placement: capture phase on the stage. A left press places; any
+  // other mouse button is left alone so right-drag still orbits (and middle-drag pans) the
+  // camera while the ghost ring keeps following the pointer. Only Esc cancels placement.
   stage.addEventListener('pointerdown', (e) => {
     if (!placing) { if (animalMenuOpen) closeAnimalMenu(); return; }
+    if (e.pointerType === 'mouse' && e.button !== 0) return; // right/middle: camera orbit/pan keeps working
     e.stopPropagation();
     e.preventDefault();
-    if (e.pointerType === 'mouse' && e.button !== 0) { cancelPlacement(); return; }
     placeGhostFromEvent(e);
     if (placing && placing.ready) confirmPlacement();
   }, true);

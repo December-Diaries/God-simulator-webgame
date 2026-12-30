@@ -96,7 +96,7 @@ move between devices) or a cloud backend without changing the slot model.
 | `E` on foot | — | Greet the nearest villager (they cheer back) or pet the nearest animal |
 | ‹ › on the follower card | Switch between followers and open their inspector | — |
 | Locate button / `F` | Glide the god camera to the current follower | — |
-| While placing Spawn Resources / Animals | Move the pointer over the ground, click to drop; `Esc` or right-click cancels | — |
+| While placing Spawn Resources / Animals | Move the pointer over the ground, **left-click** to drop; **right-drag still orbits** (middle-drag pans) the camera while placing; `Esc` (or picking another ability) cancels | — |
 | `Esc` | Cancel a carry, or close the inspector | — |
 | Right-drag (middle-drag also pans) | Orbit around the focus point | — |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
@@ -259,9 +259,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   and plays a small chime.
 - **Choosing where things land:** Spawn Resources and Spawn Animals enter a placement
   mode — a golden ghost ring follows the pointer over the ground (snapped clear of water,
-  the plinth, trees, huts and the like); click to place, `Esc` or right-click to cancel.
-  Spawn Animals first opens a small picker (Goat / Chicken / Cow, with cost, produce,
-  shelter needed and lock tier).
+  the plinth, trees, huts and the like); left-click to place and `Esc` to cancel. Right-drag
+  still orbits the camera (middle-drag pans) while placing, so you can turn the valley to
+  find the right spot without losing the ghost ring; choosing another ability also cancels.
+  Spawn Animals uses the animal chosen in the dropdown arrow on its button.
 - **HUD (top-left)** — the Faith card (tier name, big Faith number, progress to the next
   tier), the Faith Points bar with its live rate, the follower card (activity + devotion
   bar), the five ability buttons and the current weather. First-time tier crossings raise a
