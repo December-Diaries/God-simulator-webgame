@@ -695,7 +695,11 @@ async function boot() {
     abilityCd[key] = key === 'cattle' ? ANIMALS[chk.animalKey].cooldown : ab.cooldown;
 
     const b = abilityBtns[key];
-    if (b) { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
+    if (b) {
+      // NOTE: never use the class 'flash' here — that is the full-screen bloom overlay
+      b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse');
+      clearTimeout(b._pulseT); b._pulseT = setTimeout(() => b.classList.remove('pulse'), 620);
+    }
     if (key === 'timber') {
       homestead.spawnLogs(3, [{ x: follower.pos.x, z: follower.pos.z, r: 0.9 }], at ? { x: at.x, z: at.z } : null);
       sound.chime(2, 0.34, 0.1, 0.55);

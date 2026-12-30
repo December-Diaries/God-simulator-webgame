@@ -656,12 +656,13 @@ html, body {
 }
 .dev-num { font-family: var(--sans); font-size: 9.5px; font-weight: 600; color: #ffe2b4; min-width: 30px; text-align: right; }
 
-.abilities { display: flex; gap: 7px; padding-left: 1px; margin-top: 1px; }
+.abilities { display: flex; gap: 6px; padding-left: 1px; margin-top: 1px; align-items: center; }
 .ability {
   pointer-events: auto;
   position: relative;
-  width: 40px;
-  height: 40px;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -715,8 +716,8 @@ html, body {
 .ability.locked > svg:first-child, .ability.locked > .ab-ico { opacity: 0.25; }
 /* Spawn Animals: a small dropdown arrow sits where the cost badge used to be; the button's
    icon shows whichever animal is currently selected. */
-.ability-wrap { position: relative; width: 40px; height: 40px; flex: 0 0 auto; }
-.ability-wrap > .ability { width: 100%; height: 100%; }
+.ability-wrap { position: relative; width: 36px; height: 36px; flex: 0 0 36px; }
+.ability-wrap > .ability { width: 36px; height: 36px; flex: 0 0 36px; }
 .ab-ico { display: none; }
 #ab-cattle[data-animal="goat"] .ico-goat,
 #ab-cattle[data-animal="chicken"] .ico-chicken,
@@ -809,7 +810,7 @@ html, body {
   -webkit-backdrop-filter: blur(8px) saturate(1.1);
 }
 .ability.active .ab-cost { background: rgba(255, 236, 200, 0.94); color: var(--ink); }
-.ability.flash { animation: abilityPop 0.55s ease; }
+.ability.pulse { animation: abilityPop 0.55s ease; }
 @keyframes abilityPop {
   0% { transform: scale(1); }
   35% { transform: scale(1.22); box-shadow: 0 0 0 6px rgba(255, 200, 120, 0.45), 0 0 26px rgba(255, 180, 80, 0.7); }
@@ -1103,11 +1104,14 @@ html, body {
   .faith-next { font-size: 8.5px; }
   .points-card, .follower-card { padding: 6px 10px 7px 9px; border-radius: 11px; }
   .follower-name { font-size: 13px; }
-  .abilities { gap: 6px; }
-  .ability { width: 34px; height: 34px; }
-  .ability-wrap { width: 34px; height: 34px; }
-  .ab-pick { width: 17px; height: 15px; right: -4px; bottom: -4px; }
-  .ability svg { width: 16px; height: 16px; }
+  .abilities { gap: 4px; }
+  .ability { width: 28px; height: 28px; flex: 0 0 28px; }
+  .ability-wrap { width: 28px; height: 28px; flex: 0 0 28px; }
+  .ability-wrap > .ability { width: 28px; height: 28px; flex: 0 0 28px; }
+  .ab-pick { width: 15px; height: 13px; right: -4px; bottom: -4px; }
+  .ab-pick svg { width: 9px; height: 9px; }
+  .ability svg { width: 15px; height: 15px; }
+  .ab-cd { font-size: 9px; }
   .ab-cost { min-width: 16px; height: 13px; font-size: 7.5px; right: -3px; bottom: -3px; }
   .weather-state { font-size: 13px; padding-left: 2px; }
   .notice-board { left: max(10px, env(safe-area-inset-left)); bottom: 118px; width: min(280px, calc(100vw - 20px)); }
@@ -1127,7 +1131,7 @@ html, body {
   .preach-hint { bottom: 70px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .veil-mark, .prayer-note .spark, .veil-dot, .powers.deny .faith-card, .ability.flash { animation: none; }
+  .veil-mark, .prayer-note .spark, .veil-dot, .powers.deny .faith-card, .ability.pulse { animation: none; }
   .flash.on { animation-duration: 0.35s; }
   .faith-fill, .points-fill, .dev-bar span { transition-duration: 0.1s; }
 }
