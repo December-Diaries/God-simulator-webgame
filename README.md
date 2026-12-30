@@ -19,6 +19,16 @@ fanatic until miracles, kindness and sermons win them over.
 > **Faith**; Faith opens tiers that permanently unlock new powers; Faith produces **Faith
 > Points**, which are what you spend on those powers.
 
+## Live version (GitHub Pages)
+
+Pushing to `master` runs **Deploy to GitHub Pages** (`.github/workflows/deploy-pages.yml`):
+it installs dependencies, builds `dist/` (`vite.config.js` uses `base: './'`, so the bundle
+works from the project sub-path) and publishes it with `actions/deploy-pages`. The live
+site is **https://december-diaries.github.io/God-simulator-webgame/**.
+
+Saves are stored in each visitor's own browser (`localStorage`, key `smallgods.save.v1`) —
+there is no server; see *Saves, keepers and static hosting* above.
+
 ## Run it
 
 ```bash
@@ -410,6 +420,11 @@ firewood pile that **grows each time the household is given wood**. The campfire
 flickering flame, ember bed, a real point light and two log benches; the well has a little
 pitched roof, rope and bucket. Huts, fire, benches and well are solid circles for the
 pilgrim, the herd, the villagers' nav grids and the god's drop resolver.
+
+**Name labels:** every villager (and Mira) carries a small floating name pill above their
+head in the same style as the animals' nameplates — villagers and newcomers in cream,
+followers with a gold-edged pill and a ✦ after their name (Mira ✦, Bram ✦). Labels hide
+while someone is asleep or sheltering inside their hut and come back when they step out.
 
 **Their day:** villagers potter around the green, sit by the fire at dusk, sleep inside
 their cottage at night (in through the doorway, out again at dawn), hurry home when it

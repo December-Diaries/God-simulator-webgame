@@ -104,6 +104,39 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     group.add(mark);
   }
 
+  // floating name label above the halo (same pill style as the villagers & animals)
+  const tagCanvas = document.createElement('canvas');
+  tagCanvas.width = 256; tagCanvas.height = 80;
+  const tagTex = new THREE.CanvasTexture(tagCanvas);
+  tagTex.colorSpace = THREE.SRGBColorSpace;
+  const nameTag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tagTex, transparent: true, depthWrite: false, depthTest: true, opacity: 0.95 }));
+  nameTag.scale.set(1.4, 0.4375, 1);
+  nameTag.position.set(0, 1.98, 0);
+  nameTag.renderOrder = 5;
+  nameTag.visible = false;
+  group.add(nameTag);
+  {
+    const c = tagCanvas.getContext('2d');
+    const txt = 'Mira \u2726';
+    c.font = '600 26px "Cormorant Garamond", Georgia, serif';
+    const w = Math.min(246, c.measureText(txt).width + 36);
+    const x0 = (256 - w) / 2;
+    c.fillStyle = 'rgba(34, 24, 13, 0.66)';
+    c.strokeStyle = 'rgba(255, 214, 140, 0.85)';
+    c.lineWidth = 2;
+    const rr = 17;
+    c.beginPath();
+    c.moveTo(x0 + rr, 17); c.lineTo(x0 + w - rr, 17); c.quadraticCurveTo(x0 + w, 17, x0 + w, 17 + rr);
+    c.lineTo(x0 + w, 63 - rr); c.quadraticCurveTo(x0 + w, 63, x0 + w - rr, 63);
+    c.lineTo(x0 + rr, 63); c.quadraticCurveTo(x0, 63, x0, 63 - rr);
+    c.lineTo(x0, 17 + rr); c.quadraticCurveTo(x0, 17, x0 + rr, 17); c.closePath();
+    c.fill(); c.stroke();
+    c.fillStyle = '#ffe9bf'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(txt, 128, 41, 230);
+    tagTex.needsUpdate = true;
+    nameTag.userData.text = txt;
+  }
+
   // log carried over the shoulder (hidden unless carrying)
   const carryMesh = makeLogMesh(0.72, 0.1);
   // rides above the shoulder, clear of the hood, the arms and the halo
@@ -572,6 +605,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     if (!(dt > 0)) dt = 0.0001;
     S.env = env;
     const wx = env.wx;
+    // the name label floats above the halo whenever Mira is out and about as a follower
+    nameTag.visible = S.isFollower && !S.script && !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter'));
 
     // needs (always ticking, even during scripted moments)
     S.emitT = Math.max(0, S.emitT - dt);

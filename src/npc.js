@@ -225,6 +225,49 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       tenant: !!extra.tenant, preset: extra.preset === undefined ? null : extra.preset, hutId: hut.id,
     };
     S.nav = nav; S.hut = hut;
+
+    // floating name label above the head (same pill style as the animals' nameplates)
+    const tagCanvas = document.createElement('canvas');
+    tagCanvas.width = 256; tagCanvas.height = 80;
+    const tagTex = new THREE.CanvasTexture(tagCanvas);
+    tagTex.colorSpace = THREE.SRGBColorSpace;
+    const nameTag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tagTex, transparent: true, depthWrite: false, depthTest: true, opacity: 0.95 }));
+    nameTag.scale.set(1.4, 0.4375, 1);
+    nameTag.position.set(0, 1.74, 0);
+    nameTag.renderOrder = 5;
+    g.add(nameTag);
+    let tagKey = '';
+    function drawNameTag() {
+      const show = !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter'));
+      const txt = `${S.name}${S.isFollower ? ' \u2726' : ''}`;
+      const key = txt + (show ? '1' : '0');
+      if (key === tagKey) return;
+      tagKey = key;
+      nameTag.visible = show;
+      nameTag.userData.text = txt;
+      nameTag.position.y = S.isFollower ? 1.98 : 1.74;
+      if (!show) return;
+      const c = tagCanvas.getContext('2d');
+      c.clearRect(0, 0, 256, 80);
+      c.font = '600 26px "Cormorant Garamond", Georgia, serif';
+      const w = Math.min(246, c.measureText(txt).width + 36);
+      const x0 = (256 - w) / 2;
+      c.fillStyle = 'rgba(34, 24, 13, 0.66)';
+      c.strokeStyle = S.isFollower ? 'rgba(255, 214, 140, 0.85)' : 'rgba(255, 240, 214, 0.4)';
+      c.lineWidth = 2;
+      const rr = 17;
+      c.beginPath();
+      c.moveTo(x0 + rr, 17); c.lineTo(x0 + w - rr, 17); c.quadraticCurveTo(x0 + w, 17, x0 + w, 17 + rr);
+      c.lineTo(x0 + w, 63 - rr); c.quadraticCurveTo(x0 + w, 63, x0 + w - rr, 63);
+      c.lineTo(x0 + rr, 63); c.quadraticCurveTo(x0, 63, x0, 63 - rr);
+      c.lineTo(x0, 17 + rr); c.quadraticCurveTo(x0, 17, x0 + rr, 17); c.closePath();
+      c.fill(); c.stroke();
+      c.fillStyle = S.isFollower ? '#ffe9bf' : '#f6ead6';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(txt, 128, 41, 230);
+      tagTex.needsUpdate = true;
+    }
+    drawNameTag();
     pos.set(startX, world.groundHeight(startX, startZ) - 0.015, startZ);
     g.rotation.y = yaw0;
     anim.play('Idle', { fade: 0 });
@@ -909,6 +952,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (!(dt > 0)) dt = 0.0001;
       S.env = env;
       const wx = env.wx;
+      drawNameTag();
 
       // ---- needs & clocks (they keep ticking even while scripted or held) ----
       const resting = S.act && (S.act.type === 'sleep' || S.act.type === 'shelter');
