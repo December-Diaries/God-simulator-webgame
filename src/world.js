@@ -1119,6 +1119,9 @@ export function createWorld(scene, renderer, stoneMaps) {
     avoided.push({ x, z, r: 0.62 });
     allObstacles.push({ x, z, r: 0.45 });
   }
+  // The first N_SLABS entries are the flat stepping stones: villagers and grass
+  // step around them, but a person can simply walk over them.
+  const walkObstacles = allObstacles.slice(N_SLABS);
 
   function update(dt, time, camera) {
     sky.uniforms.uTime.value = time;
@@ -1138,6 +1141,7 @@ export function createWorld(scene, renderer, stoneMaps) {
     update,
     groundHeight,
     obstacles: allObstacles,
+    walkObstacles, // solid things only (no stepping stones) — used by the avatar
     trees,
     mats: { idolStoneMat, pathStoneMat, boulderMat },
     sun,

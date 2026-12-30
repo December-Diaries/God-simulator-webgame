@@ -13,6 +13,7 @@ export function createCameraRig(camera, dom, opts = {}) {
   const state = {
     az: home.az, el: home.el, dist: home.dist,
     tAz: home.az, tEl: home.el, tDist: home.dist,
+    enabled: opts.enabled ?? true,
     idle: 0,
     dragging: false,
     lastX: 0, lastY: 0,
@@ -25,8 +26,9 @@ export function createCameraRig(camera, dom, opts = {}) {
   const LIMITS = { elMin: 0.07, elMax: 1.12, dMin: 7.5, dMax: 26 };
 
   function onDown(e) {
+    if (!state.enabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    dom.setPointerCapture?.(e.pointerId);
+    try { dom.setPointerCapture?.(e.pointerId); } catch (err) { /* synthetic events have no active pointer */ }
     state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (state.pointers.size === 1) {
       state.dragging = true;
@@ -40,7 +42,7 @@ export function createCameraRig(camera, dom, opts = {}) {
     state.idle = 0;
   }
   function onMove(e) {
-    if (!state.pointers.has(e.pointerId)) return;
+    if (!state.enabled || !state.pointers.has(e.pointerId)) return;
     state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     state.idle = 0;
     if (state.pointers.size === 1 && state.dragging) {
@@ -68,6 +70,7 @@ export function createCameraRig(camera, dom, opts = {}) {
     state.pinchDist = 0;
   }
   function onWheel(e) {
+    if (!state.enabled) return;
     e.preventDefault();
     state.idle = 0;
     const k = Math.exp(clamp(e.deltaY, -240, 240) * 0.0011);
@@ -82,6 +85,7 @@ export function createCameraRig(camera, dom, opts = {}) {
   dom.addEventListener('contextmenu', (e) => e.preventDefault());
 
   function update(dt) {
+    if (!state.enabled) return;
     state.idle += dt;
     const active = state.pointers.size > 0;
     if (!active) {
@@ -114,6 +118,15 @@ export function createCameraRig(camera, dom, opts = {}) {
     state,
     target,
     home,
+    get enabled() { return state.enabled; },
+    set enabled(v) {
+      state.enabled = !!v;
+      if (!v) {
+        state.pointers.clear();
+        state.dragging = false;
+        dom.classList.remove('grabbing');
+      }
+    },
     setView(az, el, dist) {
       state.az = state.tAz = az;
       state.el = state.tEl = el;

@@ -65,8 +65,9 @@ export class Soundscape {
     this.reverb.connect(revGain);
     revGain.connect(this.master);
 
-    // ---- noise buffer (shared by wind + rustle) ----
+    // ---- noise buffer (shared by wind + rustle + footsteps) ----
     const noiseBuf = this._noiseBuffer(7.0);
+    this.noiseBuf = noiseBuf;
 
     // wind: low, rolling
     const windSrc = ctx.createBufferSource();
@@ -346,6 +347,46 @@ export class Soundscape {
       mod.stop(t + q.decay + 0.1);
     }
     setTimeout(() => { try { out.disconnect(); p && p.disconnect(); } catch (e) {} }, 4200);
+  }
+
+  /** Soft grass footfall: a short band-passed noise puff with a tiny low thud. */
+  footstep(running = false, level = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.008;
+    const dur = running ? 0.11 : 0.085;
+    const peak = (running ? 0.085 : 0.06) * level;
+
+    // grassy scuff
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = running ? 1.35 + Math.random() * 0.4 : 0.95 + Math.random() * 0.3;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = running ? 820 + Math.random() * 320 : 560 + Math.random() * 240;
+    bp.Q.value = 0.8;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 140;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.014);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp); bp.connect(hp); hp.connect(g); g.connect(this.master);
+    src.start(t, Math.random() * 5.5, dur + 0.04);
+
+    // soft thud of weight landing
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(running ? 92 : 76, t);
+    o.frequency.exponentialRampToValueAtTime(46, t + dur);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(peak * 1.15, t + 0.016);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur * 1.1);
+    o.connect(og); og.connect(this.master);
+    o.start(t); o.stop(t + dur + 0.06);
+    setTimeout(() => { try { g.disconnect(); og.disconnect(); } catch (e) {} }, 500);
   }
 
   /** Called every frame; drives scheduling and ties the pad to the prayer level. */

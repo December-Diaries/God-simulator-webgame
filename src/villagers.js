@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { rng, pick, dampAngle, clamp, TAU } from './util.js';
+import { rng, pick, damp, dampAngle, clamp, TAU } from './util.js';
 
 const MODELS = {
   Barbarian: './models/villagers/Barbarian.glb',
@@ -16,7 +16,7 @@ const MODELS = {
 
 // Weapons & props are separate nodes in the KayKit rigs; strip them so the
 // villagers read as townsfolk, not adventurers.
-const STRIP = /(Axe|Sword|Shield|Knife|Crossbow|Throwable|Mug|Wand|Staff|Spellbook)/i;
+export const STRIP = /(Axe|Sword|Shield|Knife|Crossbow|Throwable|Mug|Wand|Staff|Spellbook)/i;
 
 const CAST = [
   { model: 'Barbarian', tint: [1.0, 0.92, 0.84], h: 1.22, slot: 0, sitter: false },
@@ -34,23 +34,30 @@ const CAST = [
 ];
 
 // Fixed prayer ring slots (angles interleaved so any subset is well spread).
+// The plinth reaches out to r = 2.48 and the idol's silhouette is widest around
+// waist height, so nobody stands closer than ~3.3 — leaving a clean ring of grass
+// between the stone and the faithful.
 const RING = [];
 for (let i = 0; i < 18; i++) {
   const a = (i / 18) * TAU + 0.17;
-  const r = 2.95 + 0.2 * (i % 3) * 0.5 + 0.12 * ((i * 5) % 3);
+  const r = 3.32 + 0.1 * (i % 3) + 0.12 * ((i * 5) % 3);
   RING.push({ x: Math.sin(a) * r, z: Math.cos(a) * r, a, r });
 }
 
-// The KayKit rigs face -Z in three.js, so add half a turn to forward vectors.
-const FACE = Math.PI;
+// The idol's footprint (plinth radius + a little breathing room).
+export const PLINTH_CLEARANCE = 3.25;
+
+// The KayKit rigs face +Z in three.js (verified against the toe bones), so the
+// yaw that points a villager along a horizontal direction (dx, dz) is atan2(dx, dz).
+const FACE = 0;
 
 // resting spots for the two sitters (off to the side of the clearing)
 const SIT_SPOTS = [
-  { x: -4.6, z: 3.3, yaw: -0.95 },
-  { x: 4.9, z: 2.7, yaw: 1.07 },
+  { x: -4.6, z: 3.3, yaw: 2.192 },  // looking toward the idol
+  { x: 4.9, z: 2.7, yaw: -2.075 },
 ];
 
-class Anim {
+export class Anim {
   constructor(mixer, clips) {
     this.mixer = mixer;
     this.clips = clips;
@@ -205,6 +212,9 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
       this.state = state;
       this.t = 0;
       this.stuck = 0;
+      this.gaitTS = timeScale; // base clip speed; update() scales it by real ground speed
+      this.gait = 1;
+      this.lastCheck = { x: this.pos.x, z: this.pos.z };
       this.anim.play(clip, { fade: 0.24, timeScale });
     }
 
@@ -263,13 +273,17 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
       const s = RING[slotIndex];
       this.slot = slotIndex;
       this.returnToSit = returnToSit;
-      this.walkTo(s.x, s.z, 'toPray', 'Walking_A', 0.95);
+      // Marching speed is modulated so the group arrives roughly together.
+      const dist = Math.hypot(s.x - this.pos.x, s.z - this.pos.z);
+      const ts = clamp((0.62 + dist * 0.035) / 0.85, 0.62, 1.12);
+      this.walkTo(s.x, s.z, 'toPray', 'Walking_A', ts);
     }
 
-    beginPraying() {
+    beginPraying(short = false) {
       this.state = 'pray';
       this.t = 0;
-      this.dur = 5.5 + rand() * 3.8;
+      this.dur = short ? 3.2 + rand() * 1.8 : 5.5 + rand() * 3.8;
+      this.targetYaw = Math.atan2(-this.pos.x, -this.pos.z) + FACE; // face the idol
       this.anim.play(this.prayClip, { fade: 0.35, loop: true, restart: true, timeScale: 0.9 + rand() * 0.15 });
       if (this.onPrayStart) this.onPrayStart(this);
     }
@@ -312,28 +326,44 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
         const arrive = this.state === 'toPray' ? 0.1 : 0.22;
         if (dist > arrive) {
           moving = true;
-          const step = Math.min(dist, this.speed * dt * (this.state === 'toPray' ? 1.08 : 1));
-          let nx = this.pos.x + (dx / dist) * step;
-          let nz = this.pos.z + (dz / dist) * step;
-          // steer away from trees / stones / the plinth
+          const nomSpeed = this.speed * (this.state === 'toPray' ? 1.08 : 1);
+          const step = Math.min(dist, nomSpeed * dt);
+          const ox = this.pos.x, oz = this.pos.z;
+          let nx = ox + (dx / dist) * step;
+          let nz = oz + (dz / dist) * step;
+          // steer away from trees / stones / the plinth / the player's pilgrim
           const push = this.avoid(nx, nz);
-          if (push) { nx += push.x * dt * 2.4; nz += push.z * dt * 2.4; }
+          if (push) { nx += push.x * dt; nz += push.z * dt; }
           this.pos.x = nx;
           this.pos.z = nz;
-          this.faceTowards(this.goal.x, this.goal.z);
-          // if the diagram is blocked for a while, hop to a fresh errand
-          this.stuck = this.stuck + dt * (push ? 1 : -1);
-          if (this.stuck > 2.2) {
+          // Always face the way we are actually travelling, so a villager that is
+          // sliding around an obstacle turns to walk around it instead of
+          // moonwalking backwards. With no real displacement, face the errand.
+          const mx = nx - ox, mz = nz - oz, mm = Math.hypot(mx, mz);
+          if (mm > Math.min(step * 0.25, 0.006)) this.targetYaw = Math.atan2(mx, mz);
+          else this.faceTowards(this.goal.x, this.goal.z);
+          // match foot cadence to the ground speed (steering can slow us or slide us)
+          const g = clamp((mm / Math.max(dt, 1e-4)) / (nomSpeed || 0.8), 0.55, 1.75);
+          this.gait = damp(this.gait ?? 1, g, 8, dt);
+          if (this.anim.current && this.anim.currentName.startsWith('Walk')) {
+            this.anim.current.setEffectiveTimeScale((this.gaitTS || 1) * this.gait);
+          }
+          // if the path is blocked for a while (no real progress), give up gracefully
+          this.stuck += dt;
+          if (Math.hypot(this.pos.x - this.lastCheck.x, this.pos.z - this.lastCheck.z) > 0.3) {
+            this.lastCheck.x = this.pos.x;
+            this.lastCheck.z = this.pos.z;
             this.stuck = 0;
-            if (this.state === 'toPray') { this.slot = null; this.state = 'pray'; this.t = 0; this.dur = 0; }
+          }
+          if (this.stuck > 4.0) {
+            this.stuck = 0;
+            if (this.state === 'toPray') { this.slot = null; this.beginPraying(true); }
             else this.startWander();
           }
         } else {
           // arrived
           this.stuck = 0;
           if (this.state === 'toPray') {
-            const s = RING[this.slot];
-            this.targetYaw = Math.atan2(-s.x, -s.z) + FACE; // face the idol at the centre
             this.beginPraying();
           } else if (this.state === 'toSit') {
             const sp = SIT_SPOTS[this.sitIndex];
@@ -347,9 +377,7 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
           }
         }
       } else if (this.state === 'pray') {
-        const s = RING[this.slot ?? this.spec.slot];
-        this.targetYaw = Math.atan2(-s.x, -s.z) + FACE;
-        // a gentle rocking while chanting
+        this.targetYaw = Math.atan2(-this.pos.x, -this.pos.z) + FACE;
         if (this.t >= this.dur) this.endPraying();
       } else if (this.state === 'sitDown') {
         if (this.t >= this.dur) {
@@ -393,35 +421,60 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
       }
 
       this.pos.y = world.groundHeight(this.pos.x, this.pos.z) - 0.015;
-      this.yaw = dampAngle(this.yaw, this.targetYaw, this.state === 'toPray' || moving ? 7.5 : 2.5, dt);
+      this.yaw = dampAngle(this.yaw, this.targetYaw, moving ? 11 : this.state === 'pray' ? 4.5 : 2.5, dt);
       this.obj.rotation.y = this.yaw;
       this.anim.update(dt);
     }
 
+    // Steering around a round obstacle (the plinth, a blocking pilgrim, a stone
+    // or tree) is a velocity in m/s: push straight out, plus a slide along the
+    // rim on whichever side is closer to the errand. The caller integrates it
+    // with dt, so corrections never teleport or skate the walker.
     avoid(x, z) {
-      // returns a steering vector away from whatever blocks (x, z) or null
-      const r = Math.hypot(x, z);
       let px = 0, pz = 0, hit = false;
-      if (r < 3.85 && this.state !== 'toPray') {
-        px += (x / (r || 1)) * (3.85 - r) * 3.2;
-        pz += (z / (r || 1)) * (3.85 - r) * 3.2;
-        hit = true;
-      }
+      const goalX = this.goal ? this.goal.x : x;
+      const goalZ = this.goal ? this.goal.z : z;
+      const gx = goalX - x, gz = goalZ - z;
+      const glen = Math.hypot(gx, gz);
+      const side = this.index % 2 ? 1 : -1; // stable side when the errand is straight through
+
+      const rim = (ox, oz, clear, pad) => {
+        // obstacle centred at (ox, oz) with exclusion radius `clear`
+        const dx = x - ox, dz = z - oz;
+        const d = Math.hypot(dx, dz) || 0.001;
+        if (d >= clear + 0.35) return;
+        const nX = dx / d, nZ = dz / d;
+        if (d < clear) {
+          const out = Math.min(5, (clear - d) * 24);
+          px += nX * out;
+          pz += nZ * out;
+          hit = true;
+        }
+        // Only slide when the errand lies *behind* the obstacle from here. If
+        // the goal is out to the side or on the rim itself, the forward step
+        // already tracks around the obstacle on its own.
+        const into = glen > 1e-4 ? clamp(-(gx * nX + gz * nZ) / glen, 0, 1) : 0;
+        if (pad > 0.05 && into > 0.08) {
+          const k = clamp(1 - (d - clear) / 0.35, 0, 1); // 1 at the rim, 0 at the outer edge
+          const tx = -nZ, tz = nX;
+          let s = tx * gx + tz * gz;
+          s = Math.abs(s) < 0.3 * glen ? side : s >= 0 ? 1 : -1;
+          const push = pad * (0.55 + 0.75 * k) * clamp((into - 0.08) / 0.35, 0, 1);
+          px += tx * s * push;
+          pz += tz * s * push;
+          if (k > 0.05) hit = true;
+        }
+      };
+
+      rim(0, 0, PLINTH_CLEARANCE, 1); // the idol's plinth
+
+      // the player's pilgrim (kept current by the avatar each frame)
+      for (const b of blockers) rim(b.x, b.z, b.r + 0.42, 1.1);
+
       for (const o of world.obstacles) {
         // don't steer away from the very spot we are heading to
         if (this.goal && Math.hypot(o.x - this.goal.x, o.z - this.goal.z) < 0.15) continue;
-        const dx = x - o.x, dz = z - o.z;
-        const rr = o.r + 0.32;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < rr * rr) {
-          const d = Math.sqrt(d2) || 0.001;
-          px += (dx / d) * (rr - d) * 5.0;
-          pz += (dz / d) * (rr - d) * 5.0;
-          // slide around rather than bouncing straight back
-          pz += (dx / d) * 0.9;
-          px -= (dz / d) * 0.9;
-          hit = true;
-        }
+        rim(o.x, o.z, o.r + 0.32, 1);
       }
       return hit ? { x: px, z: pz } : null;
     }
@@ -514,6 +567,7 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
 
   let onChime = null;
   let onChimeEnd = null;
+  let blockers = [];
   for (const v of villagers) {
     v.onPrayStart = (who) => {
       state.praying++;
@@ -558,6 +612,8 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
     set onChime(fn) { onChime = fn; },
     set onChimeEnd(fn) { onChimeEnd = fn; },
     startWave() { if (!state.waving) beginWave(0); },
+    /** Dynamic round colliders (the player's avatar) that walkers steer around. */
+    setBlockers(list) { blockers = list || []; },
     state,
   };
 }

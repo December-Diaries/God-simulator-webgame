@@ -228,7 +228,79 @@ html, body {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+
+/* mode pill: god view <-> walking the meadow */
+.mode-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 11px 0 13px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 246, 230, 0.95), rgba(247, 226, 197, 0.93));
+  border: 1px solid rgba(120, 82, 44, 0.42);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 17.5px;
+  letter-spacing: 0.015em;
+  line-height: 1;
+  text-shadow: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 8px 20px -10px rgba(40, 24, 8, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  transition: background 0.35s ease, color 0.35s ease, border-color 0.35s ease, transform 0.3s ease, box-shadow 0.3s ease;
+}
+.mode-btn:hover { transform: translateY(-1px); box-shadow: 0 11px 24px -10px rgba(40, 24, 8, 0.65), 0 0 0 4px rgba(255, 190, 110, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.8); }
+.mode-btn:active { transform: translateY(0) scale(0.98); }
+.mode-btn:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 3px; }
+.mode-btn kbd {
+  font-family: var(--sans);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding: 3px 6px 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(96, 64, 32, 0.32);
+  background: rgba(255, 251, 242, 0.6);
+  color: var(--ink-soft);
+  line-height: 1;
+}
+.mode-btn .ico-sky { display: none; }
+.mode-btn.avatar {
+  background: rgba(46, 32, 18, 0.34);
+  border-color: rgba(255, 244, 224, 0.26);
+  color: #fff6e4;
+  text-shadow: 0 1px 10px rgba(40, 26, 12, 0.5);
+  backdrop-filter: blur(8px) saturate(1.1);
+  -webkit-backdrop-filter: blur(8px) saturate(1.1);
+}
+.mode-btn.avatar .ico-walk { display: none; }
+.mode-btn.avatar .ico-sky { display: block; }
+.mode-btn.avatar kbd { border-color: rgba(255, 240, 218, 0.34); background: rgba(255, 246, 230, 0.14); color: rgba(255, 246, 230, 0.86); }
+
+/* brief cream bloom when changing view */
+.flash {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(95% 95% at 50% 46%, rgba(255, 249, 235, 0.97) 0%, rgba(250, 230, 198, 0.93) 55%, rgba(238, 209, 170, 0.9) 100%);
+}
+.flash.on { animation: modeFlash 0.8s cubic-bezier(0.25, 0.6, 0.3, 1) both; }
+@keyframes modeFlash {
+  0% { opacity: 0; }
+  14% { opacity: 0.86; }
+  100% { opacity: 0; }
 }
 .hint {
   display: inline-flex;
@@ -320,11 +392,18 @@ html, body {
 }
 .fatal[hidden] { display: none; }
 
+@media (max-width: 760px) {
+  .hint { order: 3; flex-basis: 100%; justify-content: center; text-align: center; white-space: normal; }
+}
 @media (max-width: 640px) {
   .hint { font-size: 10.5px; letter-spacing: 0.1em; padding: 8px 14px 8px 11px; }
-  .hud-bottom { gap: 10px; }
+  .hud-bottom { gap: 8px 10px; }
   .sound-btn { width: 36px; height: 36px; }
+  .mode-btn { height: 36px; font-size: 16px; }
+  .mode-btn kbd { display: none; }
+  .prayer-note { bottom: clamp(104px, 17vh, 148px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .veil-mark, .prayer-note .spark, .veil-dot { animation: none; }
+  .flash.on { animation-duration: 0.35s; }
 }

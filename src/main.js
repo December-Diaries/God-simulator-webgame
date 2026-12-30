@@ -6,6 +6,7 @@ import { loadStoneMaps } from './stone.js';
 import { createWorld } from './world.js';
 import { loadIdol } from './idol.js';
 import { loadVillagers } from './villagers.js';
+import { loadAvatar } from './avatar.js';
 import { Soundscape } from './audio.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
@@ -23,6 +24,10 @@ const veilProgress = document.getElementById('veil-progress');
 const hud = document.getElementById('hud');
 const soundBtn = document.getElementById('sound');
 const hintEl = document.querySelector('.hint');
+const hintText = document.getElementById('hint-text');
+const modeBtn = document.getElementById('mode');
+const modeLabel = document.getElementById('mode-label');
+const flashEl = document.getElementById('flash');
 const prayerNote = document.getElementById('prayer-note');
 const prayerText = document.getElementById('prayer-text');
 const fatalEl = document.getElementById('fatal');
@@ -95,6 +100,9 @@ async function boot() {
   const sound = new Soundscape();
   let muted = false;
 
+  // the player's pilgrim (stands on the path in god view; walks when possessed)
+  const avatar = await loadAvatar({ world, scene, camera, dom: stage, sound, villagers });
+
   // villagers -> chimes
   villagers.onChime = (count, who) => {
     const pitch = 1 + ((who.index * 3 + count * 2) % 7);
@@ -108,6 +116,62 @@ async function boot() {
     }
   };
 
+  // ---------------- modes: god's-eye orbit <-> walking the meadow ----------------
+  let mode = 'god';
+  let hintTimer = 0;
+  const HINTS = {
+    god: 'drag to look around · scroll to draw near',
+    avatar: 'WASD to walk · Shift to run · Space to leap · drag to look',
+  };
+
+  function refreshHint(ms) {
+    if (!hintEl) return;
+    hintEl.classList.remove('faded');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => hintEl.classList.add('faded'), ms);
+  }
+
+  function setMode(next, { silent = false, flash = true } = {}) {
+    next = next === 'avatar' ? 'avatar' : 'god';
+    if (next === mode) return;
+    mode = next;
+    const onFoot = mode === 'avatar';
+    if (onFoot) sim.introActive = false;
+    rig.enabled = !onFoot;
+    avatar.setActive(onFoot);
+    if (!onFoot) rig.update(0); // put the orbit camera back right away, under the flash
+
+    modeBtn.classList.toggle('avatar', onFoot);
+    modeBtn.setAttribute('aria-label', onFoot ? 'Return to the god view' : 'Walk the meadow as the pilgrim');
+    modeBtn.title = onFoot ? 'Return to the sky (Tab)' : 'Walk the meadow (Tab)';
+    modeLabel.textContent = onFoot ? 'Return to the sky' : 'Walk the meadow';
+    hintText.textContent = HINTS[mode];
+    if (hud.classList.contains('visible')) refreshHint(onFoot ? 12000 : 9000);
+
+    if (flash) {
+      flashEl.classList.remove('on');
+      void flashEl.offsetWidth; // restart the bloom
+      flashEl.classList.add('on');
+    }
+    if (!silent) {
+      // a soft two-note lift when stepping down, a cooler bell when rising back up
+      if (onFoot) { sound.chime(4, 0.42, 0, 0.8); sound.chime(7, 0.3, 0, 0.7); }
+      else sound.chime(2, 0.38, 0, 0.7);
+    }
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!veil.classList.contains('hidden')) return; // leave Tab alone on the title veil
+    e.preventDefault();
+    if (e.repeat) return;
+    setMode(mode === 'god' ? 'avatar' : 'god');
+  });
+  modeBtn.addEventListener('click', () => {
+    setMode(mode === 'god' ? 'avatar' : 'god');
+    modeBtn.blur(); // keep Space for leaping, not re-clicking the pill
+  });
+
   // ---------------- looping ----------------
   let last = performance.now() / 1000;
   const sim = { time: 0, prayer: 0, intro: 0, introActive: false };
@@ -115,7 +179,7 @@ async function boot() {
 
   function step(dt) {
     sim.time += dt;
-    if (sim.introActive) {
+    if (sim.introActive && mode === 'god') {
       sim.intro = Math.min(1, sim.intro + dt / 4.2);
       const t = sim.intro;
       const e = 1 - Math.pow(1 - t, 3); // easeOutCubic: swift, then settles
@@ -123,7 +187,8 @@ async function boot() {
       rig.setView(lerp(-0.42, HOME.az, e2), lerp(0.40, HOME.el, e), lerp(21.5, HOME.dist, e));
       if (t >= 1) sim.introActive = false;
     }
-    rig.update(dt);
+    avatar.update(dt, sim.time); // places its own follow camera when active
+    if (mode === 'god') rig.update(dt);
     const prayer = villagers.update(dt, sim.time);
     sim.prayer = prayer;
     idol.update(dt, sim.time, camera, prayer);
@@ -176,8 +241,8 @@ async function boot() {
     hud.setAttribute('aria-hidden', 'false');
     sim.intro = 0;
     sim.introActive = true;
-    // gently nudge the hint back after a while
-    setTimeout(() => hintEl && hintEl.classList.add('faded'), 14000);
+    refreshHint(14000);
+    if (params.get('mode') === 'avatar') setMode('avatar', { silent: true, flash: false });
   }
   enterBtn.addEventListener('click', enter);
 
@@ -191,15 +256,22 @@ async function boot() {
 
   // ---------------- debug / automation hook ----------------
   const api = {
-    THREE, scene, camera, renderer, world, idol, villagers, sound, rig, post, sim,
+    THREE, scene, camera, renderer, world, idol, villagers, avatar, sound, rig, post, sim,
     ready: false,
     enter,
+    setMode,
+    get mode() { return mode; },
     setView(az, el, dist) { rig.setView(az, el, dist); },
     startWave() { villagers.startWave(); },
     advance(seconds) {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
       post.render(0.016, sim.time, sim.prayer);
+    },
+    /** Fast-forward without rendering (for tests / automation). */
+    simulate(seconds) {
+      let left = seconds;
+      while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
     },
     render() { post.render(0.016, sim.time, sim.prayer); },
   };
@@ -209,6 +281,7 @@ async function boot() {
   if (SHOT) {
     veil.classList.add('hidden');
     if (params.has('wave')) villagers.startWave();
+    if (params.get('mode') === 'avatar') setMode('avatar', { silent: true, flash: false });
     const pre = Number(params.get('t') ?? 0);
     if (pre > 0) {
       let left = pre;

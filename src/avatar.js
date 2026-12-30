@@ -1,0 +1,385 @@
+// The player's pilgrim: a golden knight who can leave the god's-eye view and
+// walk the clearing at ground level. Third-person follow camera, camera-relative
+// WASD movement, run and a short hop. Collides with the plinth, trees, rocks
+// and the villagers, and stays on the meadow.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Anim, STRIP, PLINTH_CLEARANCE } from './villagers.js';
+import { clamp, damp, dampAngle } from './util.js';
+
+const MODEL_URL = './models/villagers/Knight.glb';
+
+// metres, seconds
+const HEIGHT = 1.36;          // a touch taller than the villagers (1.13–1.26) so the hero reads
+const WALK_SPEED = 1.7;
+const RUN_SPEED = 4.0;
+const TURN_RATE = 13;
+const GRAVITY = 14;
+const JUMP_V = 4.9;           // ≈ 0.86 m hop, ~0.7 s in the air
+const BODY_R = 0.32;
+const BOUND_R = 15.5;         // stay inside the meadow bowl
+
+// Clip playback speeds. The chibi rigs have short legs (a slow natural stride),
+// so we play the loops briskly and match footstep cadence to the leg cycle.
+const WALK_TS = 1.45;         // 2.7 steps/s
+const RUN_TS = 1.45;          // 3.6 steps/s
+const STRIDE_WALK = 0.63;     // metres per footfall at WALK_SPEED
+const STRIDE_RUN = 1.1;       // metres per footfall at RUN_SPEED
+
+// beside the outer end of the stepping-stone path, looking up toward the idol
+const START = { x: 2.25, z: 8.7 };
+
+const CAM = {
+  el: 0.21, dist: 5.2,
+  elMin: 0.04, elMax: 0.85,
+  distMin: 2.8, distMax: 8.5,
+  lookH: 1.02,          // camera aims at the pilgrim's chest
+  autoAfter: 1.4,       // seconds of camera quiet before it drifts in behind
+};
+
+const TINT = [1.05, 0.96, 0.84]; // warm gold over the knight's steel
+
+export async function loadAvatar({ world, scene, camera, dom, sound, villagers }) {
+  const loader = new GLTFLoader();
+  const gltf = await loader.loadAsync(MODEL_URL);
+  const root = gltf.scene;
+
+  // same bind-pose measuring as the villagers, so scale matches the cast
+  const box = new THREE.Box3().setFromObject(root);
+  const bindH = Math.max(0.5, box.max.y - box.min.y);
+  root.scale.setScalar(HEIGHT / bindH);
+
+  const toRemove = [];
+  const matCache = new Map();
+  root.traverse((o) => {
+    if (STRIP.test(o.name)) { toRemove.push(o); return; }
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const cloned = mats.map((m) => {
+      if (matCache.has(m)) return matCache.get(m);
+      const c = m.clone();
+      c.color = c.color.clone().multiply(new THREE.Color(...TINT));
+      c.roughness = 0.82;
+      c.metalness = 0.0;
+      c.envMapIntensity = 0.55;
+      if ('sheen' in c) { c.sheen = 0.4; c.sheenRoughness = 0.75; c.sheenColor = new THREE.Color('#ffe0b0'); }
+      matCache.set(m, c);
+      return c;
+    });
+    o.material = Array.isArray(o.material) ? cloned : cloned[0];
+  });
+  for (const o of toRemove) o.removeFromParent();
+
+  const group = new THREE.Group();
+  group.name = 'Avatar';
+  group.add(root);
+  scene.add(group);
+  const pos = group.position;
+
+  const anim = new Anim(new THREE.AnimationMixer(root), gltf.animations);
+
+  const yaw0 = Math.atan2(-START.x, -START.z); // facing the idol
+  const state = {
+    active: false,
+    yaw: yaw0, targetYaw: yaw0,
+    speed: 0, mx: 0, mz: 0,
+    moving: false, running: false, forwardInput: false,
+    grounded: true, vy: 0, airY: 0,
+    // follow camera
+    az: yaw0 + Math.PI, el: CAM.el, dist: CAM.dist,   // smoothed
+    tAz: yaw0 + Math.PI, tEl: CAM.el, tDist: CAM.dist, // targets
+    camIdle: 0, camY: 0,
+    stepDist: 0, jumps: 0,
+  };
+  pos.set(START.x, world.groundHeight(START.x, START.z) - 0.015, START.z);
+  group.rotation.y = state.yaw;
+  state.camY = pos.y + CAM.lookH;
+  anim.play('Idle', { fade: 0 });
+
+  // villagers treat the pilgrim as a moving obstacle
+  const blocker = { x: pos.x, z: pos.z, r: BODY_R + 0.04 };
+  villagers.setBlockers([blocker]);
+
+  // ---------------- input ----------------
+  const keys = new Set();
+  const HANDLED = new Set([
+    'KeyW', 'KeyA', 'KeyS', 'KeyD',
+    'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
+    'ShiftLeft', 'ShiftRight', 'Space',
+  ]);
+
+  function tryJump() {
+    if (!state.active || !state.grounded) return;
+    state.grounded = false;
+    state.vy = JUMP_V;
+    state.airY = 0;
+    state.stepDist = 0;
+    state.jumps++;
+    anim.play('Jump_Full_Short', { fade: 0.08, loop: false, clampEnd: false, timeScale: 1.22, restart: true });
+  }
+
+  function onKeyDown(e) {
+    if (!state.active) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (!HANDLED.has(e.code)) return;
+    // stop arrows / space from scrolling or re-triggering a focused button
+    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    keys.add(e.code);
+    if (e.code === 'Space' && !e.repeat) tryJump();
+  }
+  function onKeyUp(e) { keys.delete(e.code); }
+  function clearKeys() { keys.clear(); }
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', clearKeys);
+  document.addEventListener('visibilitychange', clearKeys);
+
+  // ---------------- drag / zoom on the follow camera ----------------
+  const pointers = new Map();
+  let lastX = 0, lastY = 0, pinchDist = 0;
+  function onDown(e) {
+    if (!state.active) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    try { dom.setPointerCapture?.(e.pointerId); } catch (err) { /* synthetic events have no active pointer */ }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      lastX = e.clientX; lastY = e.clientY;
+      dom.classList.add('grabbing');
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+    state.camIdle = 0;
+  }
+  function onMove(e) {
+    if (!state.active || !pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    state.camIdle = 0;
+    if (pointers.size === 1) {
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      state.tAz -= dx * 0.0052;
+      state.tEl = clamp(state.tEl + dy * 0.0036, CAM.elMin, CAM.elMax);
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDist > 0) {
+        state.tDist = clamp(state.tDist * (pinchDist / Math.max(d, 1)), CAM.distMin, CAM.distMax);
+      }
+      pinchDist = d;
+    }
+  }
+  function onUp(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) dom.classList.remove('grabbing');
+    pinchDist = 0;
+  }
+  function onWheel(e) {
+    if (!state.active) return;
+    e.preventDefault();
+    state.camIdle = 0;
+    const k = Math.exp(clamp(e.deltaY, -240, 240) * 0.0011);
+    state.tDist = clamp(state.tDist * k, CAM.distMin, CAM.distMax);
+  }
+  dom.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+  dom.addEventListener('wheel', onWheel, { passive: false });
+
+  // ---------------- collision ----------------
+  // Resolve a proposed ground position against plinth, rocks, trees and the faithful.
+  function resolve(x, z) {
+    for (let pass = 0; pass < 2; pass++) {
+      const r = Math.hypot(x, z) || 0.001;
+      if (r < PLINTH_CLEARANCE) {
+        const k = PLINTH_CLEARANCE / r;
+        x *= k; z *= k;
+      }
+      for (const o of (world.walkObstacles || world.obstacles)) {
+        const dx = x - o.x, dz = z - o.z;
+        const rr = o.r + 0.26;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < rr * rr) {
+          const d = Math.sqrt(d2) || 0.001;
+          x = o.x + (dx / d) * rr;
+          z = o.z + (dz / d) * rr;
+        }
+      }
+      for (const v of villagers.villagers) {
+        const dx = x - v.pos.x, dz = z - v.pos.z;
+        const rr = 0.58;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < rr * rr) {
+          const d = Math.sqrt(d2) || 0.001;
+          x = v.pos.x + (dx / d) * rr;
+          z = v.pos.z + (dz / d) * rr;
+        }
+      }
+    }
+    const r = Math.hypot(x, z);
+    if (r > BOUND_R) { const k = BOUND_R / r; x *= k; z *= k; }
+    return [x, z];
+  }
+
+  // ---------------- follow camera ----------------
+  function placeCamera(dt, snap = false) {
+    const st = state;
+    st.az = snap ? st.tAz : dampAngle(st.az, st.tAz, 8, dt);
+    st.el = snap ? st.tEl : damp(st.el, st.tEl, 8, dt);
+    st.dist = snap ? st.tDist : damp(st.dist, st.tDist, 6, dt);
+    st.camY = snap ? pos.y + CAM.lookH : damp(st.camY, pos.y + CAM.lookH, 10, dt);
+    const ce = Math.cos(st.el), se = Math.sin(st.el);
+    camera.position.set(
+      pos.x + Math.sin(st.az) * ce * st.dist,
+      st.camY + se * st.dist,
+      pos.z + Math.cos(st.az) * ce * st.dist
+    );
+    // never sink into the meadow
+    const floor = world.groundHeight(camera.position.x, camera.position.z) + 0.42;
+    if (camera.position.y < floor) camera.position.y = floor;
+    camera.lookAt(pos.x, st.camY + 0.04, pos.z);
+  }
+
+  function setActive(active) {
+    active = !!active;
+    if (state.active === active) return;
+    state.active = active;
+    keys.clear();
+    pointers.clear();
+    dom.classList.remove('grabbing');
+    if (active) {
+      state.camIdle = 0;
+      state.tAz = state.yaw + Math.PI;
+      state.tEl = CAM.el;
+      state.tDist = CAM.dist;
+      placeCamera(0, true);
+    } else {
+      state.speed = 0;
+      state.moving = false;
+      state.running = false;
+      state.forwardInput = false;
+      if (state.grounded) anim.play('Idle', { fade: 0.22 });
+    }
+  }
+
+  // ---------------- per-frame ----------------
+  function update(dt, time) {
+    if (!(dt > 0)) dt = 0.0001;
+
+    // --- intent ---
+    let f = 0, r = 0;
+    if (state.active) {
+      f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+      r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    }
+    const running = state.active && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    let ix = 0, iz = 0;
+    if (f || r) {
+      // camera looks along (-sin az, -cos az) on the ground; screen-right is (cos az, -sin az)
+      const a = state.az;
+      const fx = -Math.sin(a), fz = -Math.cos(a);
+      const rx = Math.cos(a), rz = -Math.sin(a);
+      ix = fx * f + rx * r;
+      iz = fz * f + rz * r;
+      const l = Math.hypot(ix, iz) || 1;
+      ix /= l; iz /= l;
+    }
+    const moving = ix !== 0 || iz !== 0;
+    state.forwardInput = f > 0 && r === 0;
+    if (moving) {
+      state.mx = ix; state.mz = iz;
+      state.targetYaw = Math.atan2(ix, iz); // KayKit rigs face +Z
+    }
+    const targetSpeed = moving ? (running ? RUN_SPEED : WALK_SPEED) : 0;
+    state.speed = damp(state.speed, targetSpeed, targetSpeed > state.speed ? 10 : 18, dt);
+    if (targetSpeed === 0 && state.speed < 0.04) state.speed = 0;
+    state.moving = moving;
+    state.running = moving && running;
+
+    // --- walk & collide ---
+    const ox = pos.x, oz = pos.z;
+    let [nx, nz] = resolve(ox + state.mx * state.speed * dt, oz + state.mz * state.speed * dt);
+    [nx, nz] = resolve(nx, nz); // settle if a villager stepped into us
+    pos.x = nx; pos.z = nz;
+    const moved = Math.hypot(pos.x - ox, pos.z - oz);
+
+    state.yaw = dampAngle(state.yaw, state.targetYaw, moving ? TURN_RATE : 6, dt);
+    group.rotation.y = state.yaw;
+
+    // --- hop ---
+    if (!state.grounded) {
+      state.vy -= GRAVITY * dt;
+      state.airY += state.vy * dt;
+      if (state.airY <= 0) {
+        state.airY = 0; state.vy = 0; state.grounded = true;
+        state.stepDist = 0;
+        if (state.active) sound.footstep(true, 0.9);
+      }
+    }
+    pos.y = world.groundHeight(pos.x, pos.z) - 0.015 + state.airY;
+
+    // --- animation ---
+    if (state.grounded) {
+      const ts = state.speed > 0.12
+        ? (state.running ? RUN_TS : WALK_TS) * clamp(state.speed / (state.running ? RUN_SPEED : WALK_SPEED), 0.55, 1.05)
+        : 1;
+      if (state.speed > 0.12) {
+        anim.play(state.running ? 'Running_A' : 'Walking_A', { fade: 0.22, timeScale: ts });
+      } else {
+        anim.play('Idle', { fade: 0.26, timeScale: 1 });
+      }
+    }
+
+    // --- footsteps (distance-based so they follow actual ground covered) ---
+    if (state.active && state.grounded && state.speed > 0.35 && moved > 0.0005) {
+      state.stepDist += moved;
+      const stride = state.running ? STRIDE_RUN : STRIDE_WALK;
+      if (state.stepDist >= stride) {
+        state.stepDist -= stride;
+        sound.footstep(state.running, state.running ? 1.0 : 0.8);
+      }
+    }
+
+    // --- camera ---
+    if (state.active) {
+      state.camIdle += dt;
+      if (state.camIdle > CAM.autoAfter && state.moving && state.forwardInput) {
+        state.tAz = dampAngle(state.tAz, state.yaw + Math.PI, 1.5, dt);
+      }
+      placeCamera(dt, false);
+    }
+
+    blocker.x = pos.x; blocker.z = pos.z;
+    anim.update(dt);
+  }
+
+  return {
+    group, root, anim, state, pos, blocker,
+    update, setActive, tryJump,
+    get active() { return state.active; },
+    get grounded() { return state.grounded; },
+    /** snap the follow camera (azimuth around the pilgrim, elevation, distance) */
+    setCam(az = state.yaw + Math.PI, el = CAM.el, dist = CAM.dist) {
+      state.tAz = state.az = az;
+      state.tEl = state.el = clamp(el, CAM.elMin, CAM.elMax);
+      state.tDist = state.dist = clamp(dist, CAM.distMin, CAM.distMax);
+      state.camIdle = 0;
+      if (state.active) placeCamera(0, true);
+    },
+    place(x, z, yaw = state.yaw) {
+      pos.x = x; pos.z = z;
+      state.airY = 0; state.vy = 0; state.grounded = true;
+      pos.y = world.groundHeight(x, z) - 0.015;
+      state.yaw = state.targetYaw = yaw;
+      group.rotation.y = yaw;
+      blocker.x = x; blocker.z = z;
+      if (state.active) { state.camY = pos.y + CAM.lookH; placeCamera(0, true); }
+    },
+  };
+}
