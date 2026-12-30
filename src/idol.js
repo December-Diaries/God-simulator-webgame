@@ -6,8 +6,16 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { NOISE_GLSL } from './util.js';
+import { buildHeightField } from './heightfield.js';
 
 const EMBER_MAIN = new THREE.Vector3(0, 3.29, 0.87);
+
+// The idol's hitbox is rasterised from its own triangles (see heightfield.js).
+// Only geometry reachable by a walker is rasterised: anything whose lowest
+// vertex is above REACH is out of reach for everyone on the ground or on the
+// plinth (the sleeves start at ~2.6 m, the halo at ~3.2 m), so it must not
+// become a column of invisible wall underneath.
+const HITBOX_REACH = 2.45;
 
 export async function loadIdol(stoneMat) {
   const gltf = await new GLTFLoader().loadAsync('./models/idol/idol.glb');
@@ -226,26 +234,33 @@ export async function loadIdol(stoneMat) {
   sparks.name = 'IdolSparks';
   group.add(sparks);
 
+  // ---------------- Physical hitbox ----------------
+  // Rasterised from the real stone / ember / rune geometry once, at load.
+  group.updateMatrixWorld(true);
+  const collision = buildHeightField([stoneMesh, emberMesh, runeMesh], { half: 2.75, cell: 0.035, below: HITBOX_REACH });
+
   // ---------------- Update ----------------
   let smoothedPrayer = 0;
-  function update(dt, time, camera, prayer = 0) {
+  function update(dt, time, camera, prayer = 0, night = 0) {
     smoothedPrayer += (prayer - smoothedPrayer) * (1 - Math.exp(-1.6 * dt));
     const p = smoothedPrayer;
     const flicker = 1 + 0.09 * Math.sin(time * 7.3) + 0.06 * Math.sin(time * 12.1 + 1.3) + 0.04 * Math.sin(time * 3.1 + 0.4);
     emberUniforms.uTime.value = time;
-    emberUniforms.uPower.value = (0.82 + 0.28 * p) * flicker;
-    runeUniforms.uPower.value = 0.72 + 0.55 * p + 0.08 * Math.sin(time * 1.7);
-    if (runeMat) runeMat.emissiveIntensity = 0.9 + 0.75 * p;
-    emberLight.intensity = (8.5 + 8.5 * p) * flicker;
-    rimLight.intensity = (2.2 + 2.4 * p) * flicker;
+    emberUniforms.uPower.value = (0.82 + 0.28 * p) * flicker * (1 + 0.22 * night);
+    runeUniforms.uPower.value = 0.72 + 0.55 * p + 0.08 * Math.sin(time * 1.7) + 0.22 * night;
+    if (runeMat) runeMat.emissiveIntensity = 0.9 + 0.75 * p + 0.45 * night;
+    // the ember carries more of the scene once the sun is gone
+    emberLight.intensity = (8.5 + 8.5 * p) * flicker * (1 + 0.5 * night);
+    rimLight.intensity = (2.2 + 2.4 * p) * flicker * (1 + 0.4 * night);
     sparkMat.uniforms.uTime.value = time;
-    sparkMat.uniforms.uPower.value = 0.6 + 0.5 * p;
+    sparkMat.uniforms.uPower.value = (0.6 + 0.5 * p) * (1 + 0.35 * night);
     if (camera) sparkMat.uniforms.uPixelRatio.value = camera.userData.pixelRatio || 1;
   }
 
   return {
     group,
     update,
+    collision,
     emberLight,
     emberPos: EMBER_MAIN.clone(),
     get prayer() { return smoothedPrayer; },

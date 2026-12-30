@@ -1,10 +1,14 @@
 // The player's pilgrim: a golden knight who can leave the god's-eye view and
 // walk the clearing at ground level. Third-person follow camera, camera-relative
-// WASD movement, run and a short hop. Collides with the plinth, trees, rocks
-// and the villagers, and stays on the meadow.
+// WASD movement, run and a short hop.
+//
+// Collision: trees, bushes, boulders and villagers are round keep-out circles;
+// the idol is its own rasterised height field (see heightfield.js), so the
+// pilgrim can climb the plinth tiers, stand on them and be stopped only by
+// stone that is really there — never by an invisible ring of air.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Anim, STRIP, PLINTH_CLEARANCE } from './villagers.js';
+import { Anim, STRIP } from './villagers.js';
 import { clamp, damp, dampAngle } from './util.js';
 
 const MODEL_URL = './models/villagers/Knight.glb';
@@ -15,9 +19,13 @@ const WALK_SPEED = 1.7;
 const RUN_SPEED = 4.0;
 const TURN_RATE = 13;
 const GRAVITY = 14;
-const JUMP_V = 4.9;           // ≈ 0.86 m hop, ~0.7 s in the air
-const BODY_R = 0.32;
+const JUMP_V = 4.9;           // ≈ 0.8 m hop, ~0.7 s in the air
+const BODY_R = 0.32;          // against round obstacles / villagers
+const FOOT_R = 0.24;          // probes on the idol's height field
+const STEP_UP = 0.28;         // tallest ledge the pilgrim climbs without hopping
+const WALL = 0.95;            // stone higher than this (robe, arms, bowl, halo) is a wall, never a perch
 const BOUND_R = 15.5;         // stay inside the meadow bowl
+const GO_WALK = 0.015;        // feet sink this far into the meadow grass
 
 // Clip playback speeds. The chibi rigs have short legs (a slow natural stride),
 // so we play the loops briskly and match footstep cadence to the leg cycle.
@@ -39,7 +47,13 @@ const CAM = {
 
 const TINT = [1.05, 0.96, 0.84]; // warm gold over the knight's steel
 
-export async function loadAvatar({ world, scene, camera, dom, sound, villagers }) {
+// probe ring (fractions of the probe radius): centre + 8 around
+const PROBE_DIRS = [];
+for (let i = 0; i < 8; i++) PROBE_DIRS.push([Math.cos((i / 8) * Math.PI * 2), Math.sin((i / 8) * Math.PI * 2)]);
+// tighter ring under the toes, used to feel the next step / tier before the centre reaches it
+const TOE_R = 0.17;
+
+export async function loadAvatar({ world, scene, camera, dom, sound, villagers, idolField = null }) {
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync(MODEL_URL);
   const root = gltf.scene;
@@ -81,6 +95,18 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers }
 
   const anim = new Anim(new THREE.AnimationMixer(root), gltf.animations);
 
+  // ---------------- idol field sampling ----------------
+  const fieldAt = (x, z) => (idolField ? idolField.heightAt(x, z) : -Infinity);
+  const terrainAt = (x, z) => world.groundHeight(x, z) - GO_WALK;
+  // Top of the idol stone under a point, shrunk a hair so shoes sit on it.
+  // Anything taller than WALL (the robe and everything above the plinth) is a
+  // wall rather than a ledge: you can climb the tiers, never the statue.
+  const stoneAt = (x, z) => {
+    const h = fieldAt(x, z);
+    if (h > WALL) return Infinity;
+    return h > -1e8 ? h - 0.004 : -Infinity;
+  };
+
   const yaw0 = Math.atan2(-START.x, -START.z); // facing the idol
   const state = {
     active: false,
@@ -88,13 +114,15 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers }
     speed: 0, mx: 0, mz: 0,
     moving: false, running: false, forwardInput: false,
     grounded: true, vy: 0, airY: 0,
+    onStone: false,
     // follow camera
     az: yaw0 + Math.PI, el: CAM.el, dist: CAM.dist,   // smoothed
     tAz: yaw0 + Math.PI, tEl: CAM.el, tDist: CAM.dist, // targets
     camIdle: 0, camY: 0,
     stepDist: 0, jumps: 0,
   };
-  pos.set(START.x, world.groundHeight(START.x, START.z) - 0.015, START.z);
+  state.feetY = terrainAt(START.x, START.z);
+  pos.set(START.x, state.feetY, START.z);
   group.rotation.y = state.yaw;
   state.camY = pos.y + CAM.lookH;
   anim.play('Idle', { fade: 0 });
@@ -115,7 +143,6 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers }
     if (!state.active || !state.grounded) return;
     state.grounded = false;
     state.vy = JUMP_V;
-    state.airY = 0;
     state.stepDist = 0;
     state.jumps++;
     anim.play('Jump_Full_Short', { fade: 0.08, loop: false, clampEnd: false, timeScale: 1.22, restart: true });
@@ -192,39 +219,84 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers }
   window.addEventListener('pointercancel', onUp);
   dom.addEventListener('wheel', onWheel, { passive: false });
 
-  // ---------------- collision ----------------
-  // Resolve a proposed ground position against plinth, rocks, trees and the faithful.
-  function resolve(x, z) {
+  // ---------------- collision & support ----------------
+  // Is the body at (x, z) with feet at `feet` stopped by stone?
+  // Walls (the robe and above) always stop us; low steps only count when they
+  // rise more than STEP_UP above the feet.
+  function stoneBlocks(x, z, feet) {
+    if (!idolField) return false;
+    const limit = feet + STEP_UP;
+    const hits = (px, pz) => {
+      const h = fieldAt(px, pz);
+      return h > WALL || h > limit;
+    };
+    if (hits(x, z)) return true;
+    for (let i = 0; i < 8; i++) {
+      const d = PROBE_DIRS[i];
+      if (hits(x + d[0] * FOOT_R, z + d[1] * FOOT_R)) return true;
+    }
+    return false;
+  }
+
+  // Round keep-out circles: solid rocks/trees and the villagers.
+  function circleBlocked(x, z) {
+    for (const o of (world.walkObstacles || world.obstacles)) {
+      const dx = x - o.x, dz = z - o.z;
+      const rr = o.r + 0.26;
+      if (dx * dx + dz * dz < rr * rr) return true;
+    }
+    for (const v of villagers.villagers) {
+      const dx = x - v.pos.x, dz = z - v.pos.z;
+      if (dx * dx + dz * dz < 0.58 * 0.58) return true;
+    }
+    return false;
+  }
+
+  // Move with wall sliding: if the direct step is blocked, try each axis alone.
+  function resolveMove(ox, oz, nx, nz, feet) {
+    const free = (x, z) => !stoneBlocks(x, z, feet) && !circleBlocked(x, z);
+    let x = nx, z = nz;
+    if (!free(x, z)) {
+      if (free(nx, oz)) { x = nx; z = oz; }
+      else if (free(ox, nz)) { x = ox; z = nz; }
+      else { x = ox; z = oz; }
+    }
+    // gentle radial settle for people who walked into us, then the meadow edge
     for (let pass = 0; pass < 2; pass++) {
-      const r = Math.hypot(x, z) || 0.001;
-      if (r < PLINTH_CLEARANCE) {
-        const k = PLINTH_CLEARANCE / r;
-        x *= k; z *= k;
-      }
-      for (const o of (world.walkObstacles || world.obstacles)) {
-        const dx = x - o.x, dz = z - o.z;
-        const rr = o.r + 0.26;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < rr * rr) {
-          const d = Math.sqrt(d2) || 0.001;
-          x = o.x + (dx / d) * rr;
-          z = o.z + (dz / d) * rr;
-        }
-      }
       for (const v of villagers.villagers) {
         const dx = x - v.pos.x, dz = z - v.pos.z;
-        const rr = 0.58;
         const d2 = dx * dx + dz * dz;
-        if (d2 < rr * rr) {
-          const d = Math.sqrt(d2) || 0.001;
-          x = v.pos.x + (dx / d) * rr;
-          z = v.pos.z + (dz / d) * rr;
+        if (d2 < 0.58 * 0.58 && d2 > 1e-8) {
+          const d = Math.sqrt(d2);
+          x = v.pos.x + (dx / d) * 0.58;
+          z = v.pos.z + (dz / d) * 0.58;
         }
       }
     }
     const r = Math.hypot(x, z);
     if (r > BOUND_R) { const k = BOUND_R / r; x *= k; z *= k; }
+    // last resort: never let a settle push us into stone
+    if (stoneBlocks(x, z, feet) && !stoneBlocks(ox, oz, feet)) { x = ox; z = oz; }
     return [x, z];
+  }
+
+  // Height of whatever we stand on at (x, z): the meadow, or an idol ledge that
+  // is reachable from the current feet height (so tiers are climbed as we reach them).
+  function supportAt(x, z, feet) {
+    let s = terrainAt(x, z);
+    if (!idolField) return s;
+    const limit = feet + STEP_UP;
+    let best = stoneAt(x, z);
+    if (best > limit) best = -Infinity;
+    if (best > limit || best === Infinity) best = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      const d = PROBE_DIRS[i];
+      const h = stoneAt(x + d[0] * TOE_R, z + d[1] * TOE_R);
+      if (h > limit || h === Infinity) continue;
+      if (h > best) best = h;
+    }
+    if (best > s) s = best;
+    return s;
   }
 
   // ---------------- follow camera ----------------
@@ -240,8 +312,9 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers }
       st.camY + se * st.dist,
       pos.z + Math.cos(st.az) * ce * st.dist
     );
-    // never sink into the meadow
-    const floor = world.groundHeight(camera.position.x, camera.position.z) + 0.42;
+    // never sink into the meadow (or into the idol's stone)
+    let floor = world.groundHeight(camera.position.x, camera.position.z) + 0.42;
+    if (idolField) floor = Math.max(floor, fieldAt(camera.position.x, camera.position.z) + 0.42);
     if (camera.position.y < floor) camera.position.y = floor;
     camera.lookAt(pos.x, st.camY + 0.04, pos.z);
   }
@@ -302,27 +375,45 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers }
     state.moving = moving;
     state.running = moving && running;
 
-    // --- walk & collide ---
+    // --- walk & slide along stone (blocking is judged at our current feet height) ---
     const ox = pos.x, oz = pos.z;
-    let [nx, nz] = resolve(ox + state.mx * state.speed * dt, oz + state.mz * state.speed * dt);
-    [nx, nz] = resolve(nx, nz); // settle if a villager stepped into us
+    const [nx, nz] = resolveMove(ox, oz, ox + state.mx * state.speed * dt, oz + state.mz * state.speed * dt, state.feetY);
     pos.x = nx; pos.z = nz;
     const moved = Math.hypot(pos.x - ox, pos.z - oz);
 
-    state.yaw = dampAngle(state.yaw, state.targetYaw, moving ? TURN_RATE : 6, dt);
-    group.rotation.y = state.yaw;
-
-    // --- hop ---
-    if (!state.grounded) {
-      state.vy -= GRAVITY * dt;
-      state.airY += state.vy * dt;
-      if (state.airY <= 0) {
-        state.airY = 0; state.vy = 0; state.grounded = true;
-        state.stepDist = 0;
-        if (state.active) sound.footstep(true, 0.9);
+    // --- vertical: steps, ledges, hops ---
+    let feet = state.feetY;
+    let landed = false;
+    if (state.grounded) {
+      const sup = supportAt(pos.x, pos.z, feet);
+      if (sup < feet - 0.22) {
+        // walked off a ledge: start falling from where we were
+        state.grounded = false;
+        state.vy = 0;
+      } else {
+        feet = sup; // follow the slope or step up onto the next tier
       }
     }
-    pos.y = world.groundHeight(pos.x, pos.z) - 0.015 + state.airY;
+    if (!state.grounded) {
+      const prevFeet = feet;
+      state.vy -= GRAVITY * dt;
+      feet += state.vy * dt;
+      const sup = supportAt(pos.x, pos.z, Math.max(prevFeet, feet));
+      if (state.vy <= 0 && feet <= sup) {
+        feet = sup; state.vy = 0; state.grounded = true; landed = true;
+      }
+    }
+    state.feetY = feet;
+    pos.y = feet;
+    state.airY = Math.max(0, feet - terrainAt(pos.x, pos.z));
+    state.onStone = state.grounded && Math.abs(feet - terrainAt(pos.x, pos.z)) > 0.05;
+    if (landed && state.active) {
+      state.stepDist = 0;
+      sound.footstep(true, 0.9);
+    }
+
+    state.yaw = dampAngle(state.yaw, state.targetYaw, moving ? TURN_RATE : 6, dt);
+    group.rotation.y = state.yaw;
 
     // --- animation ---
     if (state.grounded) {
@@ -364,6 +455,8 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers }
     update, setActive, tryJump,
     get active() { return state.active; },
     get grounded() { return state.grounded; },
+    /** pick a target height (used to pop the pilgrim onto a ledge in tests) */
+    supportAt,
     /** snap the follow camera (azimuth around the pilgrim, elevation, distance) */
     setCam(az = state.yaw + Math.PI, el = CAM.el, dist = CAM.dist) {
       state.tAz = state.az = az;
@@ -374,8 +467,9 @@ export async function loadAvatar({ world, scene, camera, dom, sound, villagers }
     },
     place(x, z, yaw = state.yaw) {
       pos.x = x; pos.z = z;
-      state.airY = 0; state.vy = 0; state.grounded = true;
-      pos.y = world.groundHeight(x, z) - 0.015;
+      state.vy = 0; state.grounded = true;
+      state.feetY = terrainAt(x, z);
+      pos.y = state.feetY;
       state.yaw = state.targetYaw = yaw;
       group.rotation.y = yaw;
       blocker.x = x; blocker.z = z;

@@ -19,11 +19,13 @@ export class Soundscape {
     this.muted = false;
     this.volume = 0.85;
     this.prayer = 0;
+    this.night = 0;
     this._nextBird = 0;
     this._nextChord = 0;
     this._chordIndex = 0;
     this._nextGust = 0;
     this._birdCount = 0;
+    this._nextCricket = 0;
   }
 
   async start() {
@@ -349,6 +351,36 @@ export class Soundscape {
     setTimeout(() => { try { out.disconnect(); p && p.disconnect(); } catch (e) {} }, 4200);
   }
 
+  /** Night crickets: a tiny train of high, dry pulses with a slow random pan. */
+  _cricket(t) {
+    const ctx = this.ctx;
+    const out = ctx.createGain();
+    out.gain.value = 0.008 + Math.random() * 0.011;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) pan.pan.value = Math.random() * 1.9 - 0.95;
+    out.connect(pan || this.master);
+    if (pan) { pan.connect(this.master); pan.connect(this.reverb); }
+    const f = 3600 + Math.random() * 1100;
+    const pulses = 3 + Math.floor(Math.random() * 4);
+    const gap = 0.042 + Math.random() * 0.035;
+    let tt = t;
+    for (let i = 0; i < pulses; i++) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = f * (1 + (Math.random() - 0.5) * 0.03);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, tt);
+      g.gain.exponentialRampToValueAtTime(1, tt + 0.007);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.03);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(tt);
+      osc.stop(tt + 0.05);
+      tt += gap;
+    }
+    setTimeout(() => { try { out.disconnect(); pan && pan.disconnect(); } catch (e) {} }, (tt - t + 0.6) * 1000);
+  }
+
   /** Soft grass footfall: a short band-passed noise puff with a tiny low thud. */
   footstep(running = false, level = 1) {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;
@@ -394,13 +426,27 @@ export class Soundscape {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
 
-    // birds: sparse, more active in the morning light
+    // birds: sparse by day, rare after dark (most are asleep)
     if (this._nextBird === 0) this._nextBird = t + 1.5 + Math.random() * 3;
     if (t >= this._nextBird) {
-      this._bird(t + 0.03);
-      // sometimes a second bird answers
-      if (Math.random() < 0.35) this._bird(t + 0.35 + Math.random() * 0.7);
-      this._nextBird = t + 2.2 + Math.random() * 5.5;
+      if (Math.random() > this.night * 0.88) {
+        this._bird(t + 0.03);
+        // sometimes a second bird answers
+        if (Math.random() < 0.35) this._bird(t + 0.35 + Math.random() * 0.7);
+      }
+      this._nextBird = t + 2.2 + Math.random() * 5.5 + this.night * 7;
+    }
+
+    // crickets: start at dusk, thicken through the night, thin out at dawn
+    if (this.night > 0.12) {
+      if (this._nextCricket === 0) this._nextCricket = t + 0.4;
+      if (t >= this._nextCricket) {
+        this._cricket(t + 0.02);
+        const rate = 0.35 + this.night * 2.4;
+        this._nextCricket = t + (0.45 + Math.random() * 0.9) / rate;
+      }
+    } else {
+      this._nextCricket = 0;
     }
 
     // gusts push wind + rustle
@@ -423,11 +469,17 @@ export class Soundscape {
     this._haloLevel = (this._haloLevel ?? 0) + (target - (this._haloLevel ?? 0)) * k;
     const h = this._haloLevel;
     this.halo.gain.value = h * 0.045;
-    this.padFilter.frequency.value = 820 + h * 1350 + Math.sin(time * 0.13) * 90;
+    // the pad goes a little darker and rounder after dark
+    this.padFilter.frequency.value = (820 + h * 1350) * (1 - 0.32 * this.night) + Math.sin(time * 0.13) * 90;
   }
 
   setPrayer(level) {
     this.prayer = Math.max(0, Math.min(1, level));
+  }
+
+  /** 0 = full day, 1 = deep night (drives crickets, birds and pad colour). */
+  setNight(level) {
+    this.night = Math.max(0, Math.min(1, level));
   }
 
   setMuted(m) {

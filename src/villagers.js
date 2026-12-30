@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { rng, pick, damp, dampAngle, clamp, TAU } from './util.js';
+import { createNav } from './nav.js';
 
 const MODELS = {
   Barbarian: './models/villagers/Barbarian.glb',
@@ -33,10 +34,8 @@ const CAST = [
   { model: 'Mage', tint: [0.96, 1.0, 0.92], h: 1.21, slot: 7, sitter: false },
 ];
 
-// Fixed prayer ring slots (angles interleaved so any subset is well spread).
-// The plinth reaches out to r = 2.48 and the idol's silhouette is widest around
-// waist height, so nobody stands closer than ~3.3 — leaving a clean ring of grass
-// between the stone and the faithful.
+// Fixed prayer ring slots (angles interleaved so any subset is well spread),
+// just outside the plinth's outer tier (radius ~2.5 m) with room for the body.
 const RING = [];
 for (let i = 0; i < 18; i++) {
   const a = (i / 18) * TAU + 0.17;
@@ -44,8 +43,9 @@ for (let i = 0; i < 18; i++) {
   RING.push({ x: Math.sin(a) * r, z: Math.cos(a) * r, a, r });
 }
 
-// The idol's footprint (plinth radius + a little breathing room).
-export const PLINTH_CLEARANCE = 3.25;
+// Fallback footprint if no idol height field is supplied (plinth radius ~2.5 m
+// + body radius 0.3 m). Normally derived from the idol's real geometry.
+const DEFAULT_CLEARANCE = 2.8;
 
 // The KayKit rigs face +Z in three.js (verified against the toe bones), so the
 // yaw that points a villager along a horizontal direction (dx, dz) is atan2(dx, dz).
@@ -110,7 +110,14 @@ export class Anim {
   update(dt) { this.mixer.update(dt); }
 }
 
-export async function loadVillagers({ world, scene, seed = 7 }) {
+export async function loadVillagers({ world, scene, seed = 7, idolField = null }) {
+  // the idol's real footprint (from its mesh-derived height field) + body radius
+  const clearance = idolField ? idolField.footprint + 0.30 : DEFAULT_CLEARANCE;
+  // navigation grid: static solids + the idol footprint; the pilgrim is added per query.
+  // Flat stepping stones and the two rest spots are walkable and stay out of the grid.
+  const solidObstacles = world.obstacles.filter((o) => !o.slab && !o.rest);
+  const nav = createNav({ half: 10.6, cell: 0.42, obstacles: solidObstacles, idolField });
+
   const loader = new GLTFLoader();
   const names = Object.keys(MODELS);
   const loaded = {};
@@ -191,6 +198,13 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
       this.wantsWave = true;
       this.stuck = 0;
       this.personal = rand() * 100;
+      // pathfinding state (see planPath / the walking branch of update)
+      this.clearance = clearance;
+      this.path = null;
+      this.pathI = 0;
+      this.navGoal = null;
+      this.planT = 0;
+      this.planAt = { x: 0, z: 0 };
 
       // starting placement: scattered around the meadow edge
       const a = rand() * TAU;
@@ -215,7 +229,31 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
       this.gaitTS = timeScale; // base clip speed; update() scales it by real ground speed
       this.gait = 1;
       this.lastCheck = { x: this.pos.x, z: this.pos.z };
+      this.planPath();
       this.anim.play(clip, { fade: 0.24, timeScale });
+    }
+
+    // Route around the static solids and the player's pilgrim. If the pilgrim
+    // is standing on the goal, aim for the nearest free spot next to it.
+    planPath() {
+      if (!this.goal) return;
+      this.planT = 0;
+      this.planAt.x = this.pos.x; this.planAt.z = this.pos.z;
+      const res = nav.findPath(this.pos.x, this.pos.z, this.goal.x, this.goal.z, blockers);
+      this.path = res.points;
+      this.pathI = 0;
+      this.navGoal = res.goal;
+      this.pathBlocked = !!res.blocked;
+    }
+
+    // Is the pilgrim close enough to us or our errand that the route may need updating?
+    pilgrimNear(goal, range = 6.0) {
+      for (let i = 0; i < blockers.length; i++) {
+        const b = blockers[i];
+        if (Math.hypot(b.x - this.pos.x, b.z - this.pos.z) < range) return true;
+        if (goal && Math.hypot(b.x - goal.x, b.z - goal.z) < range) return true;
+      }
+      return false;
     }
 
     pickWanderPoint() {
@@ -235,6 +273,7 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
       if (r < 3.72) return true; // plinth + prayer lane
       if (r > 9.6) return true;
       for (const o of world.obstacles) {
+        if (o.slab) continue; // flat stones can be stepped on
         const dx = x - o.x, dz = z - o.z;
         const rr = o.r + pad;
         if (dx * dx + dz * dz < rr * rr) return true;
@@ -322,16 +361,35 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
         }
         if (this.t >= this.dur) this.startWander();
       } else if (this.state === 'wander' || this.state === 'toPray' || this.state === 'toSit') {
-        const dist = Math.hypot(dx, dz);
+        const goal = this.navGoal || this.goal;
+        const gdx = goal.x - this.pos.x, gdz = goal.z - this.pos.z;
+        const dist = Math.hypot(gdx, gdz);
         const arrive = this.state === 'toPray' ? 0.1 : 0.22;
+        // The pilgrim moves: re-route while it is anywhere near us or our goal.
+        // (Also retry sooner if we have been pinned against something.)
+        this.planT += dt;
+        if (this.planT > 0.55 && this.pilgrimNear(goal) && this.stuck < 2.5) this.planPath();
         if (dist > arrive) {
           moving = true;
+          // follow the planned waypoints (the last one is the goal itself)
+          let tx = goal.x, tz = goal.z;
+          if (this.path && this.path.length) {
+            while (this.pathI < this.path.length - 1) {
+              const wp = this.path[this.pathI];
+              if (Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < 0.34) this.pathI++;
+              else break;
+            }
+            const wp = this.path[Math.min(this.pathI, this.path.length - 1)];
+            tx = wp.x; tz = wp.z;
+          }
+          const sx = tx - this.pos.x, sz = tz - this.pos.z;
+          const sd = Math.hypot(sx, sz) || 1e-4;
           const nomSpeed = this.speed * (this.state === 'toPray' ? 1.08 : 1);
-          const step = Math.min(dist, nomSpeed * dt);
+          const step = Math.min(sd, nomSpeed * dt);
           const ox = this.pos.x, oz = this.pos.z;
-          let nx = ox + (dx / dist) * step;
-          let nz = oz + (dz / dist) * step;
-          // steer away from trees / stones / the plinth / the player's pilgrim
+          let nx = ox + (sx / sd) * step;
+          let nz = oz + (sz / sd) * step;
+          // local safety net: keep clear of trees / stones / the plinth / the pilgrim
           const push = this.avoid(nx, nz);
           if (push) { nx += push.x * dt; nz += push.z * dt; }
           this.pos.x = nx;
@@ -341,7 +399,7 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
           // moonwalking backwards. With no real displacement, face the errand.
           const mx = nx - ox, mz = nz - oz, mm = Math.hypot(mx, mz);
           if (mm > Math.min(step * 0.25, 0.006)) this.targetYaw = Math.atan2(mx, mz);
-          else this.faceTowards(this.goal.x, this.goal.z);
+          else this.faceTowards(tx, tz);
           // match foot cadence to the ground speed (steering can slow us or slide us)
           const g = clamp((mm / Math.max(dt, 1e-4)) / (nomSpeed || 0.8), 0.55, 1.75);
           this.gait = damp(this.gait ?? 1, g, 8, dt);
@@ -363,6 +421,8 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
         } else {
           // arrived
           this.stuck = 0;
+          this.path = null;
+          this.navGoal = null;
           if (this.state === 'toPray') {
             this.beginPraying();
           } else if (this.state === 'toSit') {
@@ -466,12 +526,13 @@ export async function loadVillagers({ world, scene, seed = 7 }) {
         }
       };
 
-      rim(0, 0, PLINTH_CLEARANCE, 1); // the idol's plinth
+      rim(0, 0, this.clearance, 1); // the idol's real footprint + body radius
 
       // the player's pilgrim (kept current by the avatar each frame)
       for (const b of blockers) rim(b.x, b.z, b.r + 0.42, 1.1);
 
       for (const o of world.obstacles) {
+        if (o.slab) continue; // flat stepping stones are walked over
         // don't steer away from the very spot we are heading to
         if (this.goal && Math.hypot(o.x - this.goal.x, o.z - this.goal.z) < 0.15) continue;
         rim(o.x, o.z, o.r + 0.32, 1);

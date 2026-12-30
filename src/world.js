@@ -31,6 +31,9 @@ export function createSky() {
   const uniforms = {
     uTime: { value: 0 },
     uSunDir: { value: SUN_DIR.clone() },
+    uMoonDir: { value: new THREE.Vector3(0.2, 0.8, 0.5).normalize() },
+    uMoonVis: { value: 0 },
+    uStars: { value: 0 },
     uHorizon: { value: new THREE.Color('#fad5ae') },
     uMid: { value: new THREE.Color('#a6c8e8') },
     uZenith: { value: new THREE.Color('#5b8ac8') },
@@ -62,7 +65,15 @@ export function createSky() {
       uniform vec3 uSunColor;
       uniform vec3 uCloudLight;
       uniform vec3 uCloudShade;
+      uniform vec3 uMoonDir;
+      uniform float uMoonVis;
+      uniform float uStars;
       ${NOISE_GLSL}
+      float hash12(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
       void main() {
         vec3 d = normalize(vDir);
         float y = d.y;
@@ -76,6 +87,38 @@ export function createSky() {
         col += uSunColor * pow(sd, 40.0) * 0.55;
         float disc = smoothstep(0.99935, 0.99986, sd);
         col += uSunColor * disc * 16.0;
+
+        // stars + a faint river of starlight, only once the sky is dark
+        if (uStars > 0.001 && y > 0.02) {
+          vec2 suv = d.xz / (y + 0.24) * 19.0;
+          float st = 0.0;
+          for (int k = 0; k < 2; k++) {
+            vec2 uv2 = suv * (k == 0 ? 1.0 : 2.37) + vec2(13.1, 7.7) * float(k + 1);
+            vec2 g = floor(uv2);
+            vec2 f = fract(uv2);
+            float hsh = hash12(g + float(k) * 17.0);
+            vec2 c = vec2(fract(hsh * 17.31), fract(hsh * 91.73));
+            float dist = length(f - c);
+            float sz = 0.035 + 0.05 * fract(hsh * 53.17);
+            float core = smoothstep(sz, 0.0, dist);
+            float tw = 0.62 + 0.38 * sin(uTime * (1.4 + hsh * 3.0) + hsh * 40.0);
+            st += core * tw * step(0.42, fract(hsh * 7.77)) * (k == 0 ? 1.0 : 0.6);
+          }
+          float mw = fbm3(vec3(d.xz * 2.3 + d.y, 4.1)) - 0.52; // faint milky band
+          vec3 starCol = mix(vec3(0.78, 0.84, 1.0), vec3(1.0, 0.92, 0.80), fract(d.x * 13.0 + d.z * 7.0));
+          col += (starCol * st * 1.7 + vec3(0.05, 0.07, 0.12) * max(mw, 0.0) * 1.2) * uStars * smoothstep(0.03, 0.28, y);
+        }
+        // the moon: soft halo, pale disc with a little mottling
+        if (uMoonVis > 0.001) {
+          float md = max(dot(d, uMoonDir), 0.0);
+          float halo = pow(md, 240.0) * 0.5 + pow(md, 20.0) * 0.06;
+          col += vec3(0.55, 0.68, 1.0) * halo * uMoonVis;
+          float mdisc = smoothstep(0.99945, 0.99978, md);
+          float limb = smoothstep(0.99945, 0.99992, md);
+          float mott = 0.86 + 0.14 * vnoise(d * 620.0) + 0.06 * vnoise(d * 1500.0);
+          vec3 mcol = vec3(0.93, 0.95, 1.06) * mott * (0.72 + 0.34 * limb);
+          col = mix(col, mcol * 2.05, mdisc * uMoonVis);
+        }
 
         // painterly cloud banks
         vec2 cuv = d.xz / (max(y, 0.0) + 0.17);
@@ -214,6 +257,7 @@ function buildGrass(rand, avoided) {
       uFogColor: { value: FOG_COLOR.clone() },
       uFogDensity: { value: FOG_DENSITY },
       uCamPos: { value: new THREE.Vector3() },
+      uTint: { value: new THREE.Color(1, 1, 1) },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aOffset;
@@ -248,6 +292,7 @@ function buildGrass(rand, avoided) {
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       uniform vec3 uCamPos;
+      uniform vec3 uTint;
       varying float vT;
       varying float vTone;
       varying vec3 vWPos;
@@ -260,6 +305,7 @@ function buildGrass(rand, avoided) {
         // a few blades catch golden light along their tips
         col = mix(col, col * vec3(1.5, 1.18, 0.55), smoothstep(0.80, 1.0, vTone) * smoothstep(0.5, 1.0, vT) * 0.75);
         col += vec3(0.10, 0.070, 0.020) * smoothstep(0.55, 1.0, vT);
+        col *= uTint; // time-of-day tint
         float d = distance(vWPos, uCamPos);
         float f = 1.0 - exp(-uFogDensity * uFogDensity * d * d);
         col = mix(col, uFogColor, f);
@@ -384,6 +430,7 @@ function buildFlowers(rand, avoided) {
       uFogColor: { value: FOG_COLOR.clone() },
       uFogDensity: { value: FOG_DENSITY },
       uCamPos: { value: new THREE.Vector3() },
+      uTint: { value: new THREE.Color(1, 1, 1) },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aOffset;
@@ -421,6 +468,7 @@ function buildFlowers(rand, avoided) {
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       uniform vec3 uCamPos;
+      uniform vec3 uTint;
       varying vec3 vCol;
       varying vec3 vTint;
       varying float vPetal;
@@ -438,6 +486,7 @@ function buildFlowers(rand, avoided) {
         }
         // warm sunlight wash
         col *= vec3(1.12, 1.02, 0.86);
+        col *= uTint; // time-of-day tint
         float d = distance(vWPos, uCamPos);
         float f = 1.0 - exp(-uFogDensity * uFogDensity * d * d);
         col = mix(col, uFogColor, f);
@@ -829,6 +878,7 @@ function buildTreesAndBushes(rand) {
       uFogColor: { value: FOG_COLOR.clone() },
       uFogDensity: { value: FOG_DENSITY },
       uCamPos: { value: new THREE.Vector3() },
+      uTint: { value: new THREE.Color(1, 1, 1) },
     },
     vertexShader: /* glsl */ `
       attribute vec2 aUv;
@@ -865,6 +915,7 @@ function buildTreesAndBushes(rand) {
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       uniform vec3 uCamPos;
+      uniform vec3 uTint;
       varying vec2 vUv;
       varying vec3 vWPos;
       varying vec3 vN;
@@ -886,6 +937,7 @@ function buildTreesAndBushes(rand) {
         col *= vec3(0.31, 0.41, 0.35) + vec3(1.0, 0.93, 0.72) * (diff * 0.66 + back * back * 0.26);
         // warmer leaves higher / nearer the sun
         col += vec3(0.035, 0.022, 0.0) * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
+        col *= uTint; // time-of-day tint
         float d = distance(vWPos, uCamPos);
         float f = 1.0 - exp(-uFogDensity * uFogDensity * d * d);
         col = mix(col, uFogColor, f);
@@ -930,11 +982,13 @@ function buildMotes(rand) {
       uTime: { value: 0 },
       uPixelRatio: { value: 1 },
       uSunDir: { value: SUN_DIR.clone() },
+      uNight: { value: 0 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aSeed;
       uniform float uTime;
       uniform float uPixelRatio;
+      uniform float uNight;
       varying float vAlpha;
       void main() {
         vec3 p = position;
@@ -944,7 +998,7 @@ function buildMotes(rand) {
         p.y += sin(t * 0.23 + aSeed.x * 6.28) * 0.55;
         vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0);
         float twinkle = 0.55 + 0.45 * sin(t * (0.8 + aSeed.y) + aSeed.x * 20.0);
-        vAlpha = twinkle * smoothstep(0.5, 2.4, -mv.z) * (0.5 + 0.5 * aSeed.z);
+        vAlpha = twinkle * smoothstep(0.5, 2.4, -mv.z) * (0.5 + 0.5 * aSeed.z) * (1.0 - 0.88 * uNight);
         gl_PointSize = aSeed.z * uPixelRatio * 26.0 / max(1.0, -mv.z);
         gl_Position = projectionMatrix * mv;
       }
@@ -963,6 +1017,69 @@ function buildMotes(rand) {
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false;
   pts.name = 'PollenMotes';
+  return pts;
+}
+
+// --------------------------------------------------------------------------
+//  Fireflies: warm drifting sparks low over the meadow after dark
+// --------------------------------------------------------------------------
+function buildFireflies(rand) {
+  const N = 72;
+  const pos = [];
+  const seed = [];
+  for (let i = 0; i < N; i++) {
+    const r = 3.4 + Math.sqrt(rand()) * 9.2;
+    const a = rand() * TAU;
+    pos.push(Math.cos(a) * r, 0.35 + Math.pow(rand(), 1.4) * 1.9, Math.sin(a) * r);
+    seed.push(rand(), rand(), 0.35 + rand() * 0.65);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 3));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uPixelRatio: { value: 1 },
+      uNight: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aSeed;
+      uniform float uTime;
+      uniform float uPixelRatio;
+      uniform float uNight;
+      varying float vAlpha;
+      void main() {
+        vec3 p = position;
+        float t = uTime;
+        p.x += sin(t * (0.17 + aSeed.x * 0.2) + aSeed.y * 6.28) * 0.9 + sin(t * 0.9 + aSeed.y * 21.0) * 0.12;
+        p.z += cos(t * (0.14 + aSeed.y * 0.16) + aSeed.x * 6.28) * 0.9;
+        p.y += sin(t * (0.32 + aSeed.z * 0.3) + aSeed.x * 12.0) * 0.32;
+        vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0);
+        float pulse = sin(t * (1.1 + aSeed.y * 1.7) + aSeed.x * 37.0) * 0.5 + 0.5;
+        float blink = smoothstep(0.15, 0.95, pulse);
+        vAlpha = blink * uNight * smoothstep(0.35, 2.6, -mv.z) * (0.5 + 0.6 * aSeed.z);
+        gl_PointSize = uPixelRatio * (64.0 + 62.0 * aSeed.z) / max(1.0, -mv.z);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vAlpha;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c);
+        float a = smoothstep(0.5, 0.0, d);
+        a *= a;
+        vec3 col = mix(vec3(2.3, 1.85, 0.45), vec3(1.4, 2.2, 0.55), smoothstep(0.35, 0.0, d));
+        gl_FragColor = vec4(col * a * vAlpha * 1.25, a * vAlpha);
+      }
+    `,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.name = 'Fireflies';
   return pts;
 }
 
@@ -1068,7 +1185,7 @@ export function createWorld(scene, renderer, stoneMaps) {
     g.rotateY(rand() * TAU);
     g.translate(x, gy - 0.015, z);
     slabGeos.push(g);
-    avoided.push({ x, z, r: radius * 0.88 });
+    avoided.push({ x, z, r: radius * 0.88, slab: true }); // flat: people may step on it
   }
   const pathGeo = mergeGeometries(slabGeos, false);
   const pathMesh = new THREE.Mesh(pathGeo, pathStoneMat);
@@ -1112,16 +1229,69 @@ export function createWorld(scene, renderer, stoneMaps) {
   scene.add(flowers);
   const motes = buildMotes(rand);
   scene.add(motes);
+  const fireflies = buildFireflies(rand);
+  scene.add(fireflies);
 
   const allObstacles = avoided.concat(obstacles);
   // worn resting spots where the two sitters settle (kept short so they stay visible)
   for (const [x, z] of [[-4.6, 3.3], [4.9, 2.7]]) {
     avoided.push({ x, z, r: 0.62 });
-    allObstacles.push({ x, z, r: 0.45 });
+    allObstacles.push({ x, z, r: 0.45, rest: true });
   }
   // The first N_SLABS entries are the flat stepping stones: villagers and grass
   // step around them, but a person can simply walk over them.
   const walkObstacles = allObstacles.slice(N_SLABS);
+
+  // ---- time of day ----
+  // Applies a sample from daylight.js: sky palette, stars + moon, key light
+  // (sun by day, moon by night), ambient rig, fog, foliage tint and fireflies.
+  const tintMats = [grass.material, flowers.material, leaves.material];
+  let nightLevel = 0;
+  function setDaylight(s) {
+    const u = sky.uniforms;
+    u.uSunDir.value.copy(s.sunDir);
+    u.uMoonDir.value.copy(s.moonDir);
+    u.uMoonVis.value = s.moonVis;
+    u.uStars.value = s.stars;
+    u.uHorizon.value.copy(s.sky.horizon);
+    u.uMid.value.copy(s.sky.mid);
+    u.uZenith.value.copy(s.sky.zenith);
+    u.uSunColor.value.copy(s.sky.sunCol);
+    u.uCloudLight.value.copy(s.sky.cloudLight);
+    u.uCloudShade.value.copy(s.sky.cloudShade);
+
+    scene.fog.color.copy(s.fogColor);
+    scene.fog.density = s.fogDensity;
+    scene.background.copy(s.fogColor);
+    scene.environmentIntensity = s.envIntensity;
+
+    // key light: clamp its elevation a little so dawn/dusk shadows stay stable
+    const key = s.keyDir;
+    const ky = Math.max(key.y, 0.1);
+    const hl = Math.hypot(key.x, key.z) || 1e-4;
+    const hk = Math.sqrt(Math.max(0.0001, 1 - ky * ky)) / hl;
+    sun.position.set(key.x * hk * 46, ky * 46, key.z * hk * 46);
+    sun.color.copy(s.keyColor);
+    sun.intensity = s.keyIntensity;
+
+    hemi.color.copy(s.hemiSky);
+    hemi.groundColor.copy(s.hemiGround);
+    hemi.intensity = s.hemiIntensity;
+    fill.color.copy(s.fillColor);
+    fill.intensity = s.fillIntensity;
+    bounce.color.copy(s.bounceColor);
+    bounce.intensity = s.bounceIntensity;
+
+    for (const m of tintMats) {
+      m.uniforms.uTint.value.copy(s.foliage);
+      m.uniforms.uFogColor.value.copy(s.fogColor);
+      m.uniforms.uFogDensity.value = s.fogDensity;
+    }
+    leaves.material.uniforms.uSunDir.value.copy(s.keyDir);
+    motes.material.uniforms.uNight.value = s.night;
+    fireflies.material.uniforms.uNight.value = s.night;
+    nightLevel = s.night;
+  }
 
   function update(dt, time, camera) {
     sky.uniforms.uTime.value = time;
@@ -1133,12 +1303,15 @@ export function createWorld(scene, renderer, stoneMaps) {
     leaves.material.uniforms.uCamPos.value.copy(camera.position);
     motes.material.uniforms.uTime.value = time;
     motes.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    fireflies.material.uniforms.uTime.value = time;
+    fireflies.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     // the sky follows the camera so the horizon never slides
     sky.mesh.position.copy(camera.position);
   }
 
   return {
     update,
+    setDaylight,
     groundHeight,
     obstacles: allObstacles,
     walkObstacles, // solid things only (no stepping stones) — used by the avatar
@@ -1146,7 +1319,15 @@ export function createWorld(scene, renderer, stoneMaps) {
     mats: { idolStoneMat, pathStoneMat, boulderMat },
     sun,
     hemi,
+    fill,
+    bounce,
     sky,
+    grass,
+    flowers,
+    leaves,
+    motes,
+    fireflies,
     avoided,
+    get night() { return nightLevel; },
   };
 }

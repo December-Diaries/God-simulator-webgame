@@ -21,6 +21,7 @@ const FinishShader = {
     uSat: { value: 1.06 },
     uContrast: { value: 1.045 },
     uPrayer: { value: 0.0 },
+    uNight: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -41,6 +42,7 @@ const FinishShader = {
     uniform float uSat;
     uniform float uContrast;
     uniform float uPrayer;
+    uniform float uNight;
     varying vec2 vUv;
 
     float hash12(vec2 p) {
@@ -83,6 +85,8 @@ const FinishShader = {
       col *= mix(cool, warm, smoothstep(0.12, 0.82, luma));
       // prayer: sunlight turns a shade more golden while the faithful gather
       col *= mix(vec3(1.0), vec3(1.05, 1.005, 0.93), uPrayer);
+      // night: gently cool and deepen the grade
+      col *= mix(vec3(1.0), vec3(0.93, 0.975, 1.075), uNight);
 
       // gentle S-curve contrast
       col = (col - 0.5) * uContrast + 0.5;
@@ -105,9 +109,11 @@ const FinishShader = {
       // ---- vignette ----
       vec2 vc = (uv - 0.5) * vec2(1.0, 0.92);
       float vig = smoothstep(0.86, 0.24, length(vc));
-      col *= mix(1.0 - uVignette, 1.0, vig);
-      // warm the vignette edges slightly
-      col *= mix(vec3(1.0), vec3(1.02, 0.97, 0.92), (1.0 - vig) * 0.6);
+      float vigAmt = uVignette * (1.0 + 0.35 * uNight);
+      col *= mix(1.0 - vigAmt, 1.0, vig);
+      // warm the vignette edges slightly by day, cool them by night
+      vec3 edgeTint = mix(vec3(1.02, 0.97, 0.92), vec3(0.94, 0.97, 1.06), uNight);
+      col *= mix(vec3(1.0), edgeTint, (1.0 - vig) * 0.6);
 
       // ---- film grain (animated, luminance-weighted) ----
       float g = hash12(uv * uResolution + vec2(fract(uTime * 13.7) * 91.0, fract(uTime * 7.3) * 57.0)) - 0.5;
@@ -158,11 +164,12 @@ export function createPost(renderer, scene, camera, opts = {}) {
       bloom.setSize(pw, ph);
       finish.uniforms.uResolution.value.set(pw, ph);
     },
-    render(dt, time, prayer = 0) {
+    render(dt, time, prayer = 0, night = 0) {
       finish.uniforms.uTime.value = time;
       finish.uniforms.uPrayer.value = prayer;
-      // subtle breathing of bloom strength with prayer
-      bloom.strength = (opts.bloomStrength ?? 0.17) + prayer * 0.1;
+      finish.uniforms.uNight.value = night;
+      // subtle breathing of bloom strength with prayer; embers and fireflies glow wider at night
+      bloom.strength = (opts.bloomStrength ?? 0.17) + prayer * 0.1 + night * 0.055;
       if (post.enabled) composer.render(dt);
       else renderer.render(scene, camera);
     },

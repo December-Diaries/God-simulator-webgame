@@ -49,4 +49,8 @@ Small Gods' first slice stands on generous open work. Thank you to everyone belo
 ## Audio
 
 All sound is synthesised live with the Web Audio API in `src/audio.js` — no recordings or
-sample libraries.
+sample libraries. That includes the wind and leaves, pad, birds, night crickets, prayer
+chimes, footfalls and the mode-switch chime.
+
+The day/night cycle, constellation of stars, moon, fireflies and the idol's collision
+height field are likewise generated at runtime (no third-party textures or data).

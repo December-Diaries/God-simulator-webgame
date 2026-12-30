@@ -10,6 +10,7 @@ import { loadAvatar } from './avatar.js';
 import { Soundscape } from './audio.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
+import { DAY_LENGTH, START_TOD, makeDaylightSample, sampleDaylight } from './daylight.js';
 import { clamp, lerp } from './util.js';
 
 const params = new URLSearchParams(location.search);
@@ -30,7 +31,13 @@ const modeLabel = document.getElementById('mode-label');
 const flashEl = document.getElementById('flash');
 const prayerNote = document.getElementById('prayer-note');
 const prayerText = document.getElementById('prayer-text');
+const todLabel = document.getElementById('tod-label');
 const fatalEl = document.getElementById('fatal');
+
+// clock: `?tod=` starting hour (0..24), `?day=` seconds per full day (0 freezes time)
+const DAY_LEN = params.has('day') ? Math.max(0, Number(params.get('day'))) : DAY_LENGTH;
+const START_HOUR = params.has('tod') ? Number(params.get('tod')) : START_TOD;
+const BASE_EXPOSURE = Number(params.get('exp') ?? 1.0);
 
 function fatal(msg) {
   fatalEl.hidden = false;
@@ -57,7 +64,7 @@ async function boot() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = Number(params.get('exp') ?? 1.0);
+  renderer.toneMappingExposure = BASE_EXPOSURE;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   stage.appendChild(renderer.domElement);
 
@@ -79,7 +86,7 @@ async function boot() {
   scene.add(idol.group);
 
   setStatus('calling the villagers');
-  const villagers = await loadVillagers({ world, scene });
+  const villagers = await loadVillagers({ world, scene, idolField: idol.collision });
 
   // ---------------- camera, post, audio ----------------
   const rig = createCameraRig(camera, stage, {
@@ -101,7 +108,10 @@ async function boot() {
   let muted = false;
 
   // the player's pilgrim (stands on the path in god view; walks when possessed)
-  const avatar = await loadAvatar({ world, scene, camera, dom: stage, sound, villagers });
+  const avatar = await loadAvatar({ world, scene, camera, dom: stage, sound, villagers, idolField: idol.collision });
+  if (params.has('hitbox')) {
+    idol.group.add(idol.collision.debugMesh());
+  }
 
   // villagers -> chimes
   villagers.onChime = (count, who) => {
@@ -174,11 +184,27 @@ async function boot() {
 
   // ---------------- looping ----------------
   let last = performance.now() / 1000;
-  const sim = { time: 0, prayer: 0, intro: 0, introActive: false };
+  const sim = {
+    time: 0, prayer: 0, intro: 0, introActive: false,
+    tod: ((START_HOUR % 24) + 24) % 24, dayLength: DAY_LEN, night: 0,
+  };
+  const daytime = makeDaylightSample();
   const HOME = { az: rig.home.az, el: rig.home.el, dist: rig.home.dist };
+
+  // Sample the clock and push it into the world, grade, sound and HUD.
+  function applyTime() {
+    sampleDaylight(sim.tod, daytime);
+    world.setDaylight(daytime);
+    renderer.toneMappingExposure = BASE_EXPOSURE * daytime.exposure;
+    sound.setNight(daytime.night);
+    sim.night = daytime.night;
+    if (todLabel && todLabel.textContent !== daytime.label) todLabel.textContent = daytime.label;
+  }
 
   function step(dt) {
     sim.time += dt;
+    if (sim.dayLength > 0) sim.tod = (sim.tod + (dt * 24) / sim.dayLength) % 24;
+    applyTime();
     if (sim.introActive && mode === 'god') {
       sim.intro = Math.min(1, sim.intro + dt / 4.2);
       const t = sim.intro;
@@ -191,7 +217,7 @@ async function boot() {
     if (mode === 'god') rig.update(dt);
     const prayer = villagers.update(dt, sim.time);
     sim.prayer = prayer;
-    idol.update(dt, sim.time, camera, prayer);
+    idol.update(dt, sim.time, camera, prayer, daytime.night);
     world.update(dt, sim.time, camera);
     sound.prayer = prayer;
     sound.update(dt, sim.time);
@@ -203,7 +229,7 @@ async function boot() {
     const dt = Math.min(now - last, 0.05);
     last = now;
     const prayer = step(dt);
-    post.render(dt, sim.time, prayer);
+    post.render(dt, sim.time, prayer, sim.night);
     updateHud(prayer);
   }
 
@@ -257,28 +283,33 @@ async function boot() {
   // ---------------- debug / automation hook ----------------
   const api = {
     THREE, scene, camera, renderer, world, idol, villagers, avatar, sound, rig, post, sim,
+    daylight: daytime,
     ready: false,
     enter,
     setMode,
     get mode() { return mode; },
     setView(az, el, dist) { rig.setView(az, el, dist); },
+    /** Jump the clock to a given hour (0..24) and apply it immediately. */
+    setTime(tod) { sim.tod = ((tod % 24) + 24) % 24; applyTime(); },
     startWave() { villagers.startWave(); },
     advance(seconds) {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
-      post.render(0.016, sim.time, sim.prayer);
+      post.render(0.016, sim.time, sim.prayer, sim.night);
     },
     /** Fast-forward without rendering (for tests / automation). */
     simulate(seconds) {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
     },
-    render() { post.render(0.016, sim.time, sim.prayer); },
+    render() { post.render(0.016, sim.time, sim.prayer, sim.night); },
   };
   window.__game = api;
+  applyTime();
 
   // ---------------- first render / shot mode ----------------
   if (SHOT) {
+    veil.style.transition = 'none'; // no fade in stills
     veil.classList.add('hidden');
     if (params.has('wave')) villagers.startWave();
     if (params.get('mode') === 'avatar') setMode('avatar', { silent: true, flash: false });
@@ -290,7 +321,7 @@ async function boot() {
     if (params.has('hud')) hud.classList.add('visible');
     // compile shaders up front so the first frame is complete
     renderer.compile(scene, camera);
-    post.render(0.016, sim.time, sim.prayer);
+    post.render(0.016, sim.time, sim.prayer, sim.night);
     renderer.setAnimationLoop(frame);
     api.ready = true;
     return;
