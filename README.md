@@ -36,6 +36,7 @@ Built with **Vite 8** and **three.js 0.188**. No physics or game engine — just
 | `Space` | — | Hop |
 | Drag | Orbit around the clearing | Orbit the follow camera around the pilgrim |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
+| `1` `2` `3` / the three round buttons | Rain · Sunbeam · Storm (spends faith) | same |
 | Sound button | Mute / unmute the procedural soundscape | same |
 
 Leave the god camera alone for a few seconds and it begins to drift slowly on its own. The
@@ -79,13 +80,15 @@ scrolls the page.
     real footprint (2.52 m + body radius).
   - **pathfinding (`src/nav.js`):** a 0.42 m nav grid covers the working meadow with the
     static solids baked in. Every errand runs A* (8-connected, no corner cutting) with the
-    pilgrim's circle blocked and a cost ring around it, then string-pulls the result into a
-    few waypoints. Walkers re-plan every ~0.55 s while the pilgrim is within 6 m of them or
-    their errand, so if you stand on a prayer slot or in the ring lane they simply walk
-    around you — and if you are standing on the spot they were heading for, they choose the
-    nearest free spot beside you and pray there. Flat stepping stones and the two rest spots
-    are walkable, so they no longer snag on them. The old 4 s give-up remains only as a last
-    resort.
+    pilgrim's circle blocked and a light cost ring around it, then string-pulls the result
+    into a few waypoints. Flat stepping stones and the two rest spots are walkable.
+  - **manners when blocked:** walkers do *not* re-route just because the pilgrim is nearby.
+    They keep their route; local steering bends slightly around a moving pilgrim as they
+    pass. Only if they stop getting closer to their next waypoint (no ≥ 4 cm gain for 0.5 s,
+    or a dead stop) do they pause, face what is in the way and stand for ~0.7 s — then, and
+    only then, they ask for a new route (A* with the pilgrim blocked, choosing the nearest
+    free spot when the pilgrim is standing on the errand itself). A last-resort give-up after
+    4 s of zero progress remains.
 - **The pilgrim (third-person avatar)** — one more KayKit Knight, 1.36 m, warm-gold tint,
   weapons stripped, standing beside the outer end of the stepping-stone path:
   - `Tab` (or the bottom pill) possesses the pilgrim and back; the god camera's orbit pose is
@@ -117,8 +120,9 @@ scrolls the page.
   wind (filtered pink noise + slow LFOs) with gusts and leaf rustle, a slow detuned pad
   drifting through six chords, four species of synthesised songbird, FM bell chimes in
   D major pentatonic (pitch and stereo pan follow the villager, level follows the crowd),
-  footsteps (a short band-passed noise puff plus a soft sine thud), and the mode-switch
-  chime, all through a generated convolution reverb.
+  footsteps (a short band-passed noise puff plus a soft sine thud), the mode-switch chime,
+  night crickets, and a weather bed (rain hiss + resonant drops, storm rumble, rolling
+  thunder with a crack), all through a generated convolution reverb.
 - **Day & night cycle** (`src/daylight.js`) — one day lasts 480 s; the clock starts at 16.81 h,
   which puts the sun exactly where the old static golden-hour light was, so the opening look
   is unchanged. Everything is interpolated from a stop table keyed by the sun's elevation:
@@ -138,19 +142,42 @@ scrolls the page.
     the pad filter darkens and **crickets** join the soundscape (birds mostly sleep).
   - the HUD subtitle shows the hour's mood: *golden hour · sunset · dusk · moonlit · deep
     night · first light · morning · high sun · afternoon*.
+- **Faith & weather miracles** (`src/weather.js`) — the first resource loop:
+  - **Faith** (0–100, starts at 20): every praying villager adds 0.85 faith per second, so
+    one full prayer wave (≈8 praying for ≈7 s) is worth about 40. The HUD's top-left meter
+    fills smoothly; spending flashes it, trying to cast while short shakes it.
+  - **Three miracles**, cast from the round buttons or keys `1` `2` `3` (works in both views):
+    - **Rain** — 20 faith, 55 s. Sky and fog wash grey, the sun softens to ~30 %, foliage
+      cools, 3 400 rain streaks fall around the camera, ripples ring the meadow grass, the
+      finish pass loses a little colour, and a rain hiss with individual drops joins the mix
+      (birds hush, pollen fades).
+    - **Sunbeam** — 18 faith, 35 s. Two soft additive shafts of warm light fall across the
+      idol and the clearing from the key light's direction; exposure, bloom and the key light
+      warm up, the sky clears a little, foliage turns golden.
+    - **Storm** — 40 faith, 45 s. Darker than rain with heavier, slanted streaks, stronger
+      wind sway in the grass, flowers and leaves, a low rumble bed, and lightning every
+      3–8 s: a brief sky + shadowless flash light + bloom pulse with thunder rolling in a
+      moment later.
+  - Weather channels ease in and out (never snap); when a miracle's time is up the sky
+    drifts back to clear by itself. Casting another miracle switches (same cost rules).
+  - Weather composes with the clock: night rain stays dark, a sunbeam at night is a golden
+    pillar, a storm at night lights up the clouds. Villagers keep their routine through any
+    weather.
 - **Post-processing** — HDR render target with 4× MSAA → UnrealBloom → ACES filmic + sRGB
   output → custom finish pass: tilted-depth-of-field blur, warm/cool split toning, soft
-  S-curve, vignette, animated film grain, a gentle prayer veil and a night grade.
+  S-curve, vignette, animated film grain, a gentle prayer veil, a night grade, a rain
+  desaturation and a lightning wash.
 - **Intro & HUD** — a paper-textured title veil (“Enter the clearing”) that unlocks audio,
   then a slow fly-in across the treetops. In-scene HUD is deliberately spare: wordmark with
-  time of day, mode pill, controls hint, sound toggle, prayer caption.
+  time of day, faith meter + three weather buttons + weather state (top-left), mode pill,
+  controls hint, sound toggle, prayer caption.
 
 ### Not in this slice (on purpose)
 
-Housing, economy, faith/influence resources, weather miracles, animals, idol evolution,
-saving, and any interaction between the pilgrim and the villagers beyond collision and
-pathfinding (no prayers addressed to *you* yet, no dialogue). Villagers keep their usual
-routine through the night. The idol keeps one fixed form during this test.
+Housing, economy, animals, idol evolution, saving, weather that changes what villagers do
+(they pray right through rain and storm), and any deeper interaction between the pilgrim
+and the villagers beyond collision and pathfinding (no prayers addressed to *you* yet, no
+dialogue). The idol keeps one fixed form during this test.
 
 ## Debugging & URL flags
 
@@ -166,15 +193,19 @@ routine through the night. The idol keeps one fixed form during this test.
 | `?tod=23` | Starting hour of the day (0–24; default 16.81 = golden hour) |
 | `?day=0` | Seconds per full day (default 480; `0` freezes the clock for stills) |
 | `?hitbox=1` | Draw the idol's collision height field as a coloured overlay |
+| `?weather=rain\|sunbeam\|storm` | Start with that weather at full strength (good for stills) |
+| `?faith=80` | Starting faith (default 20) |
 | `?nopost` | Bypass the post-processing chain |
 | `?exp=1.1` | Base tone-mapping exposure (the clock multiplies its own exposure on top) |
 
 `window.__game` exposes the scene graph, camera rig, world, idol, villagers, avatar,
 soundscape, daylight sample, and helpers (`advance(seconds)` for a rendered step,
 `simulate(seconds)` to fast-forward without rendering, `startWave()`, `setView(az, el, dist)`,
-`setMode('god' | 'avatar')`, `setTime(hours)`, `mode`, `enter()`). `idol.collision` is the
-height field (`heightAt(x, z)`); `avatar.setCam(az, el, dist)` and `avatar.place(x, z, yaw)`
-are handy for scripted screenshots.
+`setMode('god' | 'avatar')`, `setTime(hours)`, `mode`, `enter()`, `faith`, `setFaith(n)`,
+`castWeather('rain' | 'sunbeam' | 'storm')`, `faithWx` (its `state` holds faith, weather,
+timeLeft and the eased rain/storm/beam/flash channels)). `idol.collision` is the height
+field (`heightAt(x, z)`); `avatar.setCam(az, el, dist)` and `avatar.place(x, z, yaw)` are
+handy for scripted screenshots.
 
 Dev helpers (need Playwright + Chromium available; set `PLAYWRIGHT_MODULE` if it is not
 resolvable from this folder): `tools/shoot.mjs` for a headless screenshot at a given query
@@ -195,7 +226,8 @@ src/villagers.js      KayKit loading, character FSM, steering, path following, p
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
 src/avatar.js         the player's pilgrim: input, physics, height-field collision, follow camera
 src/daylight.js       clock → sun/moon positions, sky palette, light rig, grade, labels
-src/audio.js          procedural WebAudio soundscape (wind, pad, birds, crickets, chimes, footsteps)
+src/weather.js        faith store + weather miracles: costs, timers, eased channels, lightning
+src/audio.js          procedural WebAudio soundscape (wind, pad, birds, crickets, rain, thunder, chimes, footsteps)
 src/cameraRig.js      orbit camera with damping and idle drift (has an `enabled` toggle)
 src/post.js           composer: bloom, ACES output, finishing grade (prayer veil, night grade)
 src/util.js           RNG, easing, GLSL noise/fog chunks
@@ -221,12 +253,14 @@ shading happens in three.js (`src/idol.js`, `src/stone.js`).
    [src/avatar.js](./src/avatar.js).
 2. ~~**Day/night cycle**~~ — done: [src/daylight.js](./src/daylight.js), stars, moon,
    fireflies, night grade and crickets.
-3. **Atmosphere & feel polish** after feedback (palette tuning per time of day, grasses,
-   follow-camera framing, optional sound-level trims).
-4. **Weather miracles** (rain, sunbeam, storm) tied to prayer, and a minimal **Influence /
-   faith** loop so praying feeds the player's power.
-5. A *meaningful* interaction at the plinth — e.g. the pilgrim kneeling/offering and the
-   villagers acknowledging the player. (Maybe villagers sleep or gather at night.)
+3. ~~**Weather miracles + faith loop**~~ — done: [src/weather.js](./src/weather.js), rain,
+   sunbeam, storm/lightning, faith meter and hotkeys.
+4. **Atmosphere & feel polish** after feedback (palette tuning per time of day and weather,
+   faith pacing and miracle costs, follow-camera framing, optional sound-level trims).
+5. **Weather that matters to the villagers** — e.g. seeking shelter in rain, huddling at
+   night, praying harder in a sunbeam — and a *meaningful* plinth interaction (the pilgrim
+   kneeling/offering, villagers acknowledging the player). A **Wrath / Blessing** branch of
+   powers (drought, windfall, curse) could sit beside weather.
 6. **Animals** (wolves, cattle, birds) and a first emergent settlement layer inspired by
    WorldBox.
 

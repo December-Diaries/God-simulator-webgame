@@ -348,6 +348,145 @@ html, body {
 .sound-btn.muted .ico-off { display: block; }
 .sound-btn.muted { color: rgba(255, 246, 228, 0.62); }
 
+/* ------------------------------------------------------------------ */
+/*  Faith & weather miracles                                           */
+/* ------------------------------------------------------------------ */
+.powers {
+  position: absolute;
+  top: max(24px, env(safe-area-inset-top));
+  left: max(22px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 172px;
+  pointer-events: none;
+  color: #fff6e4;
+}
+.faith {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px 8px 10px;
+  border-radius: 16px;
+  background: rgba(46, 32, 18, 0.30);
+  border: 1px solid rgba(255, 244, 224, 0.22);
+  backdrop-filter: blur(8px) saturate(1.1);
+  -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  transition: box-shadow 0.4s ease;
+}
+.faith-mark {
+  color: var(--amber-glow);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 0 8px rgba(255, 182, 89, 0.55));
+}
+.faith-body { flex: 1; min-width: 0; }
+.faith-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 5px; }
+.faith-name {
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  color: #fff6e4;
+}
+.faith-num {
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #ffe2b4;
+}
+.faith-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 244, 224, 0.18);
+  overflow: hidden;
+}
+.faith-fill {
+  display: block;
+  height: 100%;
+  width: 20%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ffc66e, #ffe7b4);
+  box-shadow: 0 0 10px rgba(255, 190, 90, 0.65);
+  transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.powers.charging .faith { box-shadow: 0 0 0 1px rgba(255, 214, 140, 0.38), 0 0 18px rgba(255, 178, 80, 0.28); }
+.powers.spent .faith { box-shadow: 0 0 0 2px rgba(255, 205, 130, 0.62), 0 0 24px rgba(255, 178, 80, 0.45); }
+.powers.deny .faith { animation: faithDeny 0.4s ease; }
+@keyframes faithDeny {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+.weather-row { display: flex; gap: 9px; padding-left: 2px; }
+.weather-btn {
+  pointer-events: auto;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, rgba(255, 246, 230, 0.95), rgba(247, 226, 197, 0.93));
+  border: 1px solid rgba(120, 82, 44, 0.42);
+  color: var(--ink);
+  text-shadow: none;
+  cursor: pointer;
+  box-shadow: 0 8px 18px -10px rgba(40, 24, 8, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  transition: transform 0.25s ease, opacity 0.35s ease, box-shadow 0.3s ease, background 0.35s ease, color 0.35s ease;
+}
+.weather-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 11px 20px -10px rgba(40, 24, 8, 0.65), 0 0 0 4px rgba(255, 190, 110, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.weather-btn:active:not(:disabled) { transform: translateY(0) scale(0.96); }
+.weather-btn:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 3px; }
+.weather-btn:disabled { opacity: 0.4; cursor: default; filter: saturate(0.55); }
+.wx-cost {
+  position: absolute;
+  right: -5px;
+  bottom: -4px;
+  min-width: 19px;
+  height: 15px;
+  padding: 1px 4px 0;
+  border-radius: 99px;
+  background: rgba(46, 32, 18, 0.86);
+  color: #ffe9c4;
+  font-family: var(--sans);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  text-shadow: none;
+}
+.weather-btn.active {
+  background: rgba(46, 32, 18, 0.38);
+  color: #fff6e4;
+  border-color: rgba(255, 244, 224, 0.32);
+  box-shadow: 0 0 0 2px rgba(255, 192, 112, 0.78), 0 0 20px rgba(255, 170, 80, 0.55);
+  backdrop-filter: blur(8px) saturate(1.1);
+  -webkit-backdrop-filter: blur(8px) saturate(1.1);
+}
+.weather-btn.active .wx-cost { background: rgba(255, 236, 200, 0.94); color: var(--ink); }
+.weather-state {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 15px;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  color: rgba(255, 246, 230, 0.88);
+  padding-left: 5px;
+  min-height: 18px;
+}
+
 .prayer-note {
   position: absolute;
   left: 50%;
@@ -392,8 +531,23 @@ html, body {
 }
 .fatal[hidden] { display: none; }
 
+/* nothing in the HUD should catch clicks while the HUD is still hidden */
+.hud:not(.visible) .mode-btn,
+.hud:not(.visible) .weather-btn,
+.hud:not(.visible) .sound-btn { pointer-events: none; }
+
 @media (max-width: 760px) {
   .hint { order: 3; flex-basis: 100%; justify-content: center; text-align: center; white-space: normal; }
+}
+@media (max-width: 700px) {
+  /* below the centred wordmark, a compact column */
+  .powers { top: max(96px, calc(env(safe-area-inset-top) + 84px)); left: max(10px, env(safe-area-inset-left)); width: 148px; gap: 7px; }
+  .faith { padding: 6px 10px 6px 8px; border-radius: 13px; gap: 7px; }
+  .faith-name { font-size: 14px; }
+  .weather-row { gap: 7px; }
+  .weather-btn { width: 38px; height: 38px; }
+  .wx-cost { min-width: 17px; height: 14px; font-size: 8px; right: -4px; bottom: -3px; }
+  .weather-state { font-size: 13px; padding-left: 2px; }
 }
 @media (max-width: 640px) {
   .hint { font-size: 10.5px; letter-spacing: 0.1em; padding: 8px 14px 8px 11px; }
@@ -404,6 +558,7 @@ html, body {
   .prayer-note { bottom: clamp(104px, 17vh, 148px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .veil-mark, .prayer-note .spark, .veil-dot { animation: none; }
+  .veil-mark, .prayer-note .spark, .veil-dot, .powers.deny .faith { animation: none; }
   .flash.on { animation-duration: 0.35s; }
+  .faith-fill { transition-duration: 0.1s; }
 }

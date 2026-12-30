@@ -26,6 +26,11 @@ export class Soundscape {
     this._nextGust = 0;
     this._birdCount = 0;
     this._nextCricket = 0;
+    this.rain = 0;
+    this.storm = 0;
+    this._nextDrip = 0;
+    this._lastRain = -1;
+    this._lastStorm = -1;
   }
 
   async start() {
@@ -67,9 +72,27 @@ export class Soundscape {
     this.reverb.connect(revGain);
     revGain.connect(this.master);
 
-    // ---- noise buffer (shared by wind + rustle + footsteps) ----
+    // ---- noise buffer (shared by wind + rustle + footsteps + rain) ----
     const noiseBuf = this._noiseBuffer(7.0);
     this.noiseBuf = noiseBuf;
+
+    // ---- weather beds: rain hiss + low storm rumble (silent until called) ----
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = noiseBuf; rainSrc.loop = true; rainSrc.playbackRate.value = 1.55;
+    const rainHP = ctx.createBiquadFilter(); rainHP.type = 'highpass'; rainHP.frequency.value = 520; rainHP.Q.value = 0.4;
+    const rainPeak = ctx.createBiquadFilter(); rainPeak.type = 'peaking'; rainPeak.frequency.value = 2300; rainPeak.gain.value = 5; rainPeak.Q.value = 0.6;
+    const rainLP = ctx.createBiquadFilter(); rainLP.type = 'lowpass'; rainLP.frequency.value = 5600; rainLP.Q.value = 0.3;
+    this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0.0001;
+    rainSrc.connect(rainHP); rainHP.connect(rainPeak); rainPeak.connect(rainLP); rainLP.connect(this.rainGain); this.rainGain.connect(this.master);
+    const rainWet = ctx.createGain(); rainWet.gain.value = 0.18; rainLP.connect(rainWet); rainWet.connect(this.reverb);
+    rainSrc.start(t + 0.25);
+
+    const rumSrc = ctx.createBufferSource();
+    rumSrc.buffer = noiseBuf; rumSrc.loop = true; rumSrc.playbackRate.value = 0.6;
+    const rumLP = ctx.createBiquadFilter(); rumLP.type = 'lowpass'; rumLP.frequency.value = 150; rumLP.Q.value = 0.4;
+    this.rumbleGain = ctx.createGain(); this.rumbleGain.gain.value = 0.0001;
+    rumSrc.connect(rumLP); rumLP.connect(this.rumbleGain); this.rumbleGain.connect(this.master);
+    rumSrc.start(t + 0.35);
 
     // wind: low, rolling
     const windSrc = ctx.createBufferSource();
@@ -381,6 +404,66 @@ export class Soundscape {
     setTimeout(() => { try { out.disconnect(); pan && pan.disconnect(); } catch (e) {} }, (tt - t + 0.6) * 1000);
   }
 
+  /** A single raindrop tapping on leaves (short resonant noise ping). */
+  _drip(t, level = 1) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 1.0 + Math.random() * 1.2;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1600 + Math.random() * 2600;
+    bp.Q.value = 3.0;
+    const g = ctx.createGain();
+    const peak = (0.012 + Math.random() * 0.03) * level;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035 + Math.random() * 0.03);
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) pan.pan.value = Math.random() * 1.8 - 0.9;
+    src.connect(bp); bp.connect(g); g.connect(pan || this.master);
+    if (pan) { pan.connect(this.master); pan.connect(this.reverb); }
+    src.start(t, Math.random() * 5, 0.09);
+    setTimeout(() => { try { g.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 320);
+  }
+
+  /** Thunder: a low rolling rumble with a short brighter crack, optionally delayed. */
+  thunder(strength = 1, delay = 0) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + Math.max(0, delay) + 0.03;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) pan.pan.value = Math.random() * 1.2 - 0.6;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf; src.loop = true; src.playbackRate.value = 0.42;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(460, t);
+    lp.frequency.exponentialRampToValueAtTime(70, t + 1.7);
+    lp.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.5 * strength, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.16 * strength, t + 0.4);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
+    src.connect(lp); lp.connect(g); g.connect(pan || this.master);
+    if (pan) { pan.connect(this.master); pan.connect(this.reverb); }
+    src.start(t, Math.random() * 3, 3.0);
+
+    const csrc = ctx.createBufferSource();
+    csrc.buffer = this.noiseBuf; csrc.playbackRate.value = 1.3;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 850; bp.Q.value = 0.5;
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.0001, t);
+    cg.gain.exponentialRampToValueAtTime(0.16 * strength, t + 0.012);
+    cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    csrc.connect(bp); bp.connect(cg); cg.connect(pan || this.master);
+    csrc.start(t, Math.random() * 3, 0.42);
+    setTimeout(() => { try { g.disconnect(); cg.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 3400);
+  }
+
   /** Soft grass footfall: a short band-passed noise puff with a tiny low thud. */
   footstep(running = false, level = 1) {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;
@@ -426,19 +509,38 @@ export class Soundscape {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
 
-    // birds: sparse by day, rare after dark (most are asleep)
+    // weather beds: rain hiss and low storm rumble ease toward the weather channels
+    if (this.rainGain && (Math.abs(this.rain - this._lastRain) > 0.004 || Math.abs(this.storm - this._lastStorm) > 0.004)) {
+      this._lastRain = this.rain;
+      this._lastStorm = this.storm;
+      this.rainGain.gain.setTargetAtTime(Math.max(0.0001, 0.115 * this.rain * (0.72 + 0.4 * this.storm)), t, 0.45);
+      this.rumbleGain.gain.setTargetAtTime(Math.max(0.0001, 0.13 * this.storm), t, 0.6);
+    }
+    // individual raindrops tapping on leaves
+    if (this.rain > 0.15) {
+      if (this._nextDrip === 0) this._nextDrip = t + 0.05;
+      if (t >= this._nextDrip) {
+        this._drip(t + 0.01, this.rain);
+        this._nextDrip = t + (0.05 + Math.random() * 0.12) / (0.35 + this.rain * (0.8 + 0.6 * this.storm));
+      }
+    } else {
+      this._nextDrip = 0;
+    }
+
+    // birds: sparse by day, rare after dark or in the rain (most are sheltering)
+    const hush = Math.min(1, this.rain * 1.25);
     if (this._nextBird === 0) this._nextBird = t + 1.5 + Math.random() * 3;
     if (t >= this._nextBird) {
-      if (Math.random() > this.night * 0.88) {
+      if (Math.random() > Math.min(1, this.night * 0.88 + hush * 0.9)) {
         this._bird(t + 0.03);
         // sometimes a second bird answers
         if (Math.random() < 0.35) this._bird(t + 0.35 + Math.random() * 0.7);
       }
-      this._nextBird = t + 2.2 + Math.random() * 5.5 + this.night * 7;
+      this._nextBird = t + 2.2 + Math.random() * 5.5 + this.night * 7 + hush * 6;
     }
 
-    // crickets: start at dusk, thicken through the night, thin out at dawn
-    if (this.night > 0.12) {
+    // crickets: start at dusk, thicken through the night, thin out at dawn; quiet in rain
+    if (this.night > 0.12 && this.rain < 0.35) {
       if (this._nextCricket === 0) this._nextCricket = t + 0.4;
       if (t >= this._nextCricket) {
         this._cricket(t + 0.02);
@@ -480,6 +582,12 @@ export class Soundscape {
   /** 0 = full day, 1 = deep night (drives crickets, birds and pad colour). */
   setNight(level) {
     this.night = Math.max(0, Math.min(1, level));
+  }
+
+  /** Weather channels 0..1: rain hiss + drops, storm rumble/wind; birds and crickets hush. */
+  setWeather(rain = 0, storm = 0) {
+    this.rain = Math.max(0, Math.min(1, rain));
+    this.storm = Math.max(0, Math.min(1, storm));
   }
 
   setMuted(m) {

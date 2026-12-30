@@ -103,7 +103,7 @@ export function createNav({ half = 10.6, cell = 0.42, obstacles = [], idolField 
    * If the goal itself is covered, the nearest free spot is used instead and
    * `adjusted` is true.
    */
-  function findPath(sx, sz, gx, gz, dyn = [], dynPad = 0.46, softPad = 0.9) {
+  function findPath(sx, sz, gx, gz, dyn = [], dynPad = 0.46, softPad = 0.5) {
     for (let i = 0; i < N; i++) { gScore[i] = Infinity; state[i] = 0; came[i] = -1; }
     heapLen = 0;
 
@@ -118,7 +118,7 @@ export function createNav({ half = 10.6, cell = 0.42, obstacles = [], idolField 
         const sr = rr + softPad;
         if (d2 < sr * sr) {
           const t = 1 - (Math.sqrt(d2) - rr) / softPad; // 1 at the rim → 0 at the far edge
-          c += 3.2 * t * t;
+          c += 2.0 * t * t;
         }
       }
       return c;

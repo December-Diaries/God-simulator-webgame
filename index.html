@@ -45,6 +45,45 @@
           <div class="wordmark">Small Gods</div>
           <div class="sub">the clearing &middot; <span id="tod-label">golden hour</span></div>
         </header>
+        <aside id="powers" class="powers" aria-label="Faith and weather miracles">
+          <div class="faith" title="Prayers feed your faith">
+            <span class="faith-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3.2c1.1 3 3 4.6 5.3 6.4-2 2-3.5 4.2-5.3 8.3-1.8-4.1-3.3-6.3-5.3-8.3C9 7.8 10.9 6.2 12 3.2z" fill="currentColor" fill-opacity="0.28" />
+                <path d="M5.2 20.6h13.6" />
+              </svg>
+            </span>
+            <div class="faith-body">
+              <div class="faith-row"><span class="faith-name">Faith</span><span id="faith-num" class="faith-num">20</span></div>
+              <div class="faith-bar" id="faith-bar" role="progressbar" aria-label="Faith" aria-valuemin="0" aria-valuemax="100" aria-valuenow="20"><span id="faith-fill" class="faith-fill"></span></div>
+            </div>
+          </div>
+          <div class="weather-row" role="group" aria-label="Weather miracles">
+            <button class="weather-btn" id="wx-rain" data-weather="rain" type="button" aria-pressed="false" title="Rain — 20 faith (1)">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 14.4a3.5 3.5 0 0 1 .5-7 4.9 4.9 0 0 1 9.3 1.2A2.95 2.95 0 0 1 17 14.4H7z" />
+                <path d="M8.4 17.2l-.9 2.5M12.3 17.2l-.9 2.5M16.2 17.2l-.9 2.5" />
+              </svg>
+              <span class="wx-cost">20</span>
+            </button>
+            <button class="weather-btn" id="wx-sunbeam" data-weather="sunbeam" type="button" aria-pressed="false" title="Sunbeam — 18 faith (2)">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="8.6" r="3.5" />
+                <path d="M12 2.4v1.4M12 13.4v1.2M5.6 8.6H4.2M19.8 8.6h-1.4M7.4 4l-1-1M17.6 4l1-1" />
+                <path d="M8.3 16.2l-1.7 4.2M12 16.5v4.1M15.7 16.2l1.7 4.2" opacity="0.75" />
+              </svg>
+              <span class="wx-cost">18</span>
+            </button>
+            <button class="weather-btn" id="wx-storm" data-weather="storm" type="button" aria-pressed="false" title="Storm — 40 faith (3)">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 13.4a3.3 3.3 0 0 1 .5-6.6 4.7 4.7 0 0 1 8.9 1.1A2.8 2.8 0 0 1 17 13.4H7z" />
+                <path d="M12.9 14.1l-2.4 3.3h2.6l-1.6 3.7" />
+              </svg>
+              <span class="wx-cost">40</span>
+            </button>
+          </div>
+          <div id="weather-state" class="weather-state">clear skies</div>
+        </aside>
         <div id="prayer-note" class="prayer-note">
           <span class="spark">&there4;</span>
           <span id="prayer-text">a prayer rises</span>

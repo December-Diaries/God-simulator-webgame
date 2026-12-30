@@ -34,6 +34,7 @@ export function createSky() {
     uMoonDir: { value: new THREE.Vector3(0.2, 0.8, 0.5).normalize() },
     uMoonVis: { value: 0 },
     uStars: { value: 0 },
+    uFlash: { value: 0 },
     uHorizon: { value: new THREE.Color('#fad5ae') },
     uMid: { value: new THREE.Color('#a6c8e8') },
     uZenith: { value: new THREE.Color('#5b8ac8') },
@@ -68,6 +69,7 @@ export function createSky() {
       uniform vec3 uMoonDir;
       uniform float uMoonVis;
       uniform float uStars;
+      uniform float uFlash;
       ${NOISE_GLSL}
       float hash12(vec2 p) {
         vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -131,6 +133,8 @@ export function createSky() {
         vec3 cloudCol = mix(uCloudShade, uCloudLight, lit) + uSunColor * pow(sd, 3.0) * 0.5;
         cloudCol = mix(cloudCol, cloudCol * vec3(0.82, 0.86, 0.95), smoothstep(0.35, 0.8, y) * 0.5);
         col = mix(col, cloudCol, cloudMask * 0.86);
+        // lightning lights up the cloud deck from inside
+        col += vec3(0.62, 0.70, 0.92) * uFlash * (0.10 + 0.62 * cloudMask);
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -258,11 +262,13 @@ function buildGrass(rand, avoided) {
       uFogDensity: { value: FOG_DENSITY },
       uCamPos: { value: new THREE.Vector3() },
       uTint: { value: new THREE.Color(1, 1, 1) },
+      uWind: { value: 1 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aOffset;
       attribute vec4 aData;
       uniform float uTime;
+      uniform float uWind;
       varying float vT;
       varying float vTone;
       varying vec3 vWPos;
@@ -280,7 +286,7 @@ function buildGrass(rand, avoided) {
         vec2 windDir = vec2(0.78, 0.62);
         float push = sway * (0.38 + 0.62 * gust);
         float k = t * t * h;
-        wp.xz += windDir * push * k * 0.9;
+        wp.xz += windDir * push * k * 0.9 * uWind;
         wp.y -= push * abs(push) * t * h * 0.16;
         vWPos = wp;
         vT = t;
@@ -431,6 +437,7 @@ function buildFlowers(rand, avoided) {
       uFogDensity: { value: FOG_DENSITY },
       uCamPos: { value: new THREE.Vector3() },
       uTint: { value: new THREE.Color(1, 1, 1) },
+      uWind: { value: 1 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aOffset;
@@ -439,6 +446,7 @@ function buildFlowers(rand, avoided) {
       attribute vec3 color;
       attribute float aPetal;
       uniform float uTime;
+      uniform float uWind;
       varying vec3 vCol;
       varying vec3 vTint;
       varying float vPetal;
@@ -455,7 +463,7 @@ function buildFlowers(rand, avoided) {
                    + sin(uTime * 3.0 + aData.z * 1.7 + wp.x * 0.9 - wp.z * 0.8) * 0.22;
         vec2 windDir = vec2(0.78, 0.62);
         float t = clamp(position.y, 0.0, 1.15);
-        wp.xz += windDir * sway * (0.35 + 0.65 * gust) * t * t * 0.26;
+        wp.xz += windDir * sway * (0.35 + 0.65 * gust) * t * t * 0.26 * uWind;
         vCol = color;
         vTint = aTint;
         vPetal = aPetal;
@@ -879,10 +887,12 @@ function buildTreesAndBushes(rand) {
       uFogDensity: { value: FOG_DENSITY },
       uCamPos: { value: new THREE.Vector3() },
       uTint: { value: new THREE.Color(1, 1, 1) },
+      uWind: { value: 1 },
     },
     vertexShader: /* glsl */ `
       attribute vec2 aUv;
       uniform float uTime;
+      uniform float uWind;
       varying vec2 vUv;
       varying vec3 vWPos;
       varying vec3 vN;
@@ -900,7 +910,7 @@ function buildTreesAndBushes(rand) {
         vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
         // slow canopy sway
         float sway = sin(uTime * 0.8 + instanceMatrix[3].x * 0.33 + instanceMatrix[3].z * 0.27);
-        wp.xz += vec2(0.78, 0.62) * sway * 0.055 * (wp.y * 0.25);
+        wp.xz += vec2(0.78, 0.62) * sway * 0.055 * (wp.y * 0.25) * uWind;
         wp.y += sin(uTime * 1.7 + phase) * 0.012;
         vUv = aUv;
         vWPos = wp.xyz;
@@ -1084,6 +1094,212 @@ function buildFireflies(rand) {
 }
 
 // --------------------------------------------------------------------------
+//  Weather: rain streaks, ground splash rings and sunbeam shafts
+// --------------------------------------------------------------------------
+function buildRain() {
+  const N = 3400;
+  const pos = new Float32Array(N * 2 * 3); // positions are computed in the shader
+  const seed = new Float32Array(N * 2 * 4);
+  const tip = new Float32Array(N * 2);
+  for (let i = 0; i < N; i++) {
+    const sx = Math.random() * 2 - 1;
+    const sz = Math.random() * 2 - 1;
+    const ph = Math.random();
+    for (let k = 0; k < 2; k++) {
+      const j = i * 2 + k;
+      seed[j * 4] = sx; seed[j * 4 + 1] = sz; seed[j * 4 + 2] = ph; seed[j * 4 + 3] = k;
+      tip[j] = k;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
+  geo.setAttribute('aTip', new THREE.BufferAttribute(tip, 1));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uAmount: { value: 0 },
+      uStorm: { value: 0 },
+      uCam: { value: new THREE.Vector3() },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 aSeed;
+      attribute float aTip;
+      uniform float uTime;
+      uniform float uAmount;
+      uniform float uStorm;
+      uniform vec3 uCam;
+      varying float vA;
+      void main() {
+        const float BOX = 20.0;   // half-width of the rain curtain around the camera
+        const float H = 16.0;     // vertical wrap height
+        float speed = mix(10.5, 17.0, uStorm) * (0.85 + 0.3 * fract(aSeed.z * 7.0));
+        float fall = fract(aSeed.z + uTime * speed / H);
+        float y = H * (1.0 - fall);                 // 0..H above the curtain base
+        float slant = mix(0.14, 0.55, uStorm);
+        float len = mix(0.62, 1.1, uStorm) * (0.8 + 0.4 * fract(aSeed.z * 13.0));
+        vec2 base = uCam.xz + aSeed.xy * BOX;
+        float sway = sin(uTime * 0.7 + aSeed.z * 21.0) * 0.35 * uStorm;
+        float hgt = (uCam.y - 5.5) + y;             // world height of the drop's lower end
+        vec3 p;
+        p.x = base.x + slant * (H - y) * 0.42 + sway + aTip * slant * len * 0.9;
+        p.z = base.y + slant * (H - y) * 0.2;
+        p.y = hgt + aTip * len;
+        // fade drops very close to the lens; brighter at the head of the streak
+        float dist = distance(p, uCam);
+        vA = uAmount * (0.42 + 0.58 * aTip) * smoothstep(0.6, 2.2, dist);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uAmount;
+      varying float vA;
+      void main() {
+        float a = clamp(vA * 0.72, 0.0, 0.85);
+        gl_FragColor = vec4(vec3(0.86, 0.92, 1.0) * (0.82 + 0.25 * uAmount), a);
+      }
+    `,
+  });
+  const mesh = new THREE.LineSegments(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.name = 'Rain';
+  mesh.renderOrder = 4;
+  return mesh;
+}
+
+function buildSplashes(rand) {
+  const N = 190;
+  const pos = [];
+  const seed = [];
+  for (let i = 0; i < N; i++) {
+    const r = 3.0 + Math.sqrt(rand()) * 10.2;
+    const a = rand() * TAU;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    pos.push(x, groundHeight(x, z) + 0.20, z); // just above the grass tips
+    seed.push(rand(), rand(), 0.6 + rand() * 0.8);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 3));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uAmount: { value: 0 },
+      uPixelRatio: { value: 1 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aSeed;
+      uniform float uTime;
+      uniform float uAmount;
+      uniform float uPixelRatio;
+      varying float vLife;
+      varying float vA;
+      void main() {
+        float period = 0.5 + aSeed.z * 0.45;
+        float life = fract(uTime / period + aSeed.x * 9.0);
+        vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);
+        float dist = max(0.6, -mv.z);
+        gl_PointSize = min((0.10 + 0.36 * life) * uPixelRatio * 520.0 / dist, 34.0 * uPixelRatio);
+        vLife = life;
+        vA = uAmount * smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.55, 1.0, life)) * smoothstep(1.6, 4.6, dist);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying float vLife;
+      varying float vA;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float d = length(c) * 2.0;                 // 0 centre → 1 edge
+        float rad = 0.2 + 0.68 * vLife;            // ring grows with age
+        float ring = smoothstep(rad - 0.17, rad, d) * (1.0 - smoothstep(rad, rad + 0.16, d));
+        float a = ring * vA * 0.55;
+        gl_FragColor = vec4(vec3(0.90, 0.95, 1.0), a);
+      }
+    `,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.visible = false;
+  pts.name = 'RainSplashes';
+  pts.renderOrder = 3;
+  return pts;
+}
+
+function buildBeams() {
+  // two parallel shafts of warm light (they share one material and orientation)
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+    uniforms: {
+      uBeam: { value: 0 },
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color('#ffc66e') },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWPos;
+      varying vec3 vN;
+      varying float vH;
+      varying float vAng;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWPos = wp.xyz;
+        vN = normalize(mat3(modelMatrix) * normal);
+        vH = position.y;
+        vAng = atan(position.x, position.z);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uBeam;
+      uniform float uTime;
+      uniform vec3 uColor;
+      varying vec3 vWPos;
+      varying vec3 vN;
+      varying float vH;
+      varying float vAng;
+      void main() {
+        vec3 V = normalize(cameraPosition - vWPos);
+        // soft body: brightest through the middle of the shaft, fading to nothing at its edges
+        float facing = abs(dot(normalize(vN), V));
+        float body = pow(facing, 1.35);
+        float rim = pow(1.0 - facing, 3.5);
+        float vert = smoothstep(0.0, 1.5, vH) * (1.0 - smoothstep(5.5, 15.0, vH));
+        float motes = 0.76 + 0.24 * sin(vWPos.y * 1.1 - uTime * 0.45 + vAng * 3.0 + vWPos.x * 1.7);
+        float a = (body * 0.85 + rim * 0.20) * vert * motes * uBeam * 0.52;
+        gl_FragColor = vec4(uColor * (0.88 + 0.3 * facing) * a, a);
+      }
+    `,
+  });
+  const group = new THREE.Group();
+  group.name = 'Sunbeams';
+  const mk = (rTop, rBot, x, z) => {
+    const g = new THREE.CylinderGeometry(rTop, rBot, 18, 30, 6, true);
+    g.translate(0, 9, 0);
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(x, 0, z);
+    m.frustumCulled = false;
+    m.renderOrder = 6;
+    group.add(m);
+    return m;
+  };
+  mk(4.6, 2.0, 0, 0);       // over the idol
+  mk(2.9, 1.1, 2.9, 1.3);   // a second, narrower shaft off to one side
+  group.visible = false;
+  return { group, mat };
+}
+
+// --------------------------------------------------------------------------
 //  Assemble the world
 // --------------------------------------------------------------------------
 export function createWorld(scene, renderer, stoneMaps) {
@@ -1231,6 +1447,17 @@ export function createWorld(scene, renderer, stoneMaps) {
   scene.add(motes);
   const fireflies = buildFireflies(rand);
   scene.add(fireflies);
+  // weather pieces (hidden until a miracle calls for them)
+  const rain = buildRain();
+  scene.add(rain);
+  const splashes = buildSplashes(rand);
+  scene.add(splashes);
+  const beams = buildBeams();
+  scene.add(beams.group);
+  const flashLight = new THREE.DirectionalLight('#cdd8ff', 0); // lightning, no shadows
+  flashLight.position.set(20, 30, 14);
+  scene.add(flashLight);
+  scene.add(flashLight.target);
 
   const allObstacles = avoided.concat(obstacles);
   // worn resting spots where the two sitters settle (kept short so they stay visible)
@@ -1242,55 +1469,121 @@ export function createWorld(scene, renderer, stoneMaps) {
   // step around them, but a person can simply walk over them.
   const walkObstacles = allObstacles.slice(N_SLABS);
 
-  // ---- time of day ----
-  // Applies a sample from daylight.js: sky palette, stars + moon, key light
-  // (sun by day, moon by night), ambient rig, fog, foliage tint and fireflies.
+  // ---- time of day + weather ----
+  // Applies a sample from daylight.js (sky palette, stars + moon, key light —
+  // sun by day, moon by night — ambient rig, fog, foliage tint) blended with
+  // the weather channels: rain & storm wash the sky grey and dim the sun,
+  // a sunbeam warms and brightens everything.
   const tintMats = [grass.material, flowers.material, leaves.material];
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const beamDir = new THREE.Vector3(0, 1, 0);
   let nightLevel = 0;
-  function setDaylight(s) {
+  let sample = null;
+  const wx = { rain: 0, storm: 0, beam: 0, flash: 0, flashDir: new THREE.Vector3(0.3, 0.8, 0.5).normalize() };
+
+  const cc = (h) => new THREE.Color(h);
+  const PAL = {
+    rain: { horizon: cc('#a4b1c0'), mid: cc('#7f8ea3'), zenith: cc('#586780'), sunCol: cc('#c3ccd6'), cloudLight: cc('#d3dae2'), cloudShade: cc('#798595') },
+    storm: { horizon: cc('#6c788a'), mid: cc('#536079'), zenith: cc('#38465e'), sunCol: cc('#000000'), cloudLight: cc('#98a3b4'), cloudShade: cc('#48536a') },
+    beam: { horizon: cc('#ffe0a8'), mid: cc('#d8c9c0'), zenith: cc('#8aa4cc'), sunCol: cc('#ffd27a'), cloudLight: cc('#fff0d2'), cloudShade: cc('#e0c3b2') },
+    rainFog: cc('#98a5b4'), stormFog: cc('#5f6b7c'), beamFog: cc('#f6d6a4'),
+    rainTint: cc('#c4ccd6'), stormTint: cc('#9aa2b4'), beamTint: cc('#fff0d8'),
+    beamSun: cc('#ffc870'), white: cc('#ffffff'),
+  };
+  const SKY_UNIFORMS = [
+    ['horizon', 'uHorizon'], ['mid', 'uMid'], ['zenith', 'uZenith'],
+    ['sunCol', 'uSunColor'], ['cloudLight', 'uCloudLight'], ['cloudShade', 'uCloudShade'],
+  ];
+  const c1 = new THREE.Color(), c2 = new THREE.Color(), cTint = new THREE.Color();
+
+  function applyLook() {
+    if (!sample) return;
+    const s = sample;
+    const overcast = Math.min(1, wx.rain * 0.94 + wx.storm * 0.06);
+    const storm = wx.storm, beam = wx.beam, nk = s.night;
     const u = sky.uniforms;
+
     u.uSunDir.value.copy(s.sunDir);
     u.uMoonDir.value.copy(s.moonDir);
-    u.uMoonVis.value = s.moonVis;
-    u.uStars.value = s.stars;
-    u.uHorizon.value.copy(s.sky.horizon);
-    u.uMid.value.copy(s.sky.mid);
-    u.uZenith.value.copy(s.sky.zenith);
-    u.uSunColor.value.copy(s.sky.sunCol);
-    u.uCloudLight.value.copy(s.sky.cloudLight);
-    u.uCloudShade.value.copy(s.sky.cloudShade);
+    u.uStars.value = s.stars * (1 - 0.93 * overcast);
+    u.uMoonVis.value = s.moonVis * (1 - 0.9 * overcast);
 
-    scene.fog.color.copy(s.fogColor);
-    scene.fog.density = s.fogDensity;
-    scene.background.copy(s.fogColor);
-    scene.environmentIntensity = s.envIntensity;
+    // --- sky colours (kept dark at night: the rain palette is dimmed by night) ---
+    for (const [k, uName] of SKY_UNIFORMS) {
+      const out = u[uName].value;
+      out.copy(s.sky[k]);
+      c1.copy(PAL.rain[k]).multiplyScalar(1 - 0.84 * nk);
+      out.lerp(c1, overcast * 0.94);
+      c1.copy(PAL.storm[k]).multiplyScalar(1 - 0.80 * nk);
+      out.lerp(c1, storm * 0.72);
+      c1.copy(PAL.beam[k]).multiplyScalar(1 - 0.55 * nk);
+      out.lerp(c1, beam * 0.5);
+    }
 
-    // key light: clamp its elevation a little so dawn/dusk shadows stay stable
+    // --- fog & background ---
+    c2.copy(s.fogColor);
+    c1.copy(PAL.rainFog).multiplyScalar(1 - 0.82 * nk); c2.lerp(c1, overcast * 0.94);
+    c1.copy(PAL.stormFog).multiplyScalar(1 - 0.78 * nk); c2.lerp(c1, storm * 0.72);
+    c1.copy(PAL.beamFog).multiplyScalar(1 - 0.5 * nk); c2.lerp(c1, beam * 0.4);
+    scene.fog.color.copy(c2);
+    scene.background.copy(c2);
+    scene.fog.density = s.fogDensity + overcast * 0.0038 + storm * 0.0036 - beam * 0.0012;
+
+    // --- key light (softened by cloud, warmed by a sunbeam) ---
     const key = s.keyDir;
     const ky = Math.max(key.y, 0.1);
     const hl = Math.hypot(key.x, key.z) || 1e-4;
     const hk = Math.sqrt(Math.max(0.0001, 1 - ky * ky)) / hl;
     sun.position.set(key.x * hk * 46, ky * 46, key.z * hk * 46);
-    sun.color.copy(s.keyColor);
-    sun.intensity = s.keyIntensity;
+    sun.color.copy(s.keyColor).lerp(PAL.beamSun, beam * 0.32 * (1 - 0.5 * nk));
+    sun.intensity = s.keyIntensity * Math.max(0, 1 - 0.68 * overcast - 0.15 * storm) * (1 + 0.18 * beam);
 
     hemi.color.copy(s.hemiSky);
     hemi.groundColor.copy(s.hemiGround);
-    hemi.intensity = s.hemiIntensity;
+    hemi.intensity = s.hemiIntensity * (1 - 0.14 * overcast - 0.12 * storm + 0.05 * beam);
     fill.color.copy(s.fillColor);
-    fill.intensity = s.fillIntensity;
+    fill.intensity = s.fillIntensity * (1 - 0.22 * overcast + 0.05 * beam);
     bounce.color.copy(s.bounceColor);
-    bounce.intensity = s.bounceIntensity;
+    bounce.intensity = s.bounceIntensity * (1 - 0.35 * overcast + 0.12 * beam);
+    scene.environmentIntensity = s.envIntensity * (1 - 0.22 * overcast + 0.08 * beam);
 
+    // --- unlit foliage: tint, fog, wind sway ---
+    cTint.copy(PAL.white)
+      .lerp(PAL.rainTint, overcast * 0.85)
+      .lerp(PAL.stormTint, storm * 0.72)
+      .lerp(PAL.beamTint, beam * 0.8);
+    const wind = 1 + 1.5 * storm + 0.25 * wx.rain + 0.15 * beam;
     for (const m of tintMats) {
-      m.uniforms.uTint.value.copy(s.foliage);
-      m.uniforms.uFogColor.value.copy(s.fogColor);
-      m.uniforms.uFogDensity.value = s.fogDensity;
+      m.uniforms.uTint.value.copy(s.foliage).multiply(cTint);
+      m.uniforms.uFogColor.value.copy(scene.fog.color);
+      m.uniforms.uFogDensity.value = scene.fog.density;
+      m.uniforms.uWind.value = wind;
     }
     leaves.material.uniforms.uSunDir.value.copy(s.keyDir);
-    motes.material.uniforms.uNight.value = s.night;
-    fireflies.material.uniforms.uNight.value = s.night;
-    nightLevel = s.night;
+    motes.material.uniforms.uNight.value = Math.max(nk, overcast * 0.9);
+    fireflies.material.uniforms.uNight.value = nk * (1 - 0.92 * overcast);
+
+    // --- sunbeam shafts follow the sky's key light at a steep, painterly angle ---
+    beamDir.set(key.x, Math.max(key.y, 0.62), key.z).normalize();
+    beams.group.quaternion.setFromUnitVectors(upVec, beamDir);
+    beams.group.position.set(0, 0.12, 0);
+
+    nightLevel = nk;
+  }
+
+  function setDaylight(s) {
+    sample = s;
+    applyLook();
+  }
+
+  /** Push the animated weather channels (rain, storm, beam, flash…) into the world. */
+  function setWeather(w) {
+    wx.rain = w.rain || 0;
+    wx.storm = w.storm || 0;
+    wx.beam = w.beam || 0;
+    wx.flash = w.flash || 0;
+    if (w.flashDir) wx.flashDir.copy(w.flashDir);
+    applyLook();
   }
 
   function update(dt, time, camera) {
@@ -1307,11 +1600,41 @@ export function createWorld(scene, renderer, stoneMaps) {
     fireflies.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     // the sky follows the camera so the horizon never slides
     sky.mesh.position.copy(camera.position);
+
+    // ---- weather layers ----
+    const showRain = wx.rain > 0.012;
+    rain.visible = showRain;
+    if (showRain) {
+      const ru = rain.material.uniforms;
+      ru.uTime.value = time;
+      ru.uAmount.value = wx.rain * (0.8 + 0.4 * wx.storm);
+      ru.uStorm.value = wx.storm;
+      ru.uCam.value.copy(camera.position);
+    }
+    const showSplash = wx.rain > 0.02;
+    splashes.visible = showSplash;
+    if (showSplash) {
+      const su = splashes.material.uniforms;
+      su.uTime.value = time;
+      su.uAmount.value = wx.rain;
+      su.uPixelRatio.value = renderer.getPixelRatio();
+    }
+    const showBeam = wx.beam > 0.008;
+    beams.group.visible = showBeam;
+    if (showBeam) {
+      beams.mat.uniforms.uBeam.value = wx.beam;
+      beams.mat.uniforms.uTime.value = time;
+    }
+    // lightning flash: a short, bright sky + a shadowless light
+    flashLight.intensity = wx.flash * 7.5;
+    if (wx.flash > 0.002) flashLight.position.copy(wx.flashDir).multiplyScalar(40);
+    sky.uniforms.uFlash.value = wx.flash;
   }
 
   return {
     update,
     setDaylight,
+    setWeather,
     groundHeight,
     obstacles: allObstacles,
     walkObstacles, // solid things only (no stepping stones) — used by the avatar
@@ -1327,7 +1650,12 @@ export function createWorld(scene, renderer, stoneMaps) {
     leaves,
     motes,
     fireflies,
+    rain,
+    splashes,
+    beams,
+    flashLight,
     avoided,
     get night() { return nightLevel; },
+    get weather() { return wx; },
   };
 }

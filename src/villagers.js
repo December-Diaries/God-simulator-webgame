@@ -51,6 +51,13 @@ const DEFAULT_CLEARANCE = 2.8;
 // yaw that points a villager along a horizontal direction (dx, dz) is atan2(dx, dz).
 const FACE = 0;
 
+// Path re-planning manners: a walker that stops making progress toward its next
+// waypoint (blocked, or circling someone who stands on its errand) first stops
+// and looks at what is in the way, and only after BLOCK_CONFIRM seconds of
+// standing there confirmed that the route is blocked does it ask for another one.
+const NO_PROGRESS = 0.5;   // seconds without getting ≥ 4 cm closer before stopping to look
+const BLOCK_CONFIRM = 0.7; // seconds of standing still before re-routing
+
 // resting spots for the two sitters (off to the side of the clearing)
 const SIT_SPOTS = [
   { x: -4.6, z: 3.3, yaw: 2.192 },  // looking toward the idol
@@ -203,8 +210,13 @@ export async function loadVillagers({ world, scene, seed = 7, idolField = null }
       this.path = null;
       this.pathI = 0;
       this.navGoal = null;
-      this.planT = 0;
-      this.planAt = { x: 0, z: 0 };
+      this.walkClipActive = null;
+      this.blockedT = 0; // seconds spent standing still, confirming a blockage
+      this.paused = false; // stopped to see whether the way is really blocked
+      this.repaths = 0;
+      this.wpIdx = -1; // waypoint the progress probe refers to
+      this.wpBestD = Infinity; // closest we have been to it so far
+      this.wpT = 0; // seconds since that distance last improved
 
       // starting placement: scattered around the meadow edge
       const a = rand() * TAU;
@@ -229,31 +241,30 @@ export async function loadVillagers({ world, scene, seed = 7, idolField = null }
       this.gaitTS = timeScale; // base clip speed; update() scales it by real ground speed
       this.gait = 1;
       this.lastCheck = { x: this.pos.x, z: this.pos.z };
+      this.walkClipActive = clip;
+      this.blockedT = 0;
+      this.paused = false;
+      this.wpIdx = -1; this.wpBestD = Infinity; this.wpT = 0;
       this.planPath();
       this.anim.play(clip, { fade: 0.24, timeScale });
     }
 
     // Route around the static solids and the player's pilgrim. If the pilgrim
     // is standing on the goal, aim for the nearest free spot next to it.
+    // Called when an errand starts, and again only after we have stopped and
+    // confirmed that the current way is really blocked.
     planPath() {
       if (!this.goal) return;
-      this.planT = 0;
-      this.planAt.x = this.pos.x; this.planAt.z = this.pos.z;
       const res = nav.findPath(this.pos.x, this.pos.z, this.goal.x, this.goal.z, blockers);
       this.path = res.points;
       this.pathI = 0;
       this.navGoal = res.goal;
       this.pathBlocked = !!res.blocked;
+      this.wpIdx = -1; this.wpBestD = Infinity; this.wpT = 0;
     }
 
-    // Is the pilgrim close enough to us or our errand that the route may need updating?
-    pilgrimNear(goal, range = 6.0) {
-      for (let i = 0; i < blockers.length; i++) {
-        const b = blockers[i];
-        if (Math.hypot(b.x - this.pos.x, b.z - this.pos.z) < range) return true;
-        if (goal && Math.hypot(b.x - goal.x, b.z - goal.z) < range) return true;
-      }
-      return false;
+    playWalk() {
+      this.anim.play(this.walkClipActive || this.walkClip, { fade: 0.22, timeScale: this.gaitTS || 1 });
     }
 
     pickWanderPoint() {
@@ -365,48 +376,79 @@ export async function loadVillagers({ world, scene, seed = 7, idolField = null }
         const gdx = goal.x - this.pos.x, gdz = goal.z - this.pos.z;
         const dist = Math.hypot(gdx, gdz);
         const arrive = this.state === 'toPray' ? 0.1 : 0.22;
-        // The pilgrim moves: re-route while it is anywhere near us or our goal.
-        // (Also retry sooner if we have been pinned against something.)
-        this.planT += dt;
-        if (this.planT > 0.55 && this.pilgrimNear(goal) && this.stuck < 2.5) this.planPath();
         if (dist > arrive) {
-          moving = true;
-          // follow the planned waypoints (the last one is the goal itself)
-          let tx = goal.x, tz = goal.z;
-          if (this.path && this.path.length) {
-            while (this.pathI < this.path.length - 1) {
-              const wp = this.path[this.pathI];
-              if (Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < 0.34) this.pathI++;
-              else break;
+          if (this.paused) {
+            // We stopped because the way looked blocked. Wait a moment, watching
+            // whatever is in the way — only when we are sure do we look for
+            // another path.
+            this.blockedT += dt;
+            if (this.blockedT >= BLOCK_CONFIRM) {
+              this.paused = false;
+              this.blockedT = 0;
+              this.repaths++;
+              this.planPath(); // a fresh route around the pilgrim / whatever blocks us
+              this.playWalk();
             }
-            const wp = this.path[Math.min(this.pathI, this.path.length - 1)];
-            tx = wp.x; tz = wp.z;
+          } else {
+            moving = true;
+            // follow the planned waypoints (the last one is the goal itself)
+            let tx = goal.x, tz = goal.z;
+            if (this.path && this.path.length) {
+              while (this.pathI < this.path.length - 1) {
+                const wp = this.path[this.pathI];
+                if (Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < 0.34) this.pathI++;
+                else break;
+              }
+              const wp = this.path[Math.min(this.pathI, this.path.length - 1)];
+              tx = wp.x; tz = wp.z;
+            }
+            // progress probe toward the waypoint we are heading for
+            const wi = this.path ? Math.min(this.pathI, this.path.length - 1) : 0;
+            if (wi !== this.wpIdx) { this.wpIdx = wi; this.wpBestD = Infinity; this.wpT = 0; }
+            const sx = tx - this.pos.x, sz = tz - this.pos.z;
+            const sd = Math.hypot(sx, sz) || 1e-4;
+            const nomSpeed = this.speed * (this.state === 'toPray' ? 1.08 : 1);
+            const step = Math.min(sd, nomSpeed * dt);
+            const ox = this.pos.x, oz = this.pos.z;
+            let nx = ox + (sx / sd) * step;
+            let nz = oz + (sz / sd) * step;
+            // local safety net: keep clear of trees / stones / the plinth / the pilgrim
+            const push = this.avoid(nx, nz);
+            if (push) { nx += push.x * dt; nz += push.z * dt; }
+            this.pos.x = nx;
+            this.pos.z = nz;
+            // Always face the way we are actually travelling, so a villager that is
+            // sliding around an obstacle turns to walk around it instead of
+            // moonwalking backwards. With no real displacement, face the errand.
+            const mx = nx - ox, mz = nz - oz, mm = Math.hypot(mx, mz);
+            if (mm > Math.min(step * 0.25, 0.006)) this.targetYaw = Math.atan2(mx, mz);
+            else this.faceTowards(tx, tz);
+            // match foot cadence to the ground speed (steering can slow us or slide us)
+            const g = clamp((mm / Math.max(dt, 1e-4)) / (nomSpeed || 0.8), 0.55, 1.75);
+            this.gait = damp(this.gait ?? 1, g, 8, dt);
+            if (this.anim.current && this.anim.currentName.startsWith('Walk')) {
+              this.anim.current.setEffectiveTimeScale((this.gaitTS || 1) * this.gait);
+            }
+            // Not getting any closer to our waypoint (someone is in the way, or
+            // we are being deflected around a person standing on our errand)?
+            // Don't dodge on a whim: stop, look at what's in the way, and only
+            // re-route once we are sure.
+            const dWp = Math.hypot(tx - this.pos.x, tz - this.pos.z);
+            if (dWp < this.wpBestD - 0.04) {
+              this.wpBestD = dWp;
+              this.wpT = 0;
+            } else {
+              this.wpT += dt;
+              if (step > 0.004 && mm < step * 0.3) this.wpT += dt * 0.8; // a dead stop counts faster
+              if (this.wpT > NO_PROGRESS) {
+                this.paused = true;
+                this.blockedT = 0;
+                this.faceTowards(tx, tz); // look straight at what's blocking the way
+                this.anim.play('Idle', { fade: 0.2, timeScale: 1 });
+              }
+            }
           }
-          const sx = tx - this.pos.x, sz = tz - this.pos.z;
-          const sd = Math.hypot(sx, sz) || 1e-4;
-          const nomSpeed = this.speed * (this.state === 'toPray' ? 1.08 : 1);
-          const step = Math.min(sd, nomSpeed * dt);
-          const ox = this.pos.x, oz = this.pos.z;
-          let nx = ox + (sx / sd) * step;
-          let nz = oz + (sz / sd) * step;
-          // local safety net: keep clear of trees / stones / the plinth / the pilgrim
-          const push = this.avoid(nx, nz);
-          if (push) { nx += push.x * dt; nz += push.z * dt; }
-          this.pos.x = nx;
-          this.pos.z = nz;
-          // Always face the way we are actually travelling, so a villager that is
-          // sliding around an obstacle turns to walk around it instead of
-          // moonwalking backwards. With no real displacement, face the errand.
-          const mx = nx - ox, mz = nz - oz, mm = Math.hypot(mx, mz);
-          if (mm > Math.min(step * 0.25, 0.006)) this.targetYaw = Math.atan2(mx, mz);
-          else this.faceTowards(tx, tz);
-          // match foot cadence to the ground speed (steering can slow us or slide us)
-          const g = clamp((mm / Math.max(dt, 1e-4)) / (nomSpeed || 0.8), 0.55, 1.75);
-          this.gait = damp(this.gait ?? 1, g, 8, dt);
-          if (this.anim.current && this.anim.currentName.startsWith('Walk')) {
-            this.anim.current.setEffectiveTimeScale((this.gaitTS || 1) * this.gait);
-          }
-          // if the path is blocked for a while (no real progress), give up gracefully
+          // No real progress for a good while → give up gracefully (last resort)
           this.stuck += dt;
           if (Math.hypot(this.pos.x - this.lastCheck.x, this.pos.z - this.lastCheck.z) > 0.3) {
             this.lastCheck.x = this.pos.x;
@@ -415,12 +457,17 @@ export async function loadVillagers({ world, scene, seed = 7, idolField = null }
           }
           if (this.stuck > 4.0) {
             this.stuck = 0;
+            this.paused = false;
+            this.blockedT = 0;
             if (this.state === 'toPray') { this.slot = null; this.beginPraying(true); }
             else this.startWander();
           }
         } else {
           // arrived
           this.stuck = 0;
+          this.paused = false;
+          this.blockedT = 0;
+          this.wpIdx = -1; this.wpBestD = Infinity; this.wpT = 0;
           this.path = null;
           this.navGoal = null;
           if (this.state === 'toPray') {

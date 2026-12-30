@@ -22,6 +22,8 @@ const FinishShader = {
     uContrast: { value: 1.045 },
     uPrayer: { value: 0.0 },
     uNight: { value: 0.0 },
+    uRain: { value: 0.0 },
+    uFlash: { value: 0.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -43,6 +45,8 @@ const FinishShader = {
     uniform float uContrast;
     uniform float uPrayer;
     uniform float uNight;
+    uniform float uRain;
+    uniform float uFlash;
     varying vec2 vUv;
 
     float hash12(vec2 p) {
@@ -87,6 +91,9 @@ const FinishShader = {
       col *= mix(vec3(1.0), vec3(1.05, 1.005, 0.93), uPrayer);
       // night: gently cool and deepen the grade
       col *= mix(vec3(1.0), vec3(0.93, 0.975, 1.075), uNight);
+      // rain: pull a little colour out and cool the light, like a wet afternoon
+      float lr = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(col, mix(vec3(lr), col, 0.86) * vec3(0.965, 0.99, 1.03), uRain * 0.55);
 
       // gentle S-curve contrast
       col = (col - 0.5) * uContrast + 0.5;
@@ -95,6 +102,8 @@ const FinishShader = {
       col = mix(vec3(luma), col, uSat);
       // lift the blacks a hair so shadows stay milky and soft
       col = col * 0.975 + 0.025;
+      // lightning: a brief cool-white wash over the whole frame
+      col += vec3(0.60, 0.68, 0.88) * uFlash * 0.045;
       // clamp overshoot softly
       col = clamp(col, 0.0, 1.0);
       col = col * col * (3.0 - 2.0 * col) * 0.10 + col * 0.90;
@@ -164,12 +173,17 @@ export function createPost(renderer, scene, camera, opts = {}) {
       bloom.setSize(pw, ph);
       finish.uniforms.uResolution.value.set(pw, ph);
     },
-    render(dt, time, prayer = 0, night = 0) {
+    render(dt, time, prayer = 0, night = 0, fx = null) {
+      const rain = fx ? fx.rain || 0 : 0;
+      const beam = fx ? fx.beam || 0 : 0;
+      const flash = fx ? fx.flash || 0 : 0;
       finish.uniforms.uTime.value = time;
       finish.uniforms.uPrayer.value = prayer;
       finish.uniforms.uNight.value = night;
-      // subtle breathing of bloom strength with prayer; embers and fireflies glow wider at night
-      bloom.strength = (opts.bloomStrength ?? 0.17) + prayer * 0.1 + night * 0.055;
+      finish.uniforms.uRain.value = rain;
+      finish.uniforms.uFlash.value = flash;
+      // subtle breathing of bloom with prayer; embers glow wider at night, a sunbeam or bolt glares
+      bloom.strength = (opts.bloomStrength ?? 0.17) + prayer * 0.1 + night * 0.055 + rain * 0.015 + beam * 0.075 + flash * 0.12;
       if (post.enabled) composer.render(dt);
       else renderer.render(scene, camera);
     },

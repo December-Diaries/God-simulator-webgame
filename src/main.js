@@ -11,6 +11,7 @@ import { Soundscape } from './audio.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
 import { DAY_LENGTH, START_TOD, makeDaylightSample, sampleDaylight } from './daylight.js';
+import { createFaithWeather, MIRACLES, MIRACLE_ORDER, START_FAITH } from './weather.js';
 import { clamp, lerp } from './util.js';
 
 const params = new URLSearchParams(location.search);
@@ -32,6 +33,11 @@ const flashEl = document.getElementById('flash');
 const prayerNote = document.getElementById('prayer-note');
 const prayerText = document.getElementById('prayer-text');
 const todLabel = document.getElementById('tod-label');
+const powersEl = document.getElementById('powers');
+const faithNumEl = document.getElementById('faith-num');
+const faithFillEl = document.getElementById('faith-fill');
+const faithBarEl = document.getElementById('faith-bar');
+const weatherStateEl = document.getElementById('weather-state');
 const fatalEl = document.getElementById('fatal');
 
 // clock: `?tod=` starting hour (0..24), `?day=` seconds per full day (0 freezes time)
@@ -126,6 +132,85 @@ async function boot() {
     }
   };
 
+  // ---------------- faith & weather miracles ----------------
+  const faithWx = createFaithWeather({ faith: params.has('faith') ? Number(params.get('faith')) : START_FAITH });
+  faithWx.onLightning = (dir, delay, strength) => { sound.thunder(strength, delay); };
+  // `?weather=rain|storm|sunbeam` starts a weather immediately (good for stills)
+  if (params.has('weather')) faithWx.setWeatherInstant(params.get('weather'), true);
+
+  const wxButtons = {};
+  document.querySelectorAll('.weather-btn').forEach((b) => {
+    wxButtons[b.dataset.weather] = b;
+    b.addEventListener('click', () => { castWeather(b.dataset.weather); b.blur(); });
+  });
+
+  /** Spend faith on a weather miracle. Returns true when it took. */
+  function castWeather(type) {
+    const m = MIRACLES[type];
+    if (!m) return false;
+    if (!hud.classList.contains('visible')) return false;
+    if (!faithWx.cast(type)) {
+      // not enough faith: the meter gives a little shake
+      if (powersEl) {
+        powersEl.classList.remove('deny');
+        void powersEl.offsetWidth;
+        powersEl.classList.add('deny');
+      }
+      return false;
+    }
+    // a chime to announce the miracle (rain: soft falling thirds; sunbeam: bright lift; storm: low bell)
+    if (type === 'rain') { sound.chime(3, 0.42, 0, 0.7); sound.chime(4, 0.32, 0.15, 0.6); }
+    else if (type === 'sunbeam') { sound.chime(5, 0.46, -0.15, 1.0); sound.chime(8, 0.4, 0.2, 1.0); }
+    else { sound.chime(0, 0.52, 0, 0.5); sound.chime(0, 0.36, -0.25, 0.4); }
+    if (powersEl) {
+      powersEl.classList.remove('spent');
+      void powersEl.offsetWidth;
+      powersEl.classList.add('spent');
+      setTimeout(() => powersEl.classList.remove('spent'), 900);
+    }
+    updatePowersHud();
+    return true;
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (!veil.classList.contains('hidden')) return; // not on the title veil
+    const idx = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+    if (idx < 0) return;
+    if (castWeather(MIRACLE_ORDER[idx])) e.preventDefault();
+  });
+
+  const powerCache = { faith: -1, state: '', charging: null };
+  function updatePowersHud() {
+    if (NO_HUD || !powersEl) return;
+    const st = faithWx.state;
+    const f = Math.floor(st.faith + 1e-6);
+    if (f !== powerCache.faith) {
+      powerCache.faith = f;
+      if (faithNumEl) faithNumEl.textContent = String(f);
+      if (faithFillEl) faithFillEl.style.width = Math.round((st.faith / st.max) * 100) + '%';
+      if (faithBarEl) faithBarEl.setAttribute('aria-valuenow', String(f));
+    }
+    for (const type of MIRACLE_ORDER) {
+      const b = wxButtons[type];
+      if (!b) continue;
+      const afford = st.faith >= MIRACLES[type].cost;
+      if (b.disabled !== !afford) b.disabled = !afford;
+      const act = st.weather === type;
+      if (b.classList.contains('active') !== act) {
+        b.classList.toggle('active', act);
+        b.setAttribute('aria-pressed', act ? 'true' : 'false');
+      }
+    }
+    const charging = st.lastGain > 0.0005;
+    if (charging !== powerCache.charging) { powerCache.charging = charging; powersEl.classList.toggle('charging', charging); }
+    const stateTxt = st.weather === 'clear' ? 'clear skies' : `${MIRACLES[st.weather].verb} \u00b7 ${Math.max(0, Math.ceil(st.timeLeft))}s`;
+    if (stateTxt !== powerCache.state) {
+      powerCache.state = stateTxt;
+      if (weatherStateEl) weatherStateEl.textContent = stateTxt;
+    }
+  }
+
   // ---------------- modes: god's-eye orbit <-> walking the meadow ----------------
   let mode = 'god';
   let hintTimer = 0;
@@ -191,12 +276,17 @@ async function boot() {
   const daytime = makeDaylightSample();
   const HOME = { az: rig.home.az, el: rig.home.el, dist: rig.home.dist };
 
-  // Sample the clock and push it into the world, grade, sound and HUD.
-  function applyTime() {
+  // Sample the clock + weather and push them into the world, grade, sound and HUD.
+  function applyTime(wx) {
     sampleDaylight(sim.tod, daytime);
     world.setDaylight(daytime);
-    renderer.toneMappingExposure = BASE_EXPOSURE * daytime.exposure;
+    if (wx) world.setWeather(wx);
+    // overcast dims the frame a touch; a sunbeam lifts it
+    const dim = wx ? wx.rain * 0.05 + wx.storm * 0.05 : 0;
+    const glow = wx ? wx.beam * 0.05 : 0;
+    renderer.toneMappingExposure = BASE_EXPOSURE * daytime.exposure * (1 - dim + glow);
     sound.setNight(daytime.night);
+    if (wx) sound.setWeather(wx.rain, wx.storm);
     sim.night = daytime.night;
     if (todLabel && todLabel.textContent !== daytime.label) todLabel.textContent = daytime.label;
   }
@@ -204,7 +294,15 @@ async function boot() {
   function step(dt) {
     sim.time += dt;
     if (sim.dayLength > 0) sim.tod = (sim.tod + (dt * 24) / sim.dayLength) % 24;
-    applyTime();
+
+    // villagers first: their prayers are what feed faith this step
+    const prayer = villagers.update(dt, sim.time);
+    sim.prayer = prayer;
+    faithWx.addPrayers(villagers.prayingCount, dt);
+    faithWx.update(dt);
+    const wx = faithWx.state;
+    applyTime(wx);
+
     if (sim.introActive && mode === 'god') {
       sim.intro = Math.min(1, sim.intro + dt / 4.2);
       const t = sim.intro;
@@ -215,10 +313,8 @@ async function boot() {
     }
     avatar.update(dt, sim.time); // places its own follow camera when active
     if (mode === 'god') rig.update(dt);
-    const prayer = villagers.update(dt, sim.time);
-    sim.prayer = prayer;
-    idol.update(dt, sim.time, camera, prayer, daytime.night);
     world.update(dt, sim.time, camera);
+    idol.update(dt, sim.time, camera, prayer, daytime.night);
     sound.prayer = prayer;
     sound.update(dt, sim.time);
     return prayer;
@@ -229,8 +325,9 @@ async function boot() {
     const dt = Math.min(now - last, 0.05);
     last = now;
     const prayer = step(dt);
-    post.render(dt, sim.time, prayer, sim.night);
+    post.render(dt, sim.time, prayer, sim.night, faithWx.state);
     updateHud(prayer);
+    updatePowersHud();
   }
 
   // ---------------- HUD ----------------
@@ -268,6 +365,7 @@ async function boot() {
     sim.intro = 0;
     sim.introActive = true;
     refreshHint(14000);
+    updatePowersHud();
     if (params.get('mode') === 'avatar') setMode('avatar', { silent: true, flash: false });
   }
   enterBtn.addEventListener('click', enter);
@@ -284,32 +382,40 @@ async function boot() {
   const api = {
     THREE, scene, camera, renderer, world, idol, villagers, avatar, sound, rig, post, sim,
     daylight: daytime,
+    faithWx,
     ready: false,
     enter,
     setMode,
     get mode() { return mode; },
+    get faith() { return faithWx.state.faith; },
+    setFaith(v) { faithWx.faith = v; updatePowersHud(); },
+    castWeather,
     setView(az, el, dist) { rig.setView(az, el, dist); },
     /** Jump the clock to a given hour (0..24) and apply it immediately. */
-    setTime(tod) { sim.tod = ((tod % 24) + 24) % 24; applyTime(); },
+    setTime(tod) { sim.tod = ((tod % 24) + 24) % 24; applyTime(faithWx.state); updatePowersHud(); },
     startWave() { villagers.startWave(); },
     advance(seconds) {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
-      post.render(0.016, sim.time, sim.prayer, sim.night);
+      post.render(0.016, sim.time, sim.prayer, sim.night, faithWx.state);
+      updateHud(sim.prayer); updatePowersHud();
     },
     /** Fast-forward without rendering (for tests / automation). */
     simulate(seconds) {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
+      updateHud(sim.prayer); updatePowersHud();
     },
-    render() { post.render(0.016, sim.time, sim.prayer, sim.night); },
+    render() { post.render(0.016, sim.time, sim.prayer, sim.night, faithWx.state); },
   };
   window.__game = api;
-  applyTime();
+  applyTime(faithWx.state);
+  updatePowersHud();
 
   // ---------------- first render / shot mode ----------------
   if (SHOT) {
-    veil.style.transition = 'none'; // no fade in stills
+    veil.style.transition = 'none'; // no fades in stills
+    if (hud) hud.style.transition = 'none';
     veil.classList.add('hidden');
     if (params.has('wave')) villagers.startWave();
     if (params.get('mode') === 'avatar') setMode('avatar', { silent: true, flash: false });
@@ -319,9 +425,10 @@ async function boot() {
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
     }
     if (params.has('hud')) hud.classList.add('visible');
+    updatePowersHud();
     // compile shaders up front so the first frame is complete
     renderer.compile(scene, camera);
-    post.render(0.016, sim.time, sim.prayer, sim.night);
+    post.render(0.016, sim.time, sim.prayer, sim.night, faithWx.state);
     renderer.setAnimationLoop(frame);
     api.ready = true;
     return;
