@@ -170,7 +170,10 @@ export async function loadAvatar({ world, scene, camera, dom, sound, idolField =
   let lastX = 0, lastY = 0, pinchDist = 0;
   function onDown(e) {
     if (!state.active) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Mouse: right-drag orbits the follow camera (matches the god view's right-drag orbit);
+    // left-drag is left free. Touch / pen: a one-finger drag still looks around.
+    if (e.pointerType === 'mouse' && e.button !== 2) return;
+    if (e.pointerType === 'mouse' && e.button === 2) e.preventDefault();
     try { dom.setPointerCapture?.(e.pointerId); } catch (err) { /* synthetic events have no active pointer */ }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {

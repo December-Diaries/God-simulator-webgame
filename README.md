@@ -99,7 +99,7 @@ move between devices) or a cloud backend without changing the slot model.
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop |
-| Left-drag | Pan the focus point (ground follows the cursor) — or **press on a follower to lift them** / click the meadow to place spawns | Orbit the follow camera around the pilgrim |
+| Left-drag | Pan the focus point (ground follows the cursor) — or **press on a follower to lift them** / click the meadow to place spawns | — (left-drag no longer turns the camera on foot) |
 | Click a follower | Open the inspector: mood, desires, faith, and a *Nudge to preach* button (**followers only** — villagers you have not converted cannot be clicked) | — |
 | Drag a follower (god view) | Pick them up, carry them anywhere in the valley, release to drop (`Esc` sets them down gently where they are) | — |
 | `E` while carrying a follower | Nudge them to preach once set down (when their devotion is ≥ 50% and a non-believer is within earshot) | — |
@@ -108,7 +108,7 @@ move between devices) or a cloud backend without changing the slot model.
 | Locate button / `F` | Glide the god camera to the current follower | — |
 | While placing Spawn Resources / Animals | Move the pointer over the ground, **left-click** to drop; **right-drag still orbits** (middle-drag pans) the camera while placing; `Esc` (or picking another ability) cancels | — |
 | `Esc` | Cancel a carry, or close the inspector | — |
-| Right-drag (middle-drag also pans) | Orbit around the focus point | — |
+| Right-drag (middle-drag also pans) | Orbit around the focus point | Orbit the follow camera around the pilgrim |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
 | `C` / `Home` | Glide back to the idol's home framing | — |
 | `1` … `5` / the round ability buttons | Fell Timber · Send Goats · Rain · Sunbeam · Storm (spend faith points) | same |

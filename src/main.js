@@ -1028,7 +1028,7 @@ async function boot() {
   let hintTimer = 0;
   const HINTS = {
     god: 'WASD roam · drag pan · right-drag orbit · click a follower · drag to lift · ‹ › switch · F locate',
-    avatar: 'WASD to walk · Shift to run · Space to leap · E greet / pet · drag to look',
+    avatar: 'WASD to walk · Shift to run · Space to leap · E greet / pet · right-drag to look',
   };
   function refreshHint(ms) {
     if (!hintEl) return;
