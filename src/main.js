@@ -677,7 +677,8 @@ async function boot() {
     sound.prayer = sim.prayer;
     if (world.river) {
       world.river.query(camera.position.x, camera.position.z, riverScratch);
-      sound.setRiver(clamp(1 - Math.max(0, riverScratch.d - riverScratch.hw) / 15, 0, 1));
+      // quiet from anywhere but the bank: fades out within ~12 m of the water's edge
+      sound.setRiver(clamp(1 - Math.max(0, riverScratch.d - riverScratch.hw) / 12, 0, 1));
     }
     sound.update(dt, sim.time);
     return sim.prayer;

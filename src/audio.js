@@ -96,20 +96,25 @@ export class Soundscape {
     rumSrc.connect(rumLP); rumLP.connect(this.rumbleGain); this.rumbleGain.connect(this.master);
     rumSrc.start(t + 0.35);
 
-    // ---- river babble: a band of noise with a slow wobble, louder near the water ----
+    // ---- river babble: a soft, low, rounded trickle — kept well under the wind ----
+    // (a narrow band of noise with the hiss filtered off, breathing gently through its
+    //  own swell stage so the level LFO never fights the proximity gain)
     const rvSrc = ctx.createBufferSource();
-    rvSrc.buffer = noiseBuf; rvSrc.loop = true; rvSrc.playbackRate.value = 0.92;
-    const rvBP = ctx.createBiquadFilter(); rvBP.type = 'bandpass'; rvBP.frequency.value = 920; rvBP.Q.value = 0.55;
-    const rvHP = ctx.createBiquadFilter(); rvHP.type = 'highpass'; rvHP.frequency.value = 360;
-    const rvLfo = ctx.createOscillator(); rvLfo.frequency.value = 0.29;
-    const rvLfoG = ctx.createGain(); rvLfoG.gain.value = 230;
+    rvSrc.buffer = noiseBuf; rvSrc.loop = true; rvSrc.playbackRate.value = 0.8;
+    const rvBP = ctx.createBiquadFilter(); rvBP.type = 'bandpass'; rvBP.frequency.value = 540; rvBP.Q.value = 0.95;
+    const rvLP = ctx.createBiquadFilter(); rvLP.type = 'lowpass'; rvLP.frequency.value = 1300; rvLP.Q.value = 0.35;
+    const rvHP = ctx.createBiquadFilter(); rvHP.type = 'highpass'; rvHP.frequency.value = 240;
+    const rvLfo = ctx.createOscillator(); rvLfo.frequency.value = 0.21;
+    const rvLfoG = ctx.createGain(); rvLfoG.gain.value = 85;
     rvLfo.connect(rvLfoG); rvLfoG.connect(rvBP.frequency); rvLfo.start();
-    const rvLfo2 = ctx.createOscillator(); rvLfo2.frequency.value = 1.7;
-    const rvLfo2G = ctx.createGain(); rvLfo2G.gain.value = 0.28;
     this.riverGain = ctx.createGain(); this.riverGain.gain.value = 0.0001;
-    rvLfo2.connect(rvLfo2G); rvLfo2G.connect(this.riverGain.gain); rvLfo2.start();
-    rvSrc.connect(rvBP); rvBP.connect(rvHP); rvHP.connect(this.riverGain); this.riverGain.connect(this.master);
-    const rvWet = ctx.createGain(); rvWet.gain.value = 0.3; this.riverGain.connect(rvWet); rvWet.connect(this.reverb);
+    const rvSwell = ctx.createGain(); rvSwell.gain.value = 0.82;
+    const rvLfo2 = ctx.createOscillator(); rvLfo2.frequency.value = 0.43;
+    const rvLfo2G = ctx.createGain(); rvLfo2G.gain.value = 0.16;
+    rvLfo2.connect(rvLfo2G); rvLfo2G.connect(rvSwell.gain); rvLfo2.start();
+    rvSrc.connect(rvHP); rvHP.connect(rvBP); rvBP.connect(rvLP); rvLP.connect(this.riverGain);
+    this.riverGain.connect(rvSwell); rvSwell.connect(this.master);
+    const rvWet = ctx.createGain(); rvWet.gain.value = 0.1; rvSwell.connect(rvWet); rvWet.connect(this.reverb);
     rvSrc.start(t + 0.4);
 
     // wind: low, rolling
@@ -654,10 +659,11 @@ export class Soundscape {
       this.rainGain.gain.setTargetAtTime(Math.max(0.0001, 0.115 * this.rain * (0.72 + 0.4 * this.storm)), t, 0.45);
       this.rumbleGain.gain.setTargetAtTime(Math.max(0.0001, 0.13 * this.storm), t, 0.6);
     }
-    // river babble follows how close the camera is to the water
+    // river babble follows how close the camera is to the water — a quiet bedside
+    // trickle up close, nothing at all from across the clearing (≈ -33 dB at home)
     if (this.riverGain && Math.abs(this.riverProx - this._lastRiver) > 0.02) {
       this._lastRiver = this.riverProx;
-      this.riverGain.gain.setTargetAtTime(Math.max(0.0001, 0.085 * this.riverProx * (1 + 0.3 * this.rain)), t, 0.45);
+      this.riverGain.gain.setTargetAtTime(Math.max(0.00001, 0.019 * Math.pow(this.riverProx, 2.1) * (1 + 0.2 * this.rain)), t, 0.6);
     }
 
     // individual raindrops tapping on leaves
