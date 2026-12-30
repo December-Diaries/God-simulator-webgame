@@ -232,12 +232,7 @@ function buildHut(spec, index) {
   pile.rotation.y = 0.35;
   g.add(pile);
   const pileLogs = [];
-  const addWood = () => {
-    if (pileLogs.length >= 7) { // cycle the bottom row away so the stack never gets silly
-      const old = pileLogs.shift();
-      pile.remove(old);
-    }
-    const n = pileLogs.length;
+  const pushLog = (n) => {
     const row = Math.floor(n / 2), col = n % 2;
     const l = makeLogMesh(0.62, 0.085, n % 2 ? MAT.woodDark : MAT.wood);
     l.position.set(0, 0.09 + row * 0.15, (col - 0.5) * 0.18);
@@ -245,10 +240,22 @@ function buildHut(spec, index) {
     pile.add(l);
     pileLogs.push(l);
   };
-  addWood(); addWood();
+  const addWood = () => {
+    if (pileLogs.length >= 7) { // cycle the bottom row away so the stack never gets silly
+      const old = pileLogs.shift();
+      pile.remove(old);
+    }
+    pushLog(pileLogs.length);
+  };
+  const setWood = (count) => {
+    for (const l of pileLogs) pile.remove(l);
+    pileLogs.length = 0;
+    const n = Math.max(0, Math.min(7, Math.floor(Number(count) || 0)));
+    for (let i = 0; i < n; i++) pushLog(i);
+  };
+  setWood(2);
 
-  // split-rail fence stub on the outer side
-  return { group: g, winMat, pile, addWood, woodCount: 2 + index };
+  return { group: g, winMat, pile, addWood, setWood };
 }
 
 // ---------------------------------------------------------------------------
@@ -269,6 +276,7 @@ export function createVillage({ world, scene }) {
     const h = {
       ...spec, index: i, group: b.group, winMat: b.winMat,
       addWood: () => { h.woodCount = Math.min(9, h.woodCount + 1); b.addWood(); },
+      setWood: (n) => { h.woodCount = Math.max(0, Math.min(9, Math.floor(Number(n) || 0))); b.setWood(Math.min(7, h.woodCount)); },
       baseY, woodCount: 2, fire: 0,
     };
     // world-space helpers for walking in through the door and for the fire's glow

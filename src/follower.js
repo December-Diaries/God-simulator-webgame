@@ -792,6 +792,30 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         enterThink(0.05);
       }
     },
+    /** Load a saved follower: state, needs and position; clears any in-flight errand. */
+    restore(d = {}) {
+      S.script = null; S.scriptDone = true;
+      S.held = false; S.falling = false; S.vy = 0; S.wading = null;
+      S.paused = false; S.blockedT = 0; S.stuck = 0; S.repaths = 0;
+      S.act = null; S.task = null; S.path = null; S.navGoal = null; S.leg = null;
+      S.carrying = false; S.praying = false; S.preaching = false; S.preachPending = false; S.preachTrip = false; S.preachCooldown = 0;
+      S.sincePray = 10; S.sincePreach = 0; S.autoPreachIn = 46 + Math.random() * 12;
+      S.devotion = clamp(Number(d.devotion) || 0, 0, 1);
+      S.hunger = clamp(Number(d.hunger) || 0, 0, 1);
+      S.isFollower = !!d.isFollower;
+      mark.visible = S.isFollower;
+      carryMesh.visible = false;
+      let x = Number.isFinite(d.x) ? d.x : start.x, z = Number.isFinite(d.z) ? d.z : start.z;
+      if (d.site && d.door && d.hutBuilt && Math.hypot(x - d.site.x, z - d.site.z) < 1.5) { x = d.door.x; z = d.door.z; } // never wake up inside a wall
+      pos.set(x, world.groundHeight(x, z) - 0.015, z);
+      S.yaw = S.targetYaw = Math.atan2(-x, -z);
+      group.rotation.set(0, S.yaw, 0);
+      S.lastCheck.x = x; S.lastCheck.z = z;
+      S.hutBlocked = false;
+      if (d.hutBuilt && d.site) { S.hutBlocked = true; blockHutInNav(d.site); }
+      S.activity = 'looking around';
+      enterThink(0.8);
+    },
     getInfo() {
       const env = S.env || {};
       const wx = env.wx || { rain: 0, storm: 0 };

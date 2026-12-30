@@ -131,40 +131,62 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     }
   }
 
+  function spawnAt(spot) {
+    const root = skeletonClone(template);
+    root.scale.setScalar(scale);
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = false;
+      o.frustumCulled = false;
+    });
+    const yaw = Math.random() * TAU;
+    root.position.set(spot.x, gy(spot.x, spot.z) + 2.6, spot.z);
+    root.rotation.y = yaw;
+    group.add(root);
+    const blocker = { x: spot.x, z: spot.z, r: GOAT_RADIUS };
+    blockerList.push(blocker);
+    const g = {
+      root, pos: root.position, blocker, name: `Goat_${goats.length}`,
+      anim: new Anim(new THREE.AnimationMixer(root), clips),
+      home: { x: spot.x, z: spot.z },
+      yaw, targetYaw: yaw,
+      state: 'arrive', stateT: 0, target: null,
+      speed: 0, spawnT: 0, landed: false,
+      ready: true, readyT: 0, bleatIn: 4 + Math.random() * 8,
+      phase: Math.random() * 10, startle: 0,
+    };
+    goats.push(g);
+    setState(g, 'arrive');
+    return g;
+  }
+
   function spawn(count = 2) {
     const added = [];
     for (let i = 0; i < count; i++) {
       if (goats.length >= max) removeCow(goats[0]);
-      const spot = findSpot();
-      const root = skeletonClone(template);
-      root.scale.setScalar(scale);
-      root.traverse((o) => {
-        if (!o.isMesh) return;
-        o.castShadow = true;
-        o.receiveShadow = false;
-        o.frustumCulled = false;
-      });
-      const yaw = Math.random() * TAU;
-      root.position.set(spot.x, gy(spot.x, spot.z) + 2.6, spot.z);
-      root.rotation.y = yaw;
-      group.add(root);
-      const blocker = { x: spot.x, z: spot.z, r: GOAT_RADIUS };
-      blockerList.push(blocker);
-      const g = {
-        root, pos: root.position, blocker, name: `Goat_${goats.length}`,
-        anim: new Anim(new THREE.AnimationMixer(root), clips),
-        home: { x: spot.x, z: spot.z },
-        yaw, targetYaw: yaw,
-        state: 'arrive', stateT: 0, target: null,
-        speed: 0, spawnT: 0, landed: false,
-        ready: true, readyT: 0, bleatIn: 4 + Math.random() * 8,
-        phase: Math.random() * 10, startle: 0,
-      };
-      goats.push(g);
-      added.push(g);
-      setState(g, 'arrive');
+      added.push(spawnAt(findSpot()));
     }
     return added;
+  }
+
+  /** Restore a saved herd: clear the meadow and set each goat down where it was. */
+  function restore(list = []) {
+    for (const g of goats.slice()) removeCow(g);
+    if (!Array.isArray(list)) return;
+    for (const s of list.slice(0, max)) {
+      const x = Math.max(-9.2, Math.min(9.2, Number(s.x) || 0));
+      const z = Math.max(-9.2, Math.min(9.2, Number(s.z) || 0));
+      if (Math.hypot(x, z) < 3.4) continue;
+      const g = spawnAt({ x, z });
+      g.pos.set(x, gy(x, z), z);
+      g.home = { x, z };
+      g.ready = s.ready !== false;
+      g.readyT = Math.max(0, Number(s.readyT) || 0);
+      g.state = 'idle'; g.stateT = 1 + Math.random() * 2; g.landed = true;
+      setState(g, 'idle');
+      g.blocker.x = x; g.blocker.z = z;
+    }
   }
 
   function removeCow(g) {
@@ -331,7 +353,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   }
 
   return {
-    group, goats, blockerList, spawn, update, nearestReady, anyCow, tend, removeCow,
+    group, goats, blockerList, spawn, restore, update, nearestReady, anyCow, tend, removeCow,
     get count() { return goats.length; },
   };
 }

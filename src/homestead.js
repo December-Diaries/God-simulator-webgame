@@ -252,7 +252,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
       complete = true;
       // the finished hut becomes a solid landmark for the pilgrim and the herd
       const arr = world.walkObstacles || world.obstacles;
-      arr.push({ x: site.x, z: site.z, r: 0.82, hut: true });
+      arr.push({ x: site.x, z: site.z, r: 0.82, hut: true, miraHut: true });
       if (onBuilt) onBuilt();
     }
     return { stage, complete };
@@ -282,9 +282,25 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
   const door = toWorld(0.05, 0.98);
   const inside = toWorld(0.05, 0.12);
 
+  /** Restore a saved homestead: clear loose logs, rebuild the right stage, keep the hut solid. */
+  function restore(saved = {}) {
+    for (const log of logs) root.remove(log.mesh);
+    logs.length = 0;
+    delivered = Math.max(0, Math.min(LOGS_NEEDED, Math.floor(Number(saved.delivered) || 0)));
+    stage = delivered;
+    st1.visible = stage >= 1;
+    st2.visible = stage >= 2;
+    st3.visible = stage >= 3;
+    built = !!saved.built || stage >= LOGS_NEEDED;
+    if (built) {
+      const arr = world.walkObstacles || world.obstacles;
+      if (!arr.some((o) => o.miraHut)) arr.push({ x: site.x, z: site.z, r: 0.82, hut: true, miraHut: true });
+    }
+  }
+
   return {
     root, hut, logs, site,
-    door, inside, toWorld, spawnLogs, takeLog, deliverLog, update,
+    door, inside, toWorld, spawnLogs, takeLog, deliverLog, update, restore,
     get stage() { return stage; },
     get built() { return built; },
     get delivered() { return delivered; },

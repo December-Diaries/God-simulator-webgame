@@ -61,6 +61,17 @@ export function createWeather() {
     state.nextBolt = 1.4 + Math.random() * 1.6;
   }
 
+  /** Restore a saved weather record: the same sky, fading in quickly. */
+  function restore(saved) {
+    const type = saved && WEATHER[saved.weather] ? saved.weather : 'clear';
+    const left = type === 'clear' ? 0 : Math.max(0, Math.min(WEATHER[type].duration, Number(saved.timeLeft) || 0));
+    state.weather = left > 0 ? type : 'clear';
+    state.timeLeft = left;
+    const t = TARGETS[state.weather] || TARGETS.clear;
+    state.rain = t.rain; state.storm = t.storm; state.beam = t.beam;
+    state.flash = 0; state.flashDelay = 0; state.nextBolt = 2.4;
+  }
+
   function update(dt) {
     if (state.weather !== 'clear') {
       state.timeLeft -= dt;
@@ -103,7 +114,7 @@ export function createWeather() {
 
   return {
     state,
-    update, cast, clear, setWeatherInstant,
+    update, cast, clear, setWeatherInstant, restore,
     set onLightning(fn) { onLightning = fn; },
   };
 }

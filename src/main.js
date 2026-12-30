@@ -18,6 +18,7 @@ import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, START_POINTS, FOLLOWERS_B
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
+import { readStore, saveSlot, deleteSlot, renameSlot, setActiveSlot, cleanName, storageAvailable, SLOT_COUNT } from './save.js';
 import { Soundscape } from './audio.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
@@ -33,8 +34,12 @@ const WANT_CUTSCENE = params.has('cutscene') ? true : (!SHOT && !params.has('ski
 
 const stage = document.getElementById('stage');
 const veil = document.getElementById('veil');
-const enterBtn = document.getElementById('enter');
 const veilStatus = document.getElementById('veil-status');
+const slotsEl = document.getElementById('slots');
+const slotsNote = document.getElementById('slots-note');
+const saveChipEl = document.getElementById('save-chip');
+const saveChipTextEl = document.getElementById('save-chip-text');
+const saveChipNameEl = document.getElementById('save-chip-name');
 const veilProgress = document.getElementById('veil-progress');
 const hud = document.getElementById('hud');
 const soundBtn = document.getElementById('sound');
@@ -331,12 +336,16 @@ async function boot() {
     if (newly.length) announcePendingTiers();
     updatePowersHud();
     updateGuidance();
+    updateSaveChip();
+    saveNow('auto'); // a fresh journey's first save is written once the story has ended
   }
 
   if (cutskipEl) cutskipEl.addEventListener('click', () => { if (sim.cutsceneActive) cutscene.skip(); });
   stage.addEventListener('pointerdown', () => { if (sim.cutsceneActive) cutscene.skip(); });
   window.addEventListener('keydown', (e) => {
     if (!sim.cutsceneActive) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return; // typing a keeper's name must not skip the story
     if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
       cutscene.skip();
@@ -949,6 +958,7 @@ async function boot() {
     const npcEnv = {
       wx, night: daytime.night, homestead, cattle, npcs, village,
       avatarBlock: aBlock, followerBlock,
+      hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
       people: [...npcs.blockers, aBlock, ...(followerBlock ? [followerBlock] : [])],
     };
     follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw, npcs });
@@ -1015,18 +1025,260 @@ async function boot() {
       selectRing.scale.set(ps, ps, 1);
       selectRing.material.opacity = 0.42 + 0.14 * Math.sin(sim.time * 3.1 + 0.8);
     }
+    // autosave while playing (never during the opening story or before a keeper is chosen);
+    // measured in real time so it stays every 30 s even when frames are slow
+    if (gameStarted && activeSlot !== null && !sim.cutsceneActive && !sim.hold &&
+        performance.now() - lastAutoSaveAt >= autoSaveEvery * 1000) {
+      saveNow('auto');
+    }
   }
 
-  function enter() {
-    if (enterBtn.disabled) return;
-    enterBtn.disabled = true;
+  // ---------------- save slots: three named keepers in this browser ----------------
+  // Kept in the visitor's browser profile (localStorage) — GitHub Pages is static
+  // hosting, so there is no server to write to. Each slot holds one named keeper;
+  // autosave writes to the active slot every 30 s and when the page is hidden,
+  // and the top-right chip saves on demand.
+  const AUTO_SAVE_EVERY = 30;
+  let autoSaveEvery = AUTO_SAVE_EVERY; // seconds of real time between autosaves (tests may shorten it)
+  let lastAutoSaveAt = 0;
+  const canStore = storageAvailable();
+  let store = readStore();
+  let activeSlot = null;   // 0..2 once a keeper has been begun or loaded
+  let playerName = '';
+  let gameStarted = false;
+  let saveChipTimer = 0;
+
+  function fmtSaved(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    return sameDay
+      ? `today ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  }
+
+  function summaryLine(sm) {
+    if (!sm) return 'Empty — a new valley waits';
+    return `Day ${sm.day} · ${sm.followers} follower${sm.followers === 1 ? '' : 's'} · Faith ${sm.faith}`;
+  }
+
+  function renderSlots() {
+    if (!slotsEl) return;
+    store = readStore();
+    const focusSlot = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('slot-name')
+      ? document.activeElement.closest('.slot').dataset.slot : null;
+    slotsEl.innerHTML = '';
+    const ROMAN = ['I', 'II', 'III'];
+    for (let i = 0; i < SLOT_COUNT; i++) {
+      const rec = store.slots[i];
+      const card = document.createElement('div');
+      card.className = 'slot' + (rec ? ' filled' : ' empty') + (store.active === i && rec ? ' active' : '');
+      card.dataset.slot = String(i);
+      const ribbon = document.createElement('div'); ribbon.className = 'slot-ribbon';
+      const num = document.createElement('span'); num.className = 'slot-num'; num.textContent = `Slot ${ROMAN[i]}`;
+      const when = document.createElement('span'); when.className = 'slot-when';
+      when.textContent = rec ? `saved ${fmtSaved(rec.savedAt)}` : 'empty';
+      ribbon.append(num, when);
+      card.appendChild(ribbon);
+      const input = document.createElement('input');
+      input.className = 'slot-name'; input.type = 'text'; input.maxLength = 18; input.placeholder = 'Name your keeper…';
+      input.autocomplete = 'off'; input.spellcheck = false; input.value = rec ? rec.name : '';
+      input.setAttribute('aria-label', `Keeper name for slot ${i + 1}`);
+      card.appendChild(input);
+      const sum = document.createElement('div'); sum.className = 'slot-summary';
+      sum.textContent = summaryLine(rec && rec.summary);
+      card.appendChild(sum);
+      const actions = document.createElement('div'); actions.className = 'slot-actions';
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'slot-go'; go.dataset.action = rec ? 'load' : 'begin';
+      go.textContent = rec ? 'Load' : 'Begin';
+      if (!rec) go.disabled = cleanName(input.value).length === 0;
+      actions.appendChild(go);
+      if (rec) {
+        const nw = document.createElement('button'); nw.type = 'button'; nw.className = 'slot-mini'; nw.dataset.action = 'new';
+        nw.textContent = 'New'; nw.title = 'Start a new game in this slot (replaces this save)';
+        const del = document.createElement('button'); del.type = 'button'; del.className = 'slot-mini slot-del'; del.dataset.action = 'delete';
+        del.textContent = 'Delete'; del.title = 'Delete this save for good';
+        actions.append(nw, del);
+      }
+      card.appendChild(actions);
+      slotsEl.appendChild(card);
+    }
+    if (slotsNote && !canStore) {
+      slotsNote.textContent = 'Saving is unavailable in this browser (private mode or storage is blocked) — you can play, but nothing will be kept.';
+      slotsNote.classList.add('warn');
+    }
+    if (focusSlot !== null) {
+      const inp = slotsEl.querySelector(`.slot[data-slot="${focusSlot}"] .slot-name`);
+      if (inp) inp.focus();
+    }
+  }
+
+  if (slotsEl) {
+    slotsEl.addEventListener('input', (e) => {
+      const inp = e.target;
+      if (!inp.classList || !inp.classList.contains('slot-name')) return;
+      const card = inp.closest('.slot'); if (!card) return;
+      const i = Number(card.dataset.slot);
+      const rec = readStore().slots[i];
+      if (rec) { if (cleanName(inp.value)) renameSlot(i, inp.value); }
+      else { const go = card.querySelector('.slot-go'); if (go) go.disabled = cleanName(inp.value).length === 0; }
+    });
+    slotsEl.addEventListener('change', (e) => {
+      const inp = e.target;
+      if (!inp.classList || !inp.classList.contains('slot-name')) return;
+      const card = inp.closest('.slot'); if (!card) return;
+      const i = Number(card.dataset.slot);
+      const rec = readStore().slots[i];
+      if (rec) {
+        const nm = cleanName(inp.value) || rec.name;
+        inp.value = nm;
+        renameSlot(i, nm);
+      }
+    });
+    slotsEl.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const inp = e.target;
+      if (!inp.classList || !inp.classList.contains('slot-name')) return;
+      const card = inp.closest('.slot'); if (!card) return;
+      e.preventDefault();
+      e.stopPropagation(); // don't let the same Enter reach the cutscene-skip / ability hotkeys
+      const i = Number(card.dataset.slot);
+      const rec = readStore().slots[i];
+      if (rec) loadSlot(i);
+      else { const nm = cleanName(inp.value); if (nm) startFresh(i, nm); }
+    });
+    slotsEl.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('button[data-action]');
+      if (!btn) return;
+      const card = btn.closest('.slot'); if (!card) return;
+      const i = Number(card.dataset.slot);
+      const action = btn.dataset.action;
+      const rec = readStore().slots[i];
+      const inp = card.querySelector('.slot-name');
+      if (action === 'begin') {
+        const nm = cleanName(inp && inp.value);
+        if (!nm) { if (inp) inp.focus(); return; }
+        startFresh(i, nm);
+      } else if (action === 'load') {
+        if (rec) loadSlot(i);
+      } else if (action === 'new') {
+        if (!rec) return;
+        if (!window.confirm(`Start a new journey in Slot ${i + 1}? "${rec.name}"'s save will be replaced.`)) return;
+        startFresh(i, cleanName(inp && inp.value) || rec.name);
+      } else if (action === 'delete') {
+        if (!rec) return;
+        if (!window.confirm(`Delete "${rec.name}" from Slot ${i + 1}? This cannot be undone.`)) return;
+        deleteSlot(i);
+        renderSlots();
+      }
+    });
+  }
+
+  function updateSaveChip() {
+    if (saveChipNameEl) saveChipNameEl.textContent = activeSlot !== null ? playerName : '';
+    if (saveChipEl) {
+      saveChipEl.title = activeSlot !== null
+        ? `Save now — Slot ${activeSlot + 1} · ${playerName} (also autosaves every ${AUTO_SAVE_EVERY} s)`
+        : 'Save';
+    }
+  }
+
+  function flashSaveChip(text, cls) {
+    if (!saveChipEl) return;
+    if (saveChipTextEl) saveChipTextEl.textContent = text;
+    saveChipEl.classList.remove('saving', 'saved', 'failed');
+    if (cls) saveChipEl.classList.add(cls);
+    clearTimeout(saveChipTimer);
+    saveChipTimer = setTimeout(() => {
+      saveChipEl.classList.remove('saving', 'saved', 'failed');
+      if (saveChipTextEl) saveChipTextEl.textContent = 'Save';
+    }, 1900);
+  }
+
+  /** Everything worth keeping, as plain JSON. */
+  function captureState() {
+    return {
+      v: 1,
+      elapsed: sim.time,
+      tod: sim.tod,
+      weather: { weather: weather.state.weather, timeLeft: weather.state.timeLeft },
+      faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
+      follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower },
+      homestead: { delivered: homestead.delivered, built: homestead.built },
+      goats: cattle.goats.map((g) => ({ x: +g.pos.x.toFixed(2), z: +g.pos.z.toFixed(2), ready: !!g.ready, readyT: Math.max(0, g.readyT) })),
+      npcs: npcs.npcs.map((n) => ({
+        id: n.id, x: +n.pos.x.toFixed(2), z: +n.pos.z.toFixed(2),
+        devotion: n.devotion, isFollower: n.isFollower, hunger: n.hunger,
+        woodNeed: !!n.debug.woodNeed, woodIn: n.debug.woodIn, woodT: n.debug.woodT,
+        sinceHomePray: n.debug.sinceHomePray, sinceIdolPray: n.debug.sinceIdolPray, scoffed: !!n.debug.scoffed,
+      })),
+      huts: village.huts.map((h) => h.woodCount),
+    };
+  }
+
+  /** Put a saved valley back exactly as it was left (asleep → awake is the only change). */
+  function applyState(s) {
+    if (!s) return;
+    sim.time = Math.max(0, Number(s.elapsed) || 0);
+    sim.tod = (((Number(s.tod) || 0) % 24) + 24) % 24;
+    sim.prayer = 0;
+    sim.intro = 0; sim.introActive = false;
+    sim.cutAwake = 1;
+    weather.restore(s.weather || {});
+    homestead.restore(s.homestead || {});
+    faith.restore(s.faith);
+    follower.restore({
+      ...(s.follower || {}),
+      hutBuilt: !!(s.homestead && s.homestead.built),
+      site: homestead.site, door: homestead.door,
+    });
+    npcs.restoreAll(s.npcs || []);
+    cattle.restore(s.goats || []);
+    if (Array.isArray(s.huts)) {
+      for (let i = 0; i < village.huts.length; i++) village.huts[i].setWood(Number.isFinite(s.huts[i]) ? s.huts[i] : 2);
+    }
+    // the pilgrim waits at the foot of the stepping-stone path, in god view
+    avatar.place(2.25, 8.7);
+  }
+
+  /** Write the current valley into the active slot. */
+  function saveNow(reason = 'auto') {
+    if (activeSlot === null || !gameStarted || sim.cutsceneActive || sim.hold) return false;
+    if (!canStore) { flashSaveChip('No storage', 'failed'); return false; }
+    const state = captureState();
+    const followers = believers().length;
+    const summary = {
+      day: 1 + Math.floor(sim.time / 480),
+      followers, faith: Math.round(faith.state.faith), points: Math.round(faith.state.points), tier: faith.state.tier, elapsed: Math.round(sim.time),
+    };
+    const res = saveSlot(activeSlot, { name: playerName, savedAt: new Date().toISOString(), summary, state });
+    if (res.ok) {
+      lastAutoSaveAt = performance.now();
+      flashSaveChip(reason === 'manual' ? 'Saved' : reason === 'begin' ? 'Saved' : 'Autosaved', 'saved');
+      updateSaveChip();
+      return true;
+    }
+    flashSaveChip('Save failed', 'failed');
+    return false;
+  }
+
+  /** Begin a brand-new journey in a slot under a freshly chosen keeper name. */
+  function startFresh(slot, name) {
+    if (gameStarted) return false;
+    activeSlot = slot; playerName = cleanName(name) || 'Keeper';
     sound.start();
+    if (canStore) setActiveSlot(slot);
     veil.classList.add('hidden');
     hud.classList.remove('visible');
     hud.setAttribute('aria-hidden', 'true');
     hudWanted = !NO_HUD;
+    gameStarted = true;
+    lastAutoSaveAt = performance.now();
+    updateSaveChip();
     if (WANT_CUTSCENE) {
-      startCutscene();
+      startCutscene(); // the first save is written when the story ends
     } else {
       sim.hold = false;
       if (hudWanted) { hud.classList.add('visible'); hud.setAttribute('aria-hidden', 'false'); }
@@ -1039,9 +1291,60 @@ async function boot() {
       announcePendingTiers();
       updatePowersHud();
       updateGuidance();
+      saveNow('begin');
     }
+    return true;
   }
-  enterBtn.addEventListener('click', enter);
+
+  /** Load a saved slot from the title screen. Returns true when the slot held a save. */
+  function loadSlot(slot) {
+    if (gameStarted) return false;
+    const rec = readStore().slots[slot];
+    if (!rec || !rec.state) return false;
+    activeSlot = slot; playerName = cleanName(rec.name) || 'Keeper';
+    sound.start();
+    if (canStore) setActiveSlot(slot);
+    if (grab.busy) grab.cancel();
+    deselect();
+    sim.cutsceneActive = false;
+    sim.hold = false;
+    sim.cutAwake = 1;
+    if (cutskipEl) cutskipEl.classList.remove('on');
+    npcs.setVisible(true);
+    follower.group.visible = true;
+    avatar.group.visible = true;
+    applyState(rec.state);
+    if (mode !== 'god') setMode('god', { silent: true, flash: false });
+    rig.enabled = true;
+    rig.recenter(true);
+    rig.update(0);
+    veil.classList.add('hidden');
+    hudWanted = !NO_HUD && (!SHOT || params.has('hud'));
+    if (hudWanted) { hud.classList.add('visible'); hud.setAttribute('aria-hidden', 'false'); }
+    if (hintText) hintText.textContent = HINTS[mode];
+    refreshHint(14000);
+    gameStarted = true;
+    lastAutoSaveAt = performance.now();
+    faith.update(believers(), 0);
+    faith.takePending(); // no tier banners for things unlocked long ago
+    applyTime(weather.state);
+    updatePowersHud();
+    updateGuidance();
+    updateInspector();
+    updateSaveChip();
+    return true;
+  }
+
+  /** API / test helper: start a fresh journey in a slot (`enter(slot, name)`). */
+  function enter(slot = 0, name = 'Keeper') {
+    return startFresh(Number(slot) || 0, name);
+  }
+
+  if (saveChipEl) saveChipEl.addEventListener('click', () => { saveNow('manual'); saveChipEl.blur(); });
+  const saveOnLeave = () => { if (gameStarted && activeSlot !== null && !sim.cutsceneActive && !sim.hold) saveNow('auto'); };
+  window.addEventListener('pagehide', saveOnLeave);
+  window.addEventListener('beforeunload', saveOnLeave);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnLeave(); });
 
   window.addEventListener('resize', () => {
     const w = window.innerWidth, h = window.innerHeight;
@@ -1057,6 +1360,16 @@ async function boot() {
     daylight: daytime, faith, weather, cutscene, grab,
     ready: false,
     enter,
+    begin: startFresh,
+    loadSlot,
+    saveNow,
+    get slots() { return readStore(); },
+    get activeSlot() { return activeSlot; },
+    get playerName() { return playerName; },
+    get storageAvailable() { return canStore; },
+    setAutoSaveEvery(sec) { autoSaveEvery = Math.max(0.2, Number(sec) || AUTO_SAVE_EVERY); },
+    deleteSlot(i) { deleteSlot(i); renderSlots(); },
+    renderSlots,
     setMode,
     get mode() { return mode; },
     get faithValue() { return faith.state.faith; },
@@ -1127,8 +1440,10 @@ async function boot() {
   post.render(0.016, 0, 0, sim.night, weather.state);
   renderer.setAnimationLoop(frame);
   veilProgress.classList.add('done');
-  enterBtn.disabled = false;
-  enterBtn.focus({ preventScroll: true });
+  renderSlots();
+  if (slotsEl) slotsEl.classList.add('ready');
+  const firstInput = slotsEl && slotsEl.querySelector('.slot-name');
+  if (firstInput) firstInput.focus({ preventScroll: true });
   api.ready = true;
 }
 

@@ -34,6 +34,51 @@ A full day takes 8 minutes; the first morning starts at 06:21. Everything is pro
 except the KayKit character rigs, the Mint goat kid and the Poly Haven stone textures (see
 [CREDITS.md](./CREDITS.md)).
 
+### Saves, keepers and static hosting (`src/save.js`)
+
+The title screen is a picker for **three save slots**. Each slot holds one **named keeper**
+— the slot's name *is* the player identity; you type it when you begin and can rename it
+any time by editing the name on the card. Empty slots show *Name your keeper…* and a
+**Begin** button; filled slots show the keeper's name, a summary (*Day 3 · 2 followers ·
+Faith 96*), when it was last saved, and **Load** / **New** / **Delete** (delete and
+overwrite ask first). A new keeper sees the opening story; a loaded keeper goes straight
+back into the valley at the moment it was saved.
+
+**Where saves live.** In the visitor's browser profile — `localStorage` under the key
+`smallgods.save.v1` (`{ version: 1, active, slots: [slot, slot, slot] }`). This is forced by
+the hosting: GitHub Pages is static hosting with no server or database, so the page cannot
+write to the repo or to GitHub. Storing in the browser means:
+
+- Saves are per **browser profile and device**; they survive closing the tab, rebooting and
+  redeploying the site, but do not follow the visitor to another browser or phone.
+- On GitHub Pages the storage belongs to the origin `https://<account>.github.io`, which
+  *all* project pages under that account share — our `smallgods.save.v1` key is namespaced
+  so it cannot collide with other projects, but "Clear site data" clears everything there.
+- Saves made on `http://localhost:5173` during development are a different origin and will
+  not appear on the deployed site (and vice versa).
+- Private/incognito windows lose them when closed; clearing browsing data wipes them.
+- A whole valley is only a few KB of JSON; the browser quota (~5 MB per origin) is never a
+  concern. If storage is blocked, the title screen says so and the game still runs unsaved.
+
+**When it saves.** Autosave writes the active slot every 30 s of real time and whenever the
+page is hidden or closed (`visibilitychange`, `pagehide`, `beforeunload`). The **save chip**
+at the top-right of the HUD saves on demand (it reads *Save* → *Saved* / *Autosaved*).
+Nothing is written before a keeper is begun or loaded, during the opening story, or in
+`?shot=1` mode.
+
+**What is saved** (`state`, version 1): elapsed time and hour of day; current weather and
+its time left; Faith (peak, permanently unlocked tiers, Faith Points); Mira (position,
+devotion, hunger, follower or not); the homestead (logs delivered, shelter built); the
+goats (positions, milk timers); each villager (position, devotion, follower or not, hunger,
+firewood need/timers, prayer timers, whether they have scoffed); each cottage's firewood
+pile. **What is not:** where the camera was looking, who was selected in the inspector,
+half-finished errands, loose logs on the grass, or anything mid-air — villagers are placed
+back on their doorsteps if they were asleep inside, loose logs are cleared, and the
+pilgrim waits at the foot of the path in god view.
+
+Later, saving can be extended with JSON export/import (download / upload a save file to
+move between devices) or a cloud backend without changing the slot model.
+
 ## Controls
 
 | Input | God's-eye view | On foot (the pilgrim) |
@@ -52,6 +97,7 @@ except the KayKit character rigs, the Mint goat kid and the Poly Haven stone tex
 | `C` / `Home` | Glide back to the idol's home framing | — |
 | `1` … `5` / the round ability buttons | Fell Timber · Send Goats · Rain · Sunbeam · Storm (spend faith points) | same |
 | Sound button | Mute / unmute the procedural soundscape | same |
+| Save chip (top-right) | Save now into the active slot (autosave runs every 30 s too) | same |
 
 **Roaming the valley in god view:** the god's camera is free — it passes straight through
 trees and canopies, with no collision against them. The focus point can roam up to 60 m from
@@ -95,7 +141,8 @@ disabled (*needs 50% devotion*, *bring them near someone who does not yet believ
 
 ### The opening cutscene (`src/cutscene.js`)
 
-On a normal first load, after “Enter the clearing”, a ~16 s in-engine story plays at dusk:
+On a normal first load, after choosing your keeper in an empty slot (**Begin**), a ~16 s
+in-engine story plays at dusk (loading a saved keeper skips it):
 
 1. A wide dusk view of the clearing, the idol cold and dark. A lone wanderer walks up the
    stepping-stone path toward it while the camera drifts in.
@@ -105,8 +152,8 @@ On a normal first load, after “Enter the clearing”, a ~16 s in-engine story 
 3. A small golden halo appears above their head — the mark of a follower — and the camera
    rises back to the god's-eye view as the HUD fades in and Faith I is announced.
 
-`?skipintro=1` goes straight to play (first morning, follower already marked);
-`?cutscene=1` forces the story (also in `shot` mode, e.g. `?shot=1&cutscene=1&t=9`).
+`?skipintro=1` skips the story when a new keeper begins (first morning, follower already
+marked); `?cutscene=1` forces the story (also in `shot` mode, e.g. `?shot=1&cutscene=1&t=9`).
 
 ### The first follower (`src/follower.js`)
 
@@ -268,7 +315,8 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.
-- **Intro & loading** — paper-textured title veil with progress, “Enter the clearing”.
+- **Intro & loading** — paper-textured title veil with the loading status and the three
+  named keeper slots (see *Saves* above).
 
 ### The village & its people (`src/village.js`, `src/npc.js`)
 
@@ -358,8 +406,8 @@ colour, sky sheen and glint follow the time of day through `applyLook()`.
 ### Not in this chapter (on purpose)
 
 Growing the village (new cottages raised by converts, children, trade), an economy beyond
-Faith Points, animals other than the goats, idol evolution, saving, and weather that changes
-long-term plans. Villagers cannot yet be clicked or lifted until they convert, and there is
+Faith Points, animals other than the goats, idol evolution, save-file export/import and
+cloud sync, and weather that changes long-term plans. Villagers cannot yet be clicked or lifted until they convert, and there is
 no pathfinding between different settlements because there is only one village. The old
 stored 12-villager system in `src/villagers.js` (wander ring, prayer waves, sitters) is kept
 for later use.
@@ -368,16 +416,16 @@ for later use.
 
 | Flag | Effect |
 | --- | --- |
-| `?shot=1` | Skips the veil, cutscene and HUD; good for headless screenshots |
+| `?shot=1` | Skips the veil, cutscene, HUD and all saving; good for headless screenshots |
 | `?hud=1` | Show the HUD in `shot` mode |
-| `?skipintro=1` | Skip the opening cutscene in normal play |
+| `?skipintro=1` | Skip the opening cutscene when a new keeper begins (the slot picker still shows) |
 | `?cutscene=1` | Force the opening cutscene (works with `shot`; `&t=9` jumps to 9 s) |
 | `?tod=16.81` | Starting hour of the day (0–24; default = dawn 06.35 after the cutscene) |
 | `?day=0` | Seconds per full day (default 480; `0` freezes the clock for stills) |
 | `?devotion=0.6` | Starting devotion of the first follower (unlocks more tiers quickly) |
 | `?points=60` | Starting Faith Points |
 | `?weather=rain\|sunbeam\|storm` | Start with that weather at full strength |
-| `?mode=avatar` | Start on foot (also works after “Enter the clearing”) |
+| `?mode=avatar` | Start on foot (also works after beginning a journey) |
 | `?az=&el=&dist=`, `?tx=&ty=&tz=` | Camera orbit / target |
 | `?hitbox=1` | Draw the idol's collision height field as a coloured overlay |
 | `?nopost` | Bypass the post-processing chain |
@@ -385,7 +433,10 @@ for later use.
 
 `window.__game` exposes `scene, camera, renderer, world, idol, follower, avatar, cattle,
 homestead, village, npcs, sound, rig, post, sim, daylight, faith, weather, cutscene, grab`
-and helpers: `enter()`, `setMode('god' | 'avatar')`, `setView(az, el, dist)`,
+and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
+`loadSlot(i)`, `saveNow(reason)`, `slots` (the parsed save store), `activeSlot`,
+`playerName`, `storageAvailable`, `deleteSlot(i)`, `setAutoSaveEvery(sec)` (tests),
+`setMode('god' | 'avatar')`, `setView(az, el, dist)`,
 `rig.setFocus(x, z)`, `rig.recenter()`, `rig.focus`, `setTime(hours)`,
 `advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering),
 `castAbility(key)` / `castWeather(key)`, `setFaithPoints(n)`, `setDevotion(v)`,
@@ -404,8 +455,9 @@ so timings there are not representative of a real GPU.
 ## Project layout
 
 ```
-index.html            markup for stage, veil, HUD (faith panel, guidance, toast), cutscene skip
-src/main.js           boot, loop, cutscene wiring, faith/abilities, HUD, shot/debug flags
+index.html            markup for stage, veil (keeper slots), HUD (faith panel, save chip, inspector, guidance, toast), cutscene skip
+src/main.js           boot, loop, cutscene wiring, faith/abilities, save slots & state capture/load, HUD, shot/debug flags
+src/save.js           three named save slots in the browser profile (localStorage), safe read/write/rename/delete
 src/cutscene.js       the opening story: camera keys, scripted walk, dusk→dawn, idol waking
 src/follower.js       Mira, the first follower: model, halo mark, needs, task AI, nav, preaching, lifted/dropped states, inspector info, cutscene hooks
 src/npc.js            the five villagers: needs, awe, conversion, follower life, preaching (nudge + auto), inspector info
@@ -444,8 +496,11 @@ tools/blender/        build_idol.py — source of truth for the idol mesh
 6. **Deepen the village** — new cottages raised by converts, village-specific needs (a
    well that runs dry, a harvest, a shepherd's flock), a Wrath/Temper side to the powers,
    and weather that matters to more of their decisions.
-7. **Atmosphere & feel polish** — palette tuning per time of day and weather, faith-point
-   pacing, camera framing, sound balance, and a save file for the valley.
+7. ~~Save slots in the browser profile (three named keepers), autosave + manual save,
+   load from the title screen~~ — done.
+8. **Atmosphere & feel polish** — palette tuning per time of day and weather, faith-point
+   pacing, camera framing, sound balance; optional save export/import for moving a valley
+   between devices.
 
 ## Credits & licences
 

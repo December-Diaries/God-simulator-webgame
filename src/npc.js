@@ -228,6 +228,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         for (const b of list) if (b !== blocker) dyn.push(b);
         if (env.avatarBlock) dyn.push(env.avatarBlock);
         if (env.followerBlock) dyn.push(env.followerBlock);
+        if (env.hutBlock) dyn.push(env.hutBlock);
       }
       const res = nav.findPath(pos.x, pos.z, S.task.target.x, S.task.target.z, dyn, 0.46, 0.45);
       S.path = res.points; S.pathI = 0; S.navGoal = res.goal;
@@ -959,6 +960,38 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.held = false; S.falling = true; S.vy = 0;
         if (!hasJumpIdle) anim.play('Idle', { fade: 0.15 });
       },
+      /** Load a saved villager: clears any errand and puts them back on their feet. */
+      restore(d = {}) {
+        cancelTask();
+        S.held = false; S.falling = false; S.vy = 0; S.wading = null;
+        S.act = null; S.aweT = 0; S.aweLook = null; S.aweBy = null;
+        S.preachPending = false; S.preachTrip = false; S.preachCooldown = 0; S.praying = false; S.preaching = false; S.carrying = false;
+        S.claimedLog = null;
+        let x = Number.isFinite(d.x) ? d.x : home.door.x, z = Number.isFinite(d.z) ? d.z : home.door.z;
+        if (Math.hypot(x - home.x, z - home.z) < 2.45) { x = home.door.x; z = home.door.z; } // never wake up inside a wall
+        pos.set(x, world.groundHeight(x, z) - 0.015, z);
+        S.yaw = S.targetYaw = home.yaw;
+        g.rotation.set(0, S.yaw, 0);
+        S.lastCheck.x = x; S.lastCheck.z = z;
+        S.isFollower = !!d.isFollower;
+        S.devotion = clamp(Number(d.devotion) || 0, 0, 1);
+        S.hunger = clamp(Number(d.hunger) || 0, 0, 1);
+        S.woodNeed = !!d.woodNeed;
+        S.woodIn = S.woodNeed ? 9999 : (Number.isFinite(d.woodIn) ? d.woodIn : 60 + index * 8);
+        S.woodT = Math.max(0, Number(d.woodT) || 0);
+        S.sinceHomePray = Number.isFinite(d.sinceHomePray) ? d.sinceHomePray : 30 + index * 4;
+        S.sinceIdolPray = Number.isFinite(d.sinceIdolPray) ? d.sinceIdolPray : 50 + index * 15;
+        S.scoffed = !!d.scoffed;
+        S.stance = S.isFollower ? 'follower' : S.devotion >= 0.45 ? 'drawn' : S.devotion >= 0.2 ? 'curious' : 'fanatic';
+        S.wantConvert = !S.isFollower && S.devotion >= CONVERT_DEVOTION;
+        S.autoPreachIn = 26 + Math.random() * 22;
+        S.visitIn = 18 + index * 9;
+        mark.visible = S.isFollower;
+        carryMesh.visible = false;
+        blocker.x = x; blocker.z = z;
+        S.activity = S.isFollower ? 'looking around' : 'muttering about fanatics';
+        enterThink(0.9);
+      },
       /** Nudge a follower to preach — at once, or as soon as they are set down. */
       commandPreach() { S.preachPending = true; },
       /** Break off a stroll or idle moment so a preach nudge takes effect at once. */
@@ -1101,6 +1134,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     },
     onMiracle, hearSermon, witnessPrayer, nudgePreach,
     nearestNonFollower, nonFollowerCount, setVisible,
+    restoreAll(list = []) {
+      if (!Array.isArray(list)) return;
+      for (const d of list) {
+        const n = npcs.find((x) => x.id === d.id);
+        if (n) n.restore(d);
+      }
+    },
   });
   Object.defineProperty(api, 'onEvent', {
     set(fn) { onEvent = fn; },

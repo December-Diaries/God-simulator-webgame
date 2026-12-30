@@ -49,6 +49,7 @@ html, body {
   z-index: 30;
   display: grid;
   place-items: center;
+  overflow-y: auto;
   background:
     radial-gradient(120% 90% at 50% 38%, rgba(255, 247, 230, 0.92) 0%, rgba(247, 226, 197, 0.94) 46%, rgba(232, 201, 162, 0.97) 100%),
     var(--paper);
@@ -85,8 +86,10 @@ html, body {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 32px 28px;
-  max-width: 560px;
+  padding: 24px 14px;
+  margin: auto;
+  width: 100%;
+  max-width: 800px;
 }
 .veil-mark {
   color: var(--amber);
@@ -182,6 +185,88 @@ html, body {
 }
 .enter-btn:not(:disabled):active { transform: translateY(0) scale(0.985); }
 .enter-btn:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
+
+
+/* ------------------------------------------------------------------ */
+/*  Save slots on the title veil (three named keepers in this browser) */
+/* ------------------------------------------------------------------ */
+.slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  width: min(720px, calc(100vw - 28px));
+  margin-top: 28px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.7s ease 0.15s, transform 0.7s ease 0.15s;
+}
+.slots.ready { pointer-events: auto; opacity: 1; transform: none; }
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 12px 13px 11px;
+  border-radius: 17px;
+  text-align: left;
+  background: linear-gradient(170deg, rgba(255, 250, 238, 0.9), rgba(244, 223, 192, 0.8));
+  border: 1px solid rgba(120, 82, 40, 0.22);
+  box-shadow: 0 14px 32px -20px rgba(60, 38, 14, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease;
+}
+.slot.filled { border-color: rgba(201, 134, 47, 0.48); }
+.slot.active { box-shadow: 0 0 0 2px rgba(201, 134, 47, 0.32), 0 14px 32px -20px rgba(60, 38, 14, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.7); }
+.slot:hover { transform: translateY(-2px); }
+.slot-ribbon {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 6px;
+  font-family: var(--sans); font-size: 9px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase;
+  color: rgba(90, 62, 34, 0.72);
+}
+.slot-when { letter-spacing: 0.04em; text-transform: none; font-weight: 500; font-size: 10px; color: rgba(90, 62, 34, 0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot-name {
+  width: 100%; pointer-events: auto;
+  font-family: var(--serif); font-weight: 600; font-size: 21px; letter-spacing: 0.02em;
+  color: var(--ink); background: transparent; border: 0; outline: none;
+  border-bottom: 1px solid rgba(120, 82, 40, 0.25); border-radius: 0; padding: 1px 0 4px;
+  text-overflow: ellipsis;
+}
+.slot-name::placeholder { color: rgba(90, 62, 34, 0.42); font-style: italic; font-weight: 500; font-size: 18px; }
+.slot-name:focus { border-bottom-color: var(--amber); }
+.slot-summary {
+  min-height: 34px;
+  font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 13.5px; line-height: 1.25;
+  color: rgba(59, 44, 32, 0.8);
+}
+.slot.empty .slot-summary { opacity: 0.64; }
+.slot-actions { display: flex; align-items: center; gap: 5px; margin-top: auto; padding-top: 2px; }
+.slot-go {
+  flex: 1 1 auto; pointer-events: auto; appearance: none; border: 0; cursor: pointer;
+  border-radius: 999px; padding: 9px 12px;
+  font-family: var(--sans); font-size: 10.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+  color: #fff6e4; background: linear-gradient(180deg, #d7953f, #b06f24);
+  box-shadow: 0 8px 16px -8px rgba(120, 70, 20, 0.7), inset 0 1px 0 rgba(255, 235, 200, 0.45);
+  transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.2s;
+}
+.slot-go:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 11px 20px -9px rgba(120, 70, 20, 0.8), inset 0 1px 0 rgba(255, 235, 200, 0.5); }
+.slot-go:active:not(:disabled) { transform: scale(0.98); }
+.slot-go:disabled { opacity: 0.42; cursor: default; }
+.slot-go:focus-visible, .slot-mini:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.slot-mini {
+  pointer-events: auto; appearance: none; cursor: pointer; border-radius: 9px; padding: 7px 8px;
+  font-family: var(--sans); font-size: 8.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: rgba(70, 48, 26, 0.86); background: rgba(255, 248, 232, 0.55); border: 1px solid rgba(120, 82, 40, 0.22);
+  transition: background 0.2s, color 0.2s;
+}
+.slot-mini:hover { background: rgba(255, 248, 232, 0.95); }
+.slot-del { color: rgba(150, 60, 40, 0.85); }
+.slot-del:hover { background: rgba(180, 80, 55, 0.14); }
+.slots-note {
+  margin: 18px 0 0; max-width: 560px;
+  font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 14.5px; line-height: 1.35;
+  color: var(--ink-soft);
+}
+.slots-note.warn { color: #9b3d2a; font-style: normal; font-family: var(--sans); font-size: 12px; letter-spacing: 0.02em; }
 
 /* ------------------------------------------------------------------ */
 /*  HUD                                                                */
@@ -741,6 +826,37 @@ html, body {
 @keyframes sparkSpin { to { transform: rotate(360deg); } }
 
 
+
+/* manual save chip (top-right of the HUD) */
+.save-chip {
+  position: absolute;
+  top: max(22px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 12px 7px 10px; border-radius: 999px;
+  border: 1px solid rgba(255, 244, 224, 0.24);
+  background: rgba(46, 32, 18, 0.3);
+  backdrop-filter: blur(8px) saturate(1.1); -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  color: rgba(255, 246, 230, 0.92);
+  font-family: var(--sans); font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+  cursor: pointer; pointer-events: none;
+  transition: background 0.25s, border-color 0.25s, transform 0.15s, opacity 0.25s;
+}
+.hud.visible .save-chip { pointer-events: auto; }
+.save-chip:hover { background: rgba(70, 48, 26, 0.48); transform: translateY(-1px); }
+.save-chip:active { transform: scale(0.97); }
+.save-chip:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 2px; }
+.save-chip-text { color: #fff3dc; }
+.save-chip-name {
+  text-transform: none; letter-spacing: 0.03em; font-family: var(--serif); font-style: italic; font-weight: 500;
+  font-size: 13.5px; color: rgba(255, 236, 208, 0.85); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.save-chip-name:empty { display: none; }
+.save-chip.saving { border-color: rgba(255, 214, 150, 0.6); }
+.save-chip.saved { border-color: rgba(186, 232, 170, 0.55); }
+.save-chip.saved .save-chip-text { color: #d9f5c8; }
+.save-chip.failed { border-color: rgba(255, 150, 120, 0.65); }
+
 /* ------------------------------------------------------------------ */
 /*  Follower inspector (click a follower in god view) & preach nudge    */
 /* ------------------------------------------------------------------ */
@@ -826,6 +942,14 @@ html, body {
 
 @media (max-width: 760px) {
   .hint { order: 3; flex-basis: 100%; justify-content: center; text-align: center; white-space: normal; }
+  .save-chip { top: max(14px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); padding: 6px 10px 6px 8px; font-size: 9px; }
+  .save-chip-name { font-size: 12px; max-width: 74px; }
+  .slots { grid-template-columns: 1fr; width: min(420px, calc(100vw - 24px)); gap: 9px; margin-top: 18px; }
+  .slot { padding: 9px 12px 9px; }
+  .slot-name { font-size: 19px; }
+  .slot-summary { min-height: 0; font-size: 13px; }
+  .veil-title { font-size: clamp(38px, 11vw, 56px); }
+  .veil-mark { margin-bottom: 6px; }
   .inspector { width: 208px; top: 78px; right: 10px; padding: 10px 11px 10px; border-radius: 15px; }
   .insp-name { font-size: 18px; }
   .insp-line { font-size: 12.5px; }

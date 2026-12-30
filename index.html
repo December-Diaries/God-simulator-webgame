@@ -32,10 +32,8 @@
           <div class="veil-progress" id="veil-progress">
             <span class="veil-dot"></span><span id="veil-status">gathering the meadow</span>
           </div>
-          <button id="enter" class="enter-btn" type="button" disabled>
-            <span class="enter-label">Enter the clearing</span>
-            <span class="enter-note">sound on &middot; headphones welcome</span>
-          </button>
+          <div id="slots" class="slots" aria-label="Your keepers"></div>
+          <p class="slots-note" id="slots-note">Three named keepers are kept in this browser &middot; sound on &middot; headphones welcome</p>
         </div>
       </div>
 
@@ -157,6 +155,11 @@
             <em id="insp-preach-note">bring them near a non-believer</em>
           </button>
         </aside>
+        <button id="save-chip" class="save-chip" type="button" title="Save now" aria-label="Save now">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h11l3 3v12H5z"/><path d="M8 4.5v5h7v-5M8 19.5v-6h8v6"/></svg>
+          <span class="save-chip-text" id="save-chip-text">Save</span>
+          <span class="save-chip-name" id="save-chip-name"></span>
+        </button>
         <div id="guidance" class="guidance" aria-live="polite"></div>
         <div id="toast" class="toast" aria-live="polite">
           <div class="toast-kicker" id="toast-kicker"></div>

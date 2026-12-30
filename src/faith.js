@@ -151,6 +151,20 @@ export function createFaith({ points = START_POINTS } = {}) {
     return { ok: true };
   }
 
+  /** Restore a saved faith record (peak, permanent tiers/unlocks, spendable points). */
+  function restore(saved) {
+    if (!saved) return;
+    state.peak = Math.max(0, Number(saved.peak) || 0);
+    state.tier = clamp(Math.floor(Number(saved.tier) || 0), 0, TIERS.length);
+    state.unlocked = Array.isArray(saved.unlocked) ? saved.unlocked.filter((k) => ABILITIES[k]) : [];
+    // defensive: anything a reached tier unlocks stays unlocked forever
+    for (const t of TIERS) if (t.n <= state.tier) for (const k of t.unlocks) if (!state.unlocked.includes(k)) state.unlocked.push(k);
+    state.points = clamp(Number(saved.points) || 0, 0, state.maxPoints);
+    state.pending.length = 0;
+    state.lastSpend = 0;
+    state.pulse = 0;
+  }
+
   /** Drain the list of tiers crossed since the last call (for UI banners). */
   function takePending() {
     if (!state.pending.length) return [];
@@ -160,7 +174,7 @@ export function createFaith({ points = START_POINTS } = {}) {
   }
 
   return {
-    state, update, isUnlocked, canAfford, canCast, spend, takePending,
+    state, update, restore, isUnlocked, canAfford, canCast, spend, takePending,
     get faith() { return state.faith; },
     get points() { return state.points; },
     setPoints(v) { state.points = clamp(v, 0, state.maxPoints); },
