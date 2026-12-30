@@ -1,6 +1,8 @@
 // Procedural soundscape — no audio files, everything is synthesised live.
-// Layers: soft wind + leaf rustle, a slow warm pad, sparse songbirds, and
-// pentatonic FM chimes that answer the villagers' prayers.
+// Layers: a slow warm pad, sparse songbirds, night crickets, pentatonic FM chimes
+// that answer prayers, short one-shot effects, and weather beds (rain / storm)
+// that stay silent until a weather power is cast. There are no continuous noise
+// beds in clear weather — no wind, no leaves, no river.
 
 const PENTA = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]; // D major pentatonic
 const CHORDS = [
@@ -23,7 +25,6 @@ export class Soundscape {
     this._nextBird = 0;
     this._nextChord = 0;
     this._chordIndex = 0;
-    this._nextGust = 0;
     this._birdCount = 0;
     this._nextCricket = 0;
     this.rain = 0;
@@ -72,7 +73,7 @@ export class Soundscape {
     this.reverb.connect(revGain);
     revGain.connect(this.master);
 
-    // ---- noise buffer (shared by wind + rustle + footsteps + rain) ----
+    // ---- noise buffer (used by weather beds and short one-shot effects) ----
     const noiseBuf = this._noiseBuffer(7.0);
     this.noiseBuf = noiseBuf;
 
@@ -94,52 +95,9 @@ export class Soundscape {
     rumSrc.connect(rumLP); rumLP.connect(this.rumbleGain); this.rumbleGain.connect(this.master);
     rumSrc.start(t + 0.35);
 
-    // wind: low, rolling
-    const windSrc = ctx.createBufferSource();
-    windSrc.buffer = noiseBuf;
-    windSrc.loop = true;
-    const windLP = ctx.createBiquadFilter();
-    windLP.type = 'lowpass';
-    windLP.frequency.value = 360;
-    windLP.Q.value = 0.35;
-    this.windGain = ctx.createGain();
-    this.windGain.gain.value = 0.16;
-    windSrc.connect(windLP);
-    windLP.connect(this.windGain);
-    this.windGain.connect(this.master);
-    windSrc.start(t + 0.05);
-
-    // slow breathing of the wind
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.07;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 150;
-    lfo.connect(lfoGain);
-    lfoGain.connect(windLP.frequency);
-    const lfo2 = ctx.createOscillator();
-    lfo2.frequency.value = 0.11;
-    const lfo2Gain = ctx.createGain();
-    lfo2Gain.gain.value = 0.06;
-    lfo2.connect(lfo2Gain);
-    lfo2Gain.connect(this.windGain.gain);
-    lfo.start();
-    lfo2.start();
-
-    // leaf rustle: bright band of noise, panned wide
-    const rustleSrc = ctx.createBufferSource();
-    rustleSrc.buffer = noiseBuf;
-    rustleSrc.loop = true;
-    rustleSrc.playbackRate.value = 1.31;
-    const rustleHP = ctx.createBiquadFilter();
-    rustleHP.type = 'bandpass';
-    rustleHP.frequency.value = 3400;
-    rustleHP.Q.value = 0.5;
-    this.rustleGain = ctx.createGain();
-    this.rustleGain.gain.value = 0.016;
-    rustleSrc.connect(rustleHP);
-    rustleHP.connect(this.rustleGain);
-    this.rustleGain.connect(this.master);
-    rustleSrc.start(t + 0.2);
+    // (No wind / leaf-rustle noise beds any more: the only continuous layers are the
+    //  soft musical pad below and the weather beds, which stay silent until a weather
+    //  power is cast. Nothing in clear weather is noise-based.)
 
     // ---- pad ----
     this.pad = ctx.createGain();
@@ -715,20 +673,6 @@ export class Soundscape {
       this._nextCricket = 0;
     }
 
-    // gusts push wind + rustle
-    if (this._nextGust === 0) this._nextGust = t + 2 + Math.random() * 4;
-    if (t >= this._nextGust) {
-      const amp = 0.08 + Math.random() * 0.12;
-      const dur = 1.5 + Math.random() * 2.5;
-      this.windGain.gain.cancelScheduledValues(t);
-      this.windGain.gain.setTargetAtTime(0.16 + amp, t, dur * 0.3);
-      this.windGain.gain.setTargetAtTime(0.16, t + dur, dur * 0.5);
-      this.rustleGain.gain.cancelScheduledValues(t);
-      this.rustleGain.gain.setTargetAtTime(0.016 + amp * 0.16, t, dur * 0.3);
-      this.rustleGain.gain.setTargetAtTime(0.016, t + dur, dur * 0.5);
-      this._nextGust = t + 3.5 + Math.random() * 5;
-    }
-
     // prayer opens the pad up: brighter filter, shimmering halo
     const target = this.prayer * (this.muted ? 0 : 1);
     const k = 1 - Math.exp(-1.1 * dt);
@@ -748,7 +692,7 @@ export class Soundscape {
     this.night = Math.max(0, Math.min(1, level));
   }
 
-  /** Weather channels 0..1: rain hiss + drops, storm rumble/wind; birds and crickets hush. */
+  /** Weather channels 0..1: rain hiss + drops, storm rumble; birds and crickets hush. */
   setWeather(rain = 0, storm = 0) {
     this.rain = Math.max(0, Math.min(1, rain));
     this.storm = Math.max(0, Math.min(1, storm));

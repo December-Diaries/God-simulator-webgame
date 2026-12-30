@@ -344,11 +344,12 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   head height never cast phantom air. Offering bowls are real bumps. `?hitbox=1` overlays it.
   The pilgrim collides with the follower, cows-ignored stones and the finished hut, and the
   follower routes around the pilgrim.
-- **Audio** — 100 % procedural WebAudio: wind, leaf rustle, six-chord pad, songbirds,
-  night crickets, rain hiss + drops, storm rumble, rolling thunder, FM pentatonic chimes,
-  footsteps, animal calls, a splash when someone lands in the river, a log thunk, the
-  idol's awakening swell and the mode chime, all through a generated reverb. The river
-  itself makes no sound at all.
+- **Audio** — 100 % procedural WebAudio: a six-chord pad, songbirds, night crickets, rain
+  hiss + drops and storm rumble (only while a weather power is active), rolling thunder,
+  FM pentatonic chimes, footsteps, animal calls, a splash when someone lands in the river,
+  a log thunk, the idol's awakening swell and the mode chime, all through a generated
+  reverb. There are **no continuous noise beds** in clear weather: no river, no wind, no
+  leaf rustle.
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.
