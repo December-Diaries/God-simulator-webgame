@@ -120,7 +120,7 @@ async function boot() {
       const t = sim.intro;
       const e = 1 - Math.pow(1 - t, 3); // easeOutCubic: swift, then settles
       const e2 = t * t * (3 - 2 * t);
-      rig.setView(lerp(-0.6, HOME.az, e2), lerp(0.47, HOME.el, e), lerp(28.5, HOME.dist, e));
+      rig.setView(lerp(-0.42, HOME.az, e2), lerp(0.40, HOME.el, e), lerp(21.5, HOME.dist, e));
       if (t >= 1) sim.introActive = false;
     }
     rig.update(dt);

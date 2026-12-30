@@ -1,6 +1,12 @@
 // Headless screenshot helper (dev only).
 // usage: node tools/shoot.mjs <out.png> [query] [width] [height] [waitMs]
-import { chromium } from '/home/sivap/projects/signal-trail/node_modules/playwright/index.mjs';
+//        SG_BASE=http://127.0.0.1:4173/ overrides the server; PLAYWRIGHT_MODULE overrides the import.
+let chromium;
+try {
+  ({ chromium } = await import('playwright'));
+} catch {
+  ({ chromium } = await import(process.env.PLAYWRIGHT_MODULE || '/home/sivap/projects/signal-trail/node_modules/playwright/index.mjs'));
+}
 
 const out = process.argv[2] || '/tmp/opencode/shot.png';
 const query = process.argv[3] || 'shot=1';
@@ -24,7 +30,7 @@ const logs = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') logs.push(`[${m.type()}] ${m.text()}`); });
 page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
 
-const url = `http://127.0.0.1:5173/?${query}`;
+const url = `${process.env.SG_BASE || 'http://127.0.0.1:5173/'}?${query}`;
 await page.goto(url, { waitUntil: 'load', timeout: 60000 });
 try {
   await page.waitForFunction(() => window.__game && window.__game.ready === true, null, { timeout: 120000 });

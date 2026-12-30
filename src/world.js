@@ -767,7 +767,7 @@ function buildTreesAndBushes(rand) {
   const farRand = rng(4242);
   for (let i = 0; i < 36; i++) {
     const a = (i / 36) * TAU + (farRand() - 0.5) * 0.16;
-    const rr = 18.5 + Math.pow(farRand(), 0.8) * 15.5;
+    const rr = 22.0 + Math.pow(farRand(), 0.8) * 13.5;
     const x = Math.cos(a) * rr;
     const z = Math.sin(a) * rr;
     const gy = groundHeight(x, z);
