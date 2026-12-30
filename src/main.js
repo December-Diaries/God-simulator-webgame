@@ -12,6 +12,7 @@ import { loadFollower, PRAY_SPOT } from './follower.js';
 import { loadAvatar } from './avatar.js';
 import { createHomestead } from './homestead.js';
 import { createVillage } from './village.js';
+import { loadVillagers } from './npc.js';
 import { loadCattle } from './cattle.js';
 import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, START_POINTS } from './faith.js';
 import { createWeather, WEATHER } from './weather.js';
@@ -140,10 +141,16 @@ async function boot() {
       if (data && data.complete) { sound.chime(4, 0.42, 0, 0.85); sound.chime(6, 0.36, 0.15, 0.9); }
       else sound.chime(2, 0.28, 0, 0.7);
     } else if (name === 'eat') { sound.bleat(0.55); sound.chime(5, 0.26, 0, 0.8); }
-    else if (name === 'prayStart') sound.chime(3, 0.26, 0, 0.7);
     else if (name === 'pray') sound.chime(6, 0.32, 0, 0.85);
     else if (name === 'drop') sound.thunk(0.5);
     else if (name === 'splash') sound.splash(1);
+    else if (name === 'prayStart') {
+      sound.chime(3, 0.26, 0, 0.7);
+      npcs.witnessPrayer(follower.pos.x, follower.pos.z, 9, follower);
+    } else if (name === 'sermon') {
+      npcs.hearSermon(follower, data.x, data.z, undefined, data.pulse || 0);
+      sound.chime(3, 0.2, 0, 0.45);
+    }
   };
 
   const cattle = await loadCattle({
@@ -152,6 +159,47 @@ async function boot() {
     onBleat: () => sound.bleat(0.6),
     onSpawn: () => sound.bleat(0.85),
   });
+
+  setStatus('waking the neighbours');
+  const npcs = await loadVillagers({ world, scene, idolField: idol.collision, village });
+
+  // the village talks back: toasts when hearts turn, scoffs when they don't
+  npcs.onEvent = (name, data) => {
+    if (name === 'stance') {
+      if (data.to === 'curious') {
+        queueToast('A heart stirs', `${data.npc.name} is starting to wonder`, `No longer a fanatic in their eyes — keep answering their needs.`);
+        sound.chime(3, 0.3, 0, 0.6);
+      } else if (data.to === 'drawn') {
+        queueToast('A heart turns', `${data.npc.name} is drawn to your light`, `A sermon or a kindness now may win them over.`);
+        sound.chime(4, 0.34, 0, 0.7);
+      }
+    } else if (name === 'scoff') {
+      if (!data.debug || !data.debug.fanaticToast) {
+        if (data.debug) data.debug.fanaticToast = true;
+        queueToast('Fanatic', `${data.name} scoffs at your follower`, `"A fanatic," they mutter. Show them a miracle.`);
+        sound.chime(0, 0.2, 0.15, 0.45);
+      }
+    } else if (name === 'visitStart') {
+      // first time a villager comes to watch the clearing, they see a fanatic
+      if (!data.debug.fanaticToast && data.stance === 'fanatic') {
+        data.debug.fanaticToast = true;
+        queueToast('Fanatic', `${data.name} watches from the tree line`, `"They seem like fanatics," ${data.name} mutters. Show them a miracle.`);
+        sound.chime(0, 0.2, 0.15, 0.45);
+      }
+    } else if (name === 'convert') {
+      queueToast('A new follower', `${data.name} joins the faith`, `${data.role} · the halo finds them · Faith grows`);
+      sound.chime(7, 0.46, -0.1, 0.95); sound.chime(8, 0.4, 0.15, 0.95);
+      updateGuidance();
+    } else if (name === 'sermon') {
+      npcs.hearSermon(data.preacher, data.x, data.z, undefined, data.pulse || 0);
+      sound.chime(6, 0.2, 0, 0.5);
+    } else if (name === 'pray') {
+      npcs.witnessPrayer(data.npc.pos.x, data.npc.pos.z, 7.5, data.npc);
+    } else if (name === 'drop') sound.thunk(0.5);
+    else if (name === 'splash') sound.splash(1);
+  };
+
+
 
   // ---------------- camera, post, audio ----------------
   // A slightly higher, forward-looking god view: the front meadow (where the
@@ -182,8 +230,8 @@ async function boot() {
   let muted = false;
 
   // the player's golden pilgrim (the god's own avatar body; hidden during the story)
-  const avatar = await loadAvatar({ world, scene, camera, dom: stage, sound, idolField: idol.collision, others: () => [follower, ...cattle.blockerList] });
-  follower.setBlockers([avatar.blocker]);
+  const avatar = await loadAvatar({ world, scene, camera, dom: stage, sound, idolField: idol.collision, others: () => [follower, ...npcs.blockers, ...cattle.blockerList] });
+  follower.setBlockers([avatar.blocker, ...npcs.blockers]);
   avatar.group.visible = !WANT_CUTSCENE;
 
   // ---------------- weather, faith & the clock ----------------
@@ -194,7 +242,7 @@ async function boot() {
   const faith = createFaith({ points: params.has('points') ? Number(params.get('points')) : START_POINTS });
   if (!WANT_CUTSCENE && params.has('devotion')) follower.devotion = clamp(Number(params.get('devotion')), 0, 1);
 
-  const believers = () => (follower.isFollower ? [follower] : []);
+  const believers = () => [follower, ...npcs.believers].filter((b) => b.isFollower);
 
   let last = performance.now() / 1000;
   const sim = {
@@ -236,6 +284,7 @@ async function boot() {
     hud.setAttribute('aria-hidden', 'true');
     avatar.group.visible = false;
     rig.enabled = false;
+    npcs.setVisible(false);
     cutscene.start();
     sim.tod = cutscene.state.tod;
     sim.cutAwake = cutscene.state.awake;
@@ -248,6 +297,7 @@ async function boot() {
     sim.cutAwake = 1;
     if (cutskipEl) cutskipEl.classList.remove('on');
     follower.endScript();
+    npcs.setVisible(true);
     sim.tod = ((GAME_START_TOD % 24) + 24) % 24;
     sim.introActive = false;
     rig.enabled = mode !== 'avatar';
@@ -343,6 +393,8 @@ async function boot() {
       weather.cast('storm');
       sound.chime(0, 0.52, 0, 0.5); sound.chime(0, 0.36, -0.25, 0.4);
     }
+    // the whole village sees (or feels) the miracle — hearts move toward you
+    npcs.onMiracle(key);
     if (powersEl) {
       powersEl.classList.remove('spent'); void powersEl.offsetWidth; powersEl.classList.add('spent');
       setTimeout(() => powersEl.classList.remove('spent'), 650);
@@ -650,13 +702,21 @@ async function boot() {
 
     // ---- the follower's small life ----
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
-    follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw });
+    const followerBlock = (follower.held || follower.falling) ? null : { x: follower.pos.x, z: follower.pos.z, r: 0.26, person: true };
+    const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
+    const npcEnv = {
+      wx, night: daytime.night, homestead, cattle, npcs, village,
+      avatarBlock: aBlock, followerBlock,
+      people: [...npcs.blockers, aBlock, ...(followerBlock ? [followerBlock] : [])],
+    };
+    follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw, npcs });
+    npcs.update(dt, sim.time, npcEnv);
     homestead.update(dt);
     village.update(dt, daytime.night);
     // the herd keeps clear of people (unless one is being carried by the god) and of logs
-    const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
     const avoid = [aBlock];
-    if (!follower.held && !follower.falling) avoid.push({ x: follower.pos.x, z: follower.pos.z, r: 0.26, person: true });
+    if (followerBlock) avoid.push(followerBlock);
+    for (const b of npcs.blockers) avoid.push({ x: b.x, z: b.z, r: 0.26, person: true });
     for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
     cattle.update(dt, sim.time, avoid);
 
@@ -742,7 +802,7 @@ async function boot() {
 
   // ---------------- debug / automation hook ----------------
   const api = {
-    THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, homestead, village, sound, rig, post, sim,
+    THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, homestead, village, npcs, sound, rig, post, sim,
     daylight: daytime, faith, weather, cutscene, grab,
     ready: false,
     enter,

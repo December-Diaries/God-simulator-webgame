@@ -15,13 +15,37 @@ import { clamp } from './util.js';
 export const FOLLOWERS_BASE = 12;
 export const FOLLOWERS_DEVOTION = 48;
 
+// Each follower can contribute up to 60 Faith (12 + 48 × devotion), so a whole
+// village of six believers carries Faith past 300. Tiers I–IV unlock the powers;
+// V onward are milestones of a growing faith.
 export const TIERS = [
   { n: 1, roman: 'I', name: 'First Light', at: 8, unlocks: ['timber', 'cattle'], line: 'Fell Timber · Send Goats' },
   { n: 2, roman: 'II', name: 'Kindled Flame', at: 22, unlocks: ['rain'], line: 'Rain' },
   { n: 3, roman: 'III', name: 'Answered Prayer', at: 38, unlocks: ['sunbeam'], line: 'Sunbeam' },
   { n: 4, roman: 'IV', name: 'Storm-Caller', at: 55, unlocks: ['storm'], line: 'Storm' },
-  { n: 5, roman: 'V', name: 'Small God', at: 85, unlocks: [], line: 'More followers must believe' },
+  { n: 5, roman: 'V', name: 'Small God', at: 85, unlocks: [], line: 'The valley takes notice' },
+  { n: 6, roman: 'VI', name: 'Kindled Village', at: 125, unlocks: [], line: 'Cottages glow in your name' },
+  { n: 7, roman: 'VII', name: 'Wondrous', at: 175, unlocks: [], line: 'Pilgrims speak of you beyond the wood' },
+  { n: 8, roman: 'VIII', name: 'Blessed Vale', at: 235, unlocks: [], line: 'Every hearth tells your story' },
+  { n: 9, roman: 'IX', name: 'Living Legend', at: 300, unlocks: [], line: 'The vale itself is your temple' },
 ];
+
+// ---- the village: conversion, preaching and the stages of belief ----
+export const PREACH_MIN_DEVOTION = 0.5; // a follower needs this much devotion to preach
+export const CONVERT_DEVOTION = 0.7;    // a villager this devoted becomes a follower
+export const SERMON_RADIUS = 6.5;       // metres a sermon carries
+export const STANCES = [
+  { key: 'fanatic', at: 0.0, word: 'fanatic', line: 'thinks your follower is a fanatic' },
+  { key: 'curious', at: 0.2, word: 'curious', line: 'cannot stop wondering about you' },
+  { key: 'drawn', at: 0.45, word: 'drawn', line: 'feels your pull on their heart' },
+  { key: 'follower', at: CONVERT_DEVOTION, word: 'follower', line: 'believes, and wears your halo' },
+];
+/** The stage of belief for a villager's devotion (0..1). */
+export function stanceFor(devotion) {
+  let s = STANCES[0];
+  for (const st of STANCES) if (devotion >= st.at) s = st;
+  return s;
+}
 
 export const ABILITIES = {
   timber: { key: 'timber', name: 'Fell Timber', verb: 'timber falling', cost: 5 },

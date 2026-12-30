@@ -267,7 +267,8 @@ export function createVillage({ world, scene }) {
     b.group.rotation.y = spec.yaw;
     root.add(b.group);
     const h = {
-      ...spec, index: i, group: b.group, winMat: b.winMat, addWood: b.addWood,
+      ...spec, index: i, group: b.group, winMat: b.winMat,
+      addWood: () => { h.woodCount = Math.min(9, h.woodCount + 1); b.addWood(); },
       baseY, woodCount: 2, fire: 0,
     };
     // world-space helpers for walking in through the door and for the fire's glow

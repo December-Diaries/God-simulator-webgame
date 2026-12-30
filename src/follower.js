@@ -13,6 +13,7 @@ import { Anim, STRIP } from './villagers.js';
 import { clamp, damp, dampAngle, rng, TAU } from './util.js';
 import { createNav } from './nav.js';
 import { makeLogMesh } from './homestead.js';
+import { FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
 
 const MODEL_URL = './models/villagers/Rogue_Hooded.glb';
 const HEIGHT = 1.23;
@@ -28,6 +29,8 @@ const PRAY_EVERY = 26;         // seconds between prayer visits
 const PRAY_FOR = 5.6;
 const NO_PROGRESS = 0.5;
 const BLOCK_CONFIRM = 0.6;
+const PREACH_FOR = 8.0;
+const SERMON_PULSES = [2.4, 4.8, 7.2];
 
 export async function loadFollower({ world, scene, idolField = null, asFollower = true, start = PRAY_SPOT }) {
   const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
@@ -148,6 +151,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     // the god's hand
     held: false, falling: false, vy: 0, holdX: 0, holdZ: 0, lift: 2.0,
     wading: null,
+    // preaching
+    preaching: false, preachPending: false, preachTrip: false, preachCooldown: 0,
+    autoPreachIn: 52, sincePreach: 0,
     hasJumpIdle: gltf.animations.some((c) => c.name === 'Jump_Idle'),
   };
   pos.set(start.x, world.groundHeight(start.x, start.z) - 0.015, start.z);
@@ -194,6 +200,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     S.task = null;
     S.path = null;
     S.paused = false; S.blockedT = 0;
+    S.praying = false;
+    S.preaching = false;
     anim.play('Idle', { fade: 0.3 });
   }
 
@@ -227,6 +235,15 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     if (S.carrying) {
       return { type: 'deliver', target: { x: homestead.door.x, z: homestead.door.z } };
     }
+    // a nudge from the god: go and preach to the nearest non-believer in earshot
+    if (S.preachPending) {
+      if (S.devotion >= PREACH_MIN_DEVOTION && env.npcs) {
+        const l = env.npcs.nearestNonFollower(S.held ? S.holdX : pos.x, S.held ? S.holdZ : pos.z, 13);
+        if (l) return { type: 'preach', listener: l, target: { x: l.pos.x, z: l.pos.z } };
+      }
+      S.preachPending = false;
+      emit('preachNoOne');
+    }
     if (S.hunger > FOOD_HUNGRY) {
       const cow = cattle.nearestReady(pos.x, pos.z);
       if (cow) return { type: 'eat', cow, target: { x: cow.pos.x, z: cow.pos.z } };
@@ -245,6 +262,14 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     }
     if (night > 0.55 && homestead.built) {
       return { type: 'sleep', target: { x: homestead.inside.x, z: homestead.inside.z } };
+    }
+    // occasionally, of their own accord, they set out to preach to the village
+    if (S.preachTrip) {
+      if (S.devotion >= PREACH_MIN_DEVOTION && env.npcs && wx.rain < 0.3 && night < 0.45) {
+        const l = env.npcs.nearestNonFollower(pos.x, pos.z, 200);
+        if (l) return { type: 'preach', listener: l, target: { x: l.pos.x, z: l.pos.z } };
+      }
+      S.preachTrip = false;
     }
     if (S.sincePray > PRAY_EVERY && wx.rain < 0.35) {
       return { type: 'pray', target: { x: PRAY_SPOT.x, z: PRAY_SPOT.z } };
@@ -303,6 +328,13 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.sincePray = 0;
       emit('prayStart');
       beginAct('pray', PRAY_FOR, 'Spellcast_Raise', { loop: true, clampEnd: false, timeScale: 0.92 });
+    } else if (t.type === 'preach') {
+      S.preaching = true;
+      S.preachPending = false;
+      S.preachTrip = false;
+      if (t.listener) faceTowards(t.listener.pos.x, t.listener.pos.z);
+      beginAct('preach', PREACH_FOR, 'Spellcast_Long', { loop: true, clampEnd: false, timeScale: 0.95 });
+      emit('preachStart');
     } else if (t.type === 'shelter') {
       S.targetYaw = env.homestead.site.yaw; // face out of the hut, toward the idol
       beginAct('shelter', 0.2, 'Idle', { loop: true });
@@ -346,6 +378,13 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.devotion = clamp(S.devotion + 0.085, 0, 1);
       emit('pray');
       enterThink(0.35);
+    } else if (a.type === 'preach') {
+      S.preaching = false;
+      S.preachCooldown = 8;
+      S.sincePreach = 0;
+      S.devotion = clamp(S.devotion + 0.02, 0, 1);
+      emit('preachEnd');
+      enterThink(0.4);
     } else {
       if (a.type === 'sleep' || a.type === 'shelter') { S.praying = false; }
       enterThink(0.25 + Math.random() * 0.3);
@@ -356,6 +395,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   // shelter under, or real hunger when a goat is ready)
   function urgent(env) {
     const { wx, homestead, cattle } = env;
+    if (S.preachPending && S.devotion >= PREACH_MIN_DEVOTION) return true;
+    if (S.preachTrip && S.devotion >= PREACH_MIN_DEVOTION && env.npcs && env.npcs.nonFollowerCount() > 0) return true;
     if (homestead.logs.some((l) => l.state === 'rest' && !l.claimed) && !homestead.built) return true;
     if ((wx.rain > 0.3 || wx.storm > 0.15) && homestead.built) return true;
     if (S.hunger > 0.72 && cattle.nearestReady(pos.x, pos.z)) return true;
@@ -387,6 +428,14 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         planPath(); playWalk();
       }
     }
+    // a preaching date follows their listener around the village
+    if (task.type === 'preach' && task.listener && !S.paused) {
+      const l = task.listener;
+      if (Math.hypot(l.pos.x - task.target.x, l.pos.z - task.target.z) > 2.0) {
+        task.target.x = l.pos.x; task.target.z = l.pos.z;
+        planPath();
+      }
+    }
     // moving goats: follow them with the route when they drift away
     if (task.type === 'eat' && task.cow) {
       const cow = task.cow;
@@ -402,6 +451,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     const dGoal = legGoalD;
     if (task.leg !== 'toDoor' && task.leg !== 'outDoor') {
       if (task.type === 'eat') arrived = Math.hypot(pos.x - task.cow.pos.x, pos.z - task.cow.pos.z) < 1.05 || dGoal < 0.28;
+      else if (task.type === 'preach') arrived = dGoal < 0.34 || (task.listener && Math.hypot(pos.x - task.listener.pos.x, pos.z - task.listener.pos.z) < 2.9);
       else if (task.type === 'getLog') arrived = dGoal < 0.28;
       else if (task.type === 'deliver' || task.type === 'shelter' || task.type === 'sleep') arrived = dGoal < 0.32;
       else if (task.type === 'pray') arrived = dGoal < 0.24;
@@ -481,9 +531,18 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     if (a.type === 'sleep' && env.night < 0.3) {
       finishAct(env); return;
     }
-    if (a.type === 'pray' || a.type === 'shelter' || a.type === 'sleep') {
-      // hold facing (prayer faces the idol, shelter faces out)
+    if (a.type === 'pray' || a.type === 'shelter' || a.type === 'sleep' || a.type === 'preach') {
+      // hold facing (prayer faces the idol, shelter faces out, preaching faces the listener)
       if (a.type === 'pray') S.targetYaw = Math.atan2(-pos.x, -pos.z);
+      if (a.type === 'preach' && S.task && S.task.listener) {
+        S.targetYaw = Math.atan2(S.task.listener.pos.x - pos.x, S.task.listener.pos.z - pos.z);
+      }
+    }
+    if (a.type === 'preach') {
+      while ((a.pulses || 0) < SERMON_PULSES.length && a.t >= SERMON_PULSES[a.pulses || 0]) {
+        emit('sermon', { x: pos.x, z: pos.z, pulse: a.pulses || 0 });
+        a.pulses = (a.pulses || 0) + 1;
+      }
     }
     if (a.type !== 'shelter' && a.type !== 'sleep' && a.t >= a.dur) {
       finishAct(env); return;
@@ -526,6 +585,28 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     if (S.sheltered && wet) dDev += 0.004;
     S.devotion = clamp(S.devotion + dDev * dt, 0, 1);
     if (!S.script) S.sincePray += dt;
+    S.sincePreach += dt;
+    S.preachCooldown = Math.max(0, S.preachCooldown - dt);
+
+    // gentle push toward a nudge: an idle or strolling follower turns to it at once
+    if (!S.held && !S.falling && !S.wading && !S.script) {
+      if (S.preachPending && S.devotion >= PREACH_MIN_DEVOTION &&
+          ((S.state === 'act' && S.act && S.act.type === 'idle') || (S.state === 'walk' && S.task && S.task.type === 'wander'))) {
+        enterThink(0.05);
+      }
+      // …and sometimes they decide to preach on their own
+      S.autoPreachIn -= dt;
+      if (S.autoPreachIn <= 0) {
+        S.autoPreachIn = 48 + Math.random() * 44;
+        const quiet = !(S.act && (S.act.type === 'shelter' || S.act.type === 'sleep' || S.act.type === 'preach'));
+        if (S.isFollower && S.devotion >= PREACH_MIN_DEVOTION && S.preachCooldown <= 0 && !S.preachPending && !S.preachTrip && quiet && env.npcs && env.npcs.nonFollowerCount() > 0) {
+          const near = env.npcs.nearestNonFollower(pos.x, pos.z, 16);
+          const wetNow = wx.rain > 0.3 || wx.storm > 0.15;
+          if (near) { S.preachPending = true; enterThink(0.1); }
+          else if (S.devotion >= 0.6 && env.night < 0.4 && !wetNow && Math.random() < 0.5) { S.preachTrip = true; if (S.state === 'act' && S.act && S.act.type === 'idle') enterThink(0.1); }
+        }
+      }
+    }
 
     // ---- lifted by the god: hover under the hand, swaying, facing the camera ----
     if (S.held) {
@@ -623,10 +704,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     else if (S.script) word = S.script.type === 'pray' ? 'praying' : 'walking the path';
     else if (S.state === 'think') word = S.hunger > 0.75 ? 'hungry' : 'looking around';
     else if (S.state === 'act') {
-      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', pray: 'praying', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
+      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', pray: 'praying', preach: 'preaching', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
       word = m[S.act ? S.act.type : ''] || 'busy';
     } else if (S.state === 'walk' && S.task) {
-      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a goat', pray: 'to pray', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
+      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a goat', pray: 'to pray', preach: 'to preach', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
       word = m[S.task.type] || 'walking';
     }
     S.activity = word;
@@ -697,6 +778,62 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.devotion = Math.max(S.devotion, 0.08);
       mark.visible = true;
       emit('mark');
+    },
+    // ---------------- being seen, lifted and nudged to preach ----------------
+    name: 'Mira',
+    role: 'the first follower',
+    id: 'first',
+    get preaching() { return S.preaching; },
+    /** Nudge to preach: they go to the nearest non-believer in earshot and preach. */
+    commandPreach() {
+      S.preachPending = true;
+      if (!S.held && !S.falling && !S.wading &&
+          ((S.state === 'act' && S.act && S.act.type === 'idle') || (S.state === 'walk' && S.task && S.task.type === 'wander'))) {
+        enterThink(0.05);
+      }
+    },
+    getInfo() {
+      const env = S.env || {};
+      const wx = env.wx || { rain: 0, storm: 0 };
+      const wet = wx.rain > 0.3 || wx.storm > 0.15;
+      const goat = env.cattle ? env.cattle.nearestReady(pos.x, pos.z, 90) : null;
+      const home = env.homestead;
+      const envNpcs = env.npcs;
+      // mood
+      let mood;
+      if (S.held) mood = { word: 'suspended', line: 'held in the hand of their god — startled, but safe' };
+      else if (S.act && S.act.type === 'sleep') mood = { word: 'peaceful', line: 'fast asleep under their own thatch' };
+      else if (S.act && S.act.type === 'preach') mood = { word: 'inspired', line: 'the words come easily — they feel you speaking through them' };
+      else if (S.hunger > 0.78) mood = { word: 'famished', line: 'their stomach growls through every prayer' };
+      else if ((wx.rain > 0.45 || wx.storm > 0.2) && !S.sheltered) mood = { word: 'drenched', line: 'the rain has soaked them through' };
+      else if (S.devotion >= 0.85) mood = { word: 'radiant', line: 'their faith burns bright and warms everyone near' };
+      else if (S.devotion >= 0.62) mood = { word: 'hopeful', line: 'they feel your warmth in small things' };
+      else if (S.devotion >= 0.42) mood = { word: 'uneasy', line: 'their faith wavers when they are left alone too long' };
+      else mood = { word: 'doubting', line: 'they need a sign to keep believing' };
+      // desires
+      const wants = [];
+      if (S.hunger > 0.55) wants.push(goat ? 'a warm meal — a goat is ready in the meadow' : 'a warm meal — send goats (2)');
+      if (home && !home.built) {
+        if (home.logs.some((l) => l.state === 'rest' && !l.claimed)) wants.push('to gather the felled timber');
+        else wants.push('timber for a shelter — fell timber (1)');
+      }
+      if (wet && home && home.built && !S.sheltered) wants.push('to stay dry under the roof');
+      if (env.night > 0.5 && home && home.built && !(S.act && S.act.type === 'sleep')) wants.push('a warm bed');
+      if (S.devotion < 0.45) wants.push('a sign of your favour');
+      if (S.isFollower && S.devotion >= 0.45 && envNpcs && envNpcs.nonFollowerCount() > 0) {
+        wants.push(S.devotion >= PREACH_MIN_DEVOTION ? 'someone to hear them preach' : 'more devotion before they can preach');
+      }
+      if (!wants.length) wants.push('nothing — they are at peace');
+      const canP = S.isFollower && S.devotion >= PREACH_MIN_DEVOTION && !S.held && !S.falling && !S.wading &&
+        S.preachCooldown <= 0 && !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter'));
+      return {
+        id: 'first', name: 'Mira', role: 'the first follower', isFollower: S.isFollower, index: 0,
+        devotion: S.devotion,
+        faith: FOLLOWERS_BASE + FOLLOWERS_DEVOTION * S.devotion,
+        mood, desires: wants.slice(0, 3), activity: S.activity, state: S.state,
+        canPreach: canP,
+        preachReason: !S.isFollower ? 'notfollower' : S.devotion < PREACH_MIN_DEVOTION ? 'devotion' : (S.act && S.act.type === 'sleep') ? 'asleep' : S.preachCooldown > 0 ? 'resting' : 'ok',
+      };
     },
     /** Cutscene: walk a list of waypoints without pathfinding. */
     walkScript(points, speed = 1.32) {

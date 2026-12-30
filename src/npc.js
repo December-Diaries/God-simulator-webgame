@@ -1,0 +1,1105 @@
+// The villagers: five neighbours who live in the cottages west of the clearing.
+//
+// At first they think the god's follower is a fanatic. They warm to the god by
+// witnessing miracles (Fell Timber, Send Goats, Rain, Sunbeam, Storm) and by
+// being helped when they need something — a hungry villager walks to a ready
+// goat for milk, a cold one fetches a log the god felled and carries it home to
+// their hearth. Every kindness becomes devotion; at CONVERT_DEVOTION they
+// kneel, a halo appears, and they become a follower (feeding Faith, and able
+// to be lifted, inspected and nudged to preach like the first one).
+//
+// Followers keep living in their cottages: they eat, keep a fire, pray at home
+// and on pilgrimage to the idol, and — when their devotion is high enough —
+// preach to their unconverted neighbours (on their own, or nudged by the god).
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
+import { Anim, STRIP } from './villagers.js';
+import { clamp, damp, dampAngle, TAU } from './util.js';
+import { createNav } from './nav.js';
+import { VILLAGE } from './village.js';
+import {
+  FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION, CONVERT_DEVOTION, SERMON_RADIUS,
+} from './faith.js';
+import { makeLogMesh } from './homestead.js';
+
+const MODEL_URLS = {
+  Barbarian: './models/villagers/Barbarian.glb',
+  Mage: './models/villagers/Mage.glb',
+  Knight: './models/villagers/Knight.glb',
+  Rogue: './models/villagers/Rogue.glb',
+};
+
+const WALK_SPEED = 1.06;
+const WALK_TS = 1.3;
+const HUNGER_RATE = 0.0072;        // 0 → 1 in ~139 s
+const FOOD_HUNGRY = 0.55;
+const NO_PROGRESS = 0.5;
+const BLOCK_CONFIRM = 0.6;
+const LIFT = 2.0;
+const PREACH_FOR = 8.0;
+const SERMON_PULSES = [2.4, 4.8, 7.2];
+const HOME_PRAY_EVERY = 62;        // converted followers pray by their own door
+const PILGRIM_EVERY = 150;         // …and walk to the idol now and then
+const WATCH_FOR = 8.5;             // how long a villager stands looking at the idol
+
+// how much a villager's heart moves at each miracle (followers get a little too)
+const MIRACLE_GAIN = { timber: 0.05, cattle: 0.055, rain: 0.045, sunbeam: 0.065, storm: 0.04 };
+
+// good places in the clearing to stand and watch the idol / the follower
+const WATCH_SPOTS = [
+  { x: 5.4, z: 8.8 }, { x: -5.2, z: 8.6 }, { x: 2.8, z: 12.2 }, { x: 6.6, z: 3.2 }, { x: -7.2, z: 6.2 },
+];
+
+function makeHalo() {
+  const mark = new THREE.Group();
+  const haloMat = new THREE.MeshBasicMaterial({ color: '#ffd98a', toneMapped: false, fog: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.021, 8, 28), haloMat);
+  ring.rotation.x = Math.PI / 2;
+  mark.add(ring);
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), haloMat);
+  gem.position.set(0, 0, 0.16);
+  mark.add(gem);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const c2 = cv.getContext('2d');
+  const grd = c2.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,222,150,0.55)');
+  grd.addColorStop(0.35, 'rgba(255,190,90,0.2)');
+  grd.addColorStop(1, 'rgba(255,180,80,0)');
+  c2.fillStyle = grd;
+  c2.fillRect(0, 0, 64, 64);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, opacity: 0.7,
+  }));
+  spr.scale.set(0.52, 0.52, 1);
+  mark.add(spr);
+  mark.position.set(0, 1.5, 0);
+  mark.visible = false;
+  return mark;
+}
+
+export async function loadVillagers({ world, scene, idolField = null, village = null }) {
+  const group = new THREE.Group();
+  group.name = 'Villagers';
+  scene.add(group);
+
+  // ---- load each distinct rig once, then clone per villager ----
+  const names = [...new Set(VILLAGE.huts.map((h) => h.model))];
+  const loader = new GLTFLoader();
+  const templates = {};
+  await Promise.all(names.map(async (n) => {
+    const gltf = await loader.loadAsync(MODEL_URLS[n]);
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    templates[n] = { scene: gltf.scene, clips: gltf.animations, bindH: Math.max(0.5, box.max.y - box.min.y) };
+  }));
+
+  // ---- shared navigation bits ----
+  const staticObstacles = world.obstacles.filter((o) => !o.slab && !o.rest);
+
+  const npcs = [];
+  const blockers = [];
+  let onEvent = null;
+  const emit = (name, data) => { if (onEvent) onEvent(name, data); };
+
+  // -------------------------------------------------------------------------
+  function createNpc(spec, index) {
+    const tpl = templates[spec.model];
+    const root = skeletonClone(tpl.scene);
+    const toRemove = [];
+    const matCache = new Map();
+    root.traverse((o) => {
+      if (STRIP.test(o.name)) { toRemove.push(o); return; }
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      const cloned = mats.map((m) => {
+        if (matCache.has(m)) return matCache.get(m);
+        const c = m.clone();
+        c.color = c.color.clone().multiply(new THREE.Color(...spec.tint));
+        c.roughness = 0.86;
+        c.metalness = 0.0;
+        c.envMapIntensity = 0.45;
+        if ('sheen' in c) { c.sheen = 0.35; c.sheenRoughness = 0.8; c.sheenColor = new THREE.Color('#ffe2bf'); }
+        matCache.set(m, c);
+        return c;
+      });
+      o.material = Array.isArray(o.material) ? cloned : cloned[0];
+    });
+    for (const o of toRemove) o.removeFromParent();
+
+    const g = new THREE.Group();
+    g.name = `Villager_${spec.id}`;
+    root.scale.setScalar(spec.h / tpl.bindH);
+    g.add(root);
+
+    const mark = makeHalo();
+    g.add(mark);
+
+    const carryMesh = makeLogMesh(0.72, 0.1);
+    carryMesh.position.set(0.33, 1.25, -0.12);
+    carryMesh.rotation.set(0.06, Math.PI / 2 + 0.2, 0.1);
+    carryMesh.visible = false;
+    g.add(carryMesh);
+
+    group.add(g);
+    const pos = g.position;
+
+    const anim = new Anim(new THREE.AnimationMixer(root), tpl.clips);
+    const hasJumpIdle = tpl.clips.some((c) => c.name === 'Jump_Idle');
+
+    // ---- per-villager nav grid (clearing + village, river & solids blocked) ----
+    const nav = createNav({ half: 44, cell: 0.45, obstacles: staticObstacles, idolField });
+    if (world.river) {
+      for (let iz = 0; iz < nav.n; iz++) {
+        for (let ix = 0; ix < nav.n; ix++) {
+          if (world.river.isNear(nav.cx(ix), nav.cz(iz), 0.3)) nav.base[iz * nav.n + ix] = 1;
+        }
+      }
+    }
+    const WALK_R = nav.half - 0.8;
+    const hut = VILLAGE.huts[index];
+    const home = {
+      ...hut, door: hut.door, inside: hut.inside,
+      sleep: { x: hut.x + hut.dx * 0.62, z: hut.z + hut.dz * 0.62 },
+      knock: { x: hut.x + hut.dx * 3.15, z: hut.z + hut.dz * 3.15 },
+      addWood: () => { if (village && village.huts[index]) village.huts[index].addWood(); },
+    };
+
+    const startX = home.door.x + (VILLAGE.green.x - home.door.x) * 0.22 + (index - 2) * 0.45;
+    const startZ = home.door.z + (VILLAGE.green.z - home.door.z) * 0.22 - (index - 2) * 0.3;
+    const yaw0 = Math.atan2(VILLAGE.green.x - startX, VILLAGE.green.z - startZ);
+
+    const S = {
+      id: spec.id, name: spec.name, role: spec.role, index, home, isFollower: false,
+      state: 'think', thinkT: 0.5 + index * 0.37, task: null, act: null,
+      path: null, pathI: 0, navGoal: null, leg: null,
+      paused: false, blockedT: 0, wpIdx: -1, wpBestD: Infinity, wpT: 0,
+      stuck: 0, lastCheck: { x: startX, z: startZ }, repaths: 0,
+      yaw: yaw0, targetYaw: yaw0,
+      devotion: 0.03 + index * 0.008 + (index % 2) * 0.012, hunger: 0.2 + index * 0.045,
+      stance: 'fanatic', scoffed: false, wantConvert: false,
+      carrying: false, claimedLog: null,
+      woodNeed: false, woodIn: 46 + index * 9, woodT: 0,
+      visitIn: 20 + index * 13, sinceHomePray: 20 + index * 5, sinceIdolPray: 40 + index * 17,
+      autoPreachIn: 34 + index * 10, preachPending: false, preachCooldown: 0,
+      aweT: 0, aweLook: null, aweBy: null,
+      praying: false, preaching: false, sheltered: false,
+      activity: 'looking around', emitT: 0,
+      held: false, falling: false, vy: 0, holdX: 0, holdZ: 0, lift: LIFT, wading: null,
+      env: null, script: null, scriptDone: true,
+    };
+    pos.set(startX, world.groundHeight(startX, startZ) - 0.015, startZ);
+    g.rotation.y = yaw0;
+    anim.play('Idle', { fade: 0 });
+
+    const blocker = { x: startX, z: startZ, r: 0.26, person: true, npc: true };
+    blockers.push(blocker);
+    S.blocker = blocker;
+
+    // ---------------- helpers ----------------
+    const dist2 = (x, z) => Math.hypot(x - pos.x, z - pos.z);
+    const face = (x, z) => { S.targetYaw = Math.atan2(x - pos.x, z - pos.z); };
+    const playWalk = () => anim.play('Walking_A', { fade: 0.24, timeScale: WALK_TS });
+
+    function cancelTask() {
+      if (S.claimedLog) { S.claimedLog.claimed = false; S.claimedLog = null; }
+      S.task = null; S.path = null; S.leg = null; S.navGoal = null;
+      S.paused = false; S.blockedT = 0;
+      S.praying = false; S.preaching = false;
+    }
+
+    function enterThink(delay = 0.35) {
+      cancelTask();
+      S.state = 'think';
+      S.thinkT = delay;
+      S.act = null;
+      anim.play('Idle', { fade: 0.28 });
+    }
+
+    function planPath(env) {
+      if (!S.task || !S.task.target) { S.path = null; return; }
+      const dyn = [];
+      if (env) {
+        const list = env.npcs ? env.npcs.blockers : [];
+        for (const b of list) if (b !== blocker) dyn.push(b);
+        if (env.avatarBlock) dyn.push(env.avatarBlock);
+        if (env.followerBlock) dyn.push(env.followerBlock);
+      }
+      const res = nav.findPath(pos.x, pos.z, S.task.target.x, S.task.target.z, dyn, 0.46, 0.45);
+      S.path = res.points; S.pathI = 0; S.navGoal = res.goal;
+      S.wpIdx = -1; S.wpBestD = Infinity; S.wpT = 0;
+    }
+
+    function spotFree(x, z, pad = 0.62) {
+      if (Math.hypot(x, z) < 3.7) return false;
+      for (const o of (world.walkObstacles || world.obstacles)) {
+        if (Math.hypot(x - o.x, z - o.z) < o.r + pad) return false;
+      }
+      return true;
+    }
+
+    function pickVillageSpot(env) {
+      const evening = env && env.night > 0.22;
+      for (let k = 0; k < 30; k++) {
+        if (evening && Math.random() < 0.8) {
+          const sp = env.village.spots[Math.floor(Math.random() * env.village.spots.length)];
+          if (spotFree(sp.x, sp.z, 0.62)) return { x: sp.x, z: sp.z, sit: true };
+        } else {
+          const a = Math.random() * TAU, rr = 1.6 + Math.random() * 6.2;
+          const x = VILLAGE.green.x + Math.cos(a) * rr, z = VILLAGE.green.z + Math.sin(a) * rr;
+          if (spotFree(x, z, 0.62)) return { x, z, sit: false };
+        }
+      }
+      return { x: home.door.x, z: home.door.z, sit: false };
+    }
+
+    function pickLog(env) {
+      if (!env || !env.homestead || !env.homestead.built) return null;
+      let best = null, bd = 1e9;
+      for (const l of env.homestead.logs) {
+        if (l.state !== 'rest' || l.claimed) continue;
+        const d = dist2(l.x, l.z);
+        if (d < bd) { bd = d; best = l; }
+      }
+      return best;
+    }
+
+    function idolSpot() {
+      // a spot on the ring around the plinth, clear of obstacles and other pilgrims
+      const base = 0.9 + index * 1.18;
+      for (let k = 0; k < 8; k++) {
+        const a = base + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.38;
+        const rr = 4.5 + (index % 3) * 0.35;
+        const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        if (spotFree(x, z, 0.66)) return { x, z };
+      }
+      return { x: 2.4, z: 4.4 };
+    }
+
+    function makePreachTask(listener) {
+      const lx = listener.pos.x, lz = listener.pos.z;
+      let dx = pos.x - lx, dz = pos.z - lz;
+      const d = Math.hypot(dx, dz);
+      let tx = lx, tz = lz;
+      if (d > 1e-3) {
+        const ax = lx + (dx / d) * 2.35, az = lz + (dz / d) * 2.35;
+        if (spotFree(ax, az, 0.5)) { tx = ax; tz = az; }
+      }
+      return { type: 'preach', listener, target: { x: tx, z: tz } };
+    }
+
+    // ---------------- choosing what to do ----------------
+    function chooseTask(env) {
+      const { wx, night, homestead, cattle, npcs: self } = env;
+      const wet = wx.rain > 0.3 || wx.storm > 0.15;
+      if (S.carrying) return { type: 'deliverWood', target: { x: home.door.x, z: home.door.z } };
+
+      // a nudge (or an auto nudge) to preach comes before ordinary errands
+      if (S.isFollower && S.preachPending) {
+        const px = S.held ? S.holdX : pos.x, pz = S.held ? S.holdZ : pos.z;
+        const l = self.nearestNonFollower(px, pz, 12);
+        if (l) return makePreachTask(l);
+        S.preachPending = false;
+        emit('preachNoOne', api.npc);
+      }
+
+      // weather & night: home is always open
+      if (wet) return { type: 'shelter', target: { x: home.inside.x, z: home.inside.z } };
+      if (night > 0.55) return { type: 'sleep', target: { x: home.sleep.x, z: home.sleep.z } };
+
+      if (S.hunger > FOOD_HUNGRY) {
+        const goat = cattle.nearestReady(pos.x, pos.z, 70);
+        if (goat) return { type: 'eat', cow: goat, target: { x: goat.pos.x, z: goat.pos.z } };
+      }
+
+      if (S.woodNeed && !S.carrying) {
+        const log = pickLog(env);
+        if (log) {
+          log.claimed = true;
+          S.claimedLog = log;
+          return { type: 'getWood', log, target: { x: log.x, z: log.z } };
+        }
+      }
+
+      if (S.isFollower) {
+        // a follower's own devotional life, kept at home in the village
+        if (!S.preachPending && S.sinceHomePray > HOME_PRAY_EVERY && S.sinceIdolPray > 24) {
+          return { type: 'homePray', target: { x: home.knock.x, z: home.knock.z } };
+        }
+        if (S.sinceIdolPray > PILGRIM_EVERY && wx.rain < 0.3) {
+          const sp = idolSpot();
+          return { type: 'pilgrimage', target: sp };
+        }
+        const vs = pickVillageSpot(env);
+        return { type: 'wander', target: { x: vs.x, z: vs.z }, sit: vs.sit };
+      }
+
+      // villagers: now and then they walk to the clearing to look at the idol
+      if (S.visitIn <= 0) {
+        const sp = WATCH_SPOTS[(index + (S.visits || 0)) % WATCH_SPOTS.length];
+        S.visits = (S.visits || 0) + 1;
+        return { type: 'visit', target: { x: sp.x, z: sp.z } };
+      }
+      const vs = pickVillageSpot(env);
+      return { type: 'wander', target: { x: vs.x, z: vs.z }, sit: vs.sit };
+    }
+
+    function startTask(task, env) {
+      if (!task) { enterThink(0.4); return; }
+      const wantsIn = task.type === 'shelter' || task.type === 'sleep';
+      const insideNow = Math.hypot(pos.x - home.inside.x, pos.z - home.inside.z) < 0.9;
+      S.task = task; S.state = 'walk'; S.leg = null;
+      S.paused = false; S.blockedT = 0; S.stuck = 0;
+      S.lastCheck.x = pos.x; S.lastCheck.z = pos.z;
+      S.activity = '';
+      if (insideNow && !wantsIn) {
+        // leave through the doorway first
+        S.leg = 'outDoor'; task.realTarget = task.target; task.target = { x: home.door.x, z: home.door.z };
+        S.path = [{ x: task.target.x, z: task.target.z }]; S.pathI = 0; S.navGoal = { x: task.target.x, z: task.target.z };
+        S.wpIdx = -1; S.wpBestD = Infinity; S.wpT = 0;
+      } else if (!insideNow && wantsIn) {
+        S.leg = 'toDoor'; task.target = { x: home.door.x, z: home.door.z };
+        planPath(env);
+      } else {
+        planPath(env);
+      }
+      playWalk();
+    }
+
+    const TASK_WORDS = {
+      getWood: 'fetching firewood', deliverWood: 'carrying firewood home', eat: 'to the goats',
+      shelter: 'hurrying home from the rain', sleep: 'going to bed', homePray: 'to pray',
+      pilgrimage: 'on a pilgrimage', preach: 'to preach', visit: 'to see the idol', wander: 'strolling home',
+    };
+
+    function startArrivalAct(task, env) {
+      const a = (type, dur, clip, opts) => {
+        S.state = 'act';
+        S.act = { type, t: 0, dur, clip, ...(opts && opts.extra ? opts.extra : {}) };
+        anim.play(clip, { fade: 0.22, loop: opts && opts.loop !== undefined ? opts.loop : false, clampEnd: opts && opts.clampEnd !== undefined ? opts.clampEnd : true, timeScale: opts && opts.timeScale ? opts.timeScale : 1, restart: true });
+      };
+      if (task.type === 'getWood') {
+        face(task.log.x, task.log.z);
+        a('pickWood', Math.min(1.2, Math.max(0.82, anim.duration('PickUp') - 0.1)), 'PickUp');
+      } else if (task.type === 'deliverWood') {
+        face(home.x, home.z);
+        a('stackWood', 1.3, 'Interact');
+      } else if (task.type === 'eat') {
+        face(task.cow.pos.x, task.cow.pos.z);
+        a('eat', 2.0, 'Use_Item');
+      } else if (task.type === 'shelter') {
+        S.targetYaw = home.yaw; // look back out through the door
+        a('shelter', 0.2, 'Idle', { loop: true });
+      } else if (task.type === 'sleep') {
+        S.targetYaw = home.yaw + 0.35;
+        a('sleep', 0.2, 'Sit_Floor_Idle', { loop: true });
+      } else if (task.type === 'homePray') {
+        face(0, 0);
+        S.praying = true;
+        a('prayHome', 5.0, 'Spellcast_Raise', { loop: true, clampEnd: false, timeScale: 0.92 });
+      } else if (task.type === 'pilgrimage') {
+        face(0, 0);
+        S.praying = true;
+        a('prayIdol', 6.0, 'Spellcast_Raise', { loop: true, clampEnd: false, timeScale: 0.9 });
+      } else if (task.type === 'preach') {
+        S.preaching = true;
+        S.preachPending = false;
+        if (task.listener) face(task.listener.pos.x, task.listener.pos.z);
+        a('preach', PREACH_FOR, 'Spellcast_Long', { loop: true, clampEnd: false, timeScale: 0.95, extra: { pulses: 0 } });
+        emit('preachStart', api.npc);
+      } else if (task.type === 'visit') {
+        face(0, 0);
+        a('watch', WATCH_FOR, 'Idle', { loop: true, clampEnd: false });
+        emit('visitStart', api.npc);
+      } else if (task.sit) {
+        face(VILLAGE.firepit.x, VILLAGE.firepit.z);
+        a('sit', 5.0 + Math.random() * 4.0, 'Sit_Floor_Idle', { loop: true, clampEnd: false });
+      } else {
+        a('idle', 1.6 + Math.random() * 2.6, 'Idle', { loop: true, clampEnd: false });
+      }
+    }
+
+    function finishAct(env) {
+      const act = S.act, task = S.task;
+      if (!act) return;
+      if (act.type === 'pickWood') {
+        const log = task && task.log;
+        if (log && env.homestead.takeLog(log)) {
+          S.carrying = true;
+          S.claimedLog = null;
+          emit('pickupWood', api.npc);
+        } else {
+          if (log) log.claimed = false;
+          S.claimedLog = null;
+        }
+        enterThink(0.1);
+      } else if (act.type === 'stackWood') {
+        S.carrying = false;
+        S.woodNeed = false; S.woodT = 0; S.woodIn = 70 + Math.random() * 26;
+        home.addWood();
+        addDevotion(S.isFollower ? 0.07 : 0.15, 'wood');
+        emit('wood', { npc: api.npc, x: pos.x, z: pos.z });
+        enterThink(0.5);
+      } else if (act.type === 'eat') {
+        if (task && task.cow) env.cattle.tend(task.cow);
+        S.hunger = 0.05;
+        addDevotion(S.isFollower ? 0.09 : 0.16, 'eat');
+        emit('eat', { npc: api.npc, cow: task && task.cow });
+        enterThink(0.5);
+      } else if (act.type === 'prayHome') {
+        S.praying = false;
+        S.sinceHomePray = 0;
+        addDevotion(0.075, 'pray');
+        emit('pray', { npc: api.npc, atHome: true });
+        enterThink(0.35);
+      } else if (act.type === 'prayIdol') {
+        S.praying = false;
+        S.sinceIdolPray = 0;
+        addDevotion(0.11, 'pray');
+        emit('pray', { npc: api.npc, atHome: false });
+        enterThink(0.35);
+      } else if (act.type === 'preach') {
+        S.preaching = false;
+        S.preachCooldown = 8;
+        addDevotion(0.02, 'preach');
+        emit('preachEnd', api.npc);
+        enterThink(0.4);
+      } else if (act.type === 'convert') {
+        finishConvert();
+      } else if (act.type === 'watch') {
+        S.visitIn = 24 + Math.random() * 22 + index * 2;
+        enterThink(0.3);
+      } else {
+        if (act.type === 'sleep' || act.type === 'shelter') { S.praying = false; }
+        enterThink(0.25 + Math.random() * 0.3);
+      }
+    }
+
+    // ---------------- belief ----------------
+    function checkStance() {
+      if (S.isFollower) return;
+      const key = S.devotion >= 0.45 ? 'drawn' : S.devotion >= 0.2 ? 'curious' : 'fanatic';
+      if (key !== S.stance) {
+        const prev = S.stance;
+        S.stance = key;
+        emit('stance', { npc: api.npc, from: prev, to: key });
+      }
+      if (S.devotion >= CONVERT_DEVOTION) S.wantConvert = true;
+    }
+    function addDevotion(delta, why) {
+      S.devotion = clamp(S.devotion + delta, 0, 1);
+      S.lastGain = why;
+      checkStance();
+    }
+    function scoff() {
+      if (S.scoffed) return;
+      S.scoffed = true;
+      emit('scoff', api.npc);
+    }
+    const CONVERTIBLE_STATE = () => !S.held && !S.falling && !S.wading && !S.carrying && !S.script &&
+      !(S.act && (S.act.type === 'preach' || S.act.type === 'convert' || S.act.type === 'pickWood'));
+    function finishConvert() {
+      S.isFollower = true;
+      S.wantConvert = false;
+      S.stance = 'follower';
+      S.devotion = clamp(Math.max(S.devotion, CONVERT_DEVOTION), 0, 1);
+      S.autoPreachIn = 24 + Math.random() * 20;
+      S.visitIn = 9999;
+      mark.visible = true;
+      emit('convert', api.npc);
+      enterThink(0.9);
+    }
+    function startConvert() {
+      cancelTask();
+      S.state = 'act';
+      S.act = { type: 'convert', t: 0, dur: 3.6, clip: 'Spellcast_Raise' };
+      face(0, 0);
+      anim.play('Spellcast_Raise', { fade: 0.3, loop: true, clampEnd: false, timeScale: 0.85, restart: true });
+      emit('convertStart', api.npc);
+    }
+
+    // ---------------- per-frame walking ----------------
+    function walkUpdate(dt, env) {
+      const task = S.task;
+      if (!task) { enterThink(0.2); return; }
+      const legGoalD = S.navGoal ? Math.hypot(pos.x - S.navGoal.x, pos.z - S.navGoal.z) : 1e9;
+
+      // doorway legs
+      if (S.leg === 'toDoor') {
+        if (legGoalD < 0.42) {
+          S.leg = 'inside';
+          const inner = task.type === 'sleep' ? home.sleep : home.inside;
+          task.target = { x: inner.x, z: inner.z };
+          S.path = [{ x: inner.x, z: inner.z }]; S.pathI = 0;
+          S.navGoal = { x: inner.x, z: inner.z };
+          S.wpIdx = -1; S.wpBestD = Infinity; S.wpT = 0;
+          playWalk();
+        }
+      } else if (S.leg === 'outDoor') {
+        if (legGoalD < 0.44) {
+          S.leg = null;
+          task.target = task.realTarget;
+          S.paused = false; S.blockedT = 0;
+          planPath(env);
+          playWalk();
+        }
+      }
+
+      // moving goats: follow them with the route
+      if (task.type === 'eat' && task.cow) {
+        const cow = task.cow;
+        if (!cow.ready && Math.hypot(pos.x - cow.pos.x, pos.z - cow.pos.z) > 1.25) {
+          cancelTask(); enterThink(0.3); return;
+        }
+        if (Math.hypot(cow.pos.x - task.target.x, cow.pos.z - task.target.z) > 0.7) {
+          task.target.x = cow.pos.x; task.target.z = cow.pos.z;
+          if (!S.paused) planPath(env);
+        }
+      }
+
+      // arrival
+      let arrived = false;
+      if (S.leg !== 'toDoor' && S.leg !== 'outDoor') {
+        if (task.type === 'eat') arrived = Math.hypot(pos.x - task.cow.pos.x, pos.z - task.cow.pos.z) < 1.1 || legGoalD < 0.3;
+        else if (task.type === 'preach') arrived = legGoalD < 0.34 || (task.listener && Math.hypot(pos.x - task.listener.pos.x, pos.z - task.listener.pos.z) < 2.9);
+        else arrived = legGoalD < 0.32;
+      }
+      if (arrived) { S.paused = false; S.blockedT = 0; startArrivalAct(task, env); return; }
+
+      if (S.paused) {
+        S.blockedT += dt;
+        if (S.blockedT >= BLOCK_CONFIRM) {
+          S.paused = false; S.blockedT = 0; S.repaths++;
+          planPath(env);
+          playWalk();
+        }
+      } else {
+        let tx = task.target.x, tz = task.target.z;
+        if (S.path && S.path.length) {
+          while (S.pathI < S.path.length - 1) {
+            const wp = S.path[S.pathI];
+            if (Math.hypot(wp.x - pos.x, wp.z - pos.z) < 0.32) S.pathI++;
+            else break;
+          }
+          const wp = S.path[Math.min(S.pathI, S.path.length - 1)];
+          tx = wp.x; tz = wp.z;
+        }
+        const wi = S.path ? Math.min(S.pathI, S.path.length - 1) : 0;
+        if (wi !== S.wpIdx) { S.wpIdx = wi; S.wpBestD = Infinity; S.wpT = 0; }
+        const sx = tx - pos.x, sz = tz - pos.z;
+        const sd = Math.hypot(sx, sz) || 1e-4;
+        const step = Math.min(sd, WALK_SPEED * dt);
+        const ox = pos.x, oz = pos.z;
+        pos.x = ox + (sx / sd) * step;
+        pos.z = oz + (sz / sd) * step;
+        // step around the goats (except the one this errand is about)
+        for (const goat of env.cattle.goats) {
+          if (task.type === 'eat' && task.cow === goat) continue;
+          const gx = pos.x - goat.pos.x, gz = pos.z - goat.pos.z;
+          const gd = Math.hypot(gx, gz);
+          const gr = 0.4 + 0.28;
+          if (gd < gr && gd > 1e-4) { pos.x = goat.pos.x + (gx / gd) * gr; pos.z = goat.pos.z + (gz / gd) * gr; }
+        }
+        // and never overlap another person
+        for (const b of env.people) {
+          if (b === blocker) continue;
+          const bx = pos.x - b.x, bz = pos.z - b.z;
+          const bd = Math.hypot(bx, bz);
+          const br = (b.r || 0.26) + 0.29;
+          if (bd < br && bd > 1e-4) { pos.x = b.x + (bx / bd) * br; pos.z = b.z + (bz / bd) * br; }
+        }
+        const rr = Math.hypot(pos.x, pos.z);
+        if (rr > WALK_R) { pos.x *= WALK_R / rr; pos.z *= WALK_R / rr; }
+        if (step > 0.004) S.targetYaw = Math.atan2(pos.x - ox, pos.z - oz);
+        // blocked manners
+        const dWp = Math.hypot(tx - pos.x, tz - pos.z);
+        if (dWp < S.wpBestD - 0.04) { S.wpBestD = dWp; S.wpT = 0; }
+        else {
+          S.wpT += dt;
+          if (S.wpT > NO_PROGRESS) {
+            S.paused = true; S.blockedT = 0;
+            face(tx, tz);
+            anim.play('Idle', { fade: 0.2 });
+          }
+        }
+      }
+
+      S.stuck += dt;
+      if (Math.hypot(pos.x - S.lastCheck.x, pos.z - S.lastCheck.z) > 0.3) {
+        S.lastCheck.x = pos.x; S.lastCheck.z = pos.z; S.stuck = 0;
+      }
+      if (S.stuck > 4.2) {
+        S.stuck = 0; S.paused = false;
+        if (S.claimedLog) { S.claimedLog.claimed = false; S.claimedLog = null; }
+        enterThink(0.5);
+      }
+    }
+
+    function actUpdate(dt, env) {
+      const a = S.act;
+      if (!a) { enterThink(0.2); return; }
+      a.t += dt;
+      const wx = env.wx;
+      if (a.type === 'preach') {
+        const l = S.task && S.task.listener;
+        if (l) face(l.pos.x, l.pos.z);
+        while (a.pulses < SERMON_PULSES.length && a.t >= SERMON_PULSES[a.pulses]) {
+          a.pulses++;
+          emit('sermon', { x: pos.x, z: pos.z, preacher: api.npc, pulse: a.pulses - 1 });
+        }
+      } else if (a.type === 'prayHome' || a.type === 'prayIdol' || a.type === 'convert') {
+        face(0, 0);
+      } else if (a.type === 'shelter' && !(wx.rain > 0.14 || wx.storm > 0.08)) {
+        finishAct(env); return;
+      } else if (a.type === 'sleep' && env.night < 0.3) {
+        finishAct(env); return;
+      }
+      if (a.type === 'shelter' || a.type === 'sleep') return;
+      if (a.t >= a.dur) finishAct(env);
+    }
+
+    // ---------------- frame ----------------
+    function update(dt, time, env) {
+      if (!(dt > 0)) dt = 0.0001;
+      S.env = env;
+      const wx = env.wx;
+
+      // ---- needs & clocks (they keep ticking even while scripted or held) ----
+      const resting = S.act && (S.act.type === 'sleep' || S.act.type === 'shelter');
+      S.hunger = Math.min(1, S.hunger + dt * HUNGER_RATE * (resting ? 0.45 : 1));
+      S.sheltered = !!resting;
+      S.woodIn -= dt;
+      if (S.woodIn <= 0 && !S.woodNeed) { S.woodNeed = true; S.woodIn = 9999; S.woodT = 0; }
+      if (S.woodNeed) S.woodT += dt;
+      S.visitIn -= dt;
+      if (S.isFollower) S.sinceHomePray += dt;
+      S.sinceIdolPray += dt;
+      S.preachCooldown = Math.max(0, S.preachCooldown - dt);
+      S.emitT = Math.max(0, S.emitT - dt);
+
+      // faith drifts gently unless it is fed — followers feel neglect a little more
+      let dDev = S.isFollower ? -0.00085 : -0.00045;
+      if (S.hunger > 0.78) dDev -= S.isFollower ? 0.003 : 0.0012;
+      const wet = wx.rain > 0.45 || wx.storm > 0.2;
+      if (wet && !S.sheltered) dDev -= (S.isFollower ? 0.0035 : 0.0012) + 0.002 * wx.storm;
+      if (S.sheltered && wet) dDev += 0.0015;
+      if (S.woodNeed && S.woodT > 40) dDev -= 0.001;
+      S.devotion = clamp(S.devotion + dDev * dt, 0, 1);
+
+      // ---- lifted by the god: hover, sway, face the camera ----
+      if (S.held) {
+        pos.x = damp(pos.x, S.holdX, 16, dt);
+        pos.z = damp(pos.z, S.holdZ, 16, dt);
+        const gy = world.groundHeight(pos.x, pos.z);
+        pos.y = gy + S.lift + Math.sin(time * 2.4 + index) * 0.07;
+        const camYaw = env.camYaw !== undefined ? env.camYaw : S.yaw;
+        S.yaw = dampAngle(S.yaw, camYaw, 9, dt);
+        S.targetYaw = S.yaw;
+        g.rotation.set(Math.sin(time * 3.3 + index) * 0.05, S.yaw, Math.sin(time * 5.1 + index) * 0.07);
+        S.activity = 'lifted by the god';
+        mark.position.y = 1.48 + Math.sin(time * 1.9 + 0.5) * 0.035;
+        mark.rotation.y = time * 0.85;
+        mark.visible = S.isFollower;
+        carryMesh.visible = S.carrying;
+        anim.update(dt);
+        blocker.x = pos.x; blocker.z = pos.z;
+        return;
+      }
+      // ---- dropped: fall; water → splash & wade out ----
+      if (S.falling) {
+        S.vy -= 22 * dt;
+        pos.y += S.vy * dt;
+        const gy = world.groundHeight(pos.x, pos.z) - 0.015;
+        S.yaw = dampAngle(S.yaw, S.targetYaw, 5, dt);
+        g.rotation.set(0, S.yaw, 0);
+        if (pos.y <= gy) {
+          pos.y = gy;
+          S.falling = false; S.vy = 0;
+          emit('drop', api.npc);
+          const rv = world.river ? world.river.at(pos.x, pos.z) : null;
+          if (rv && rv.water) {
+            emit('splash', api.npc);
+            if (S.isFollower) S.devotion = clamp(S.devotion - 0.03, 0, 1);
+            S.wading = { x: rv.bank.x, z: rv.bank.z };
+            S.state = 'wade';
+            S.activity = 'wading out of the river';
+            anim.play('Walking_A', { fade: 0.2, loop: true, timeScale: 1.45, restart: true });
+          } else {
+            enterThink(1.05);
+          }
+        }
+        mark.position.y = 1.48 + Math.sin(time * 1.9 + 0.5) * 0.035;
+        mark.rotation.y = time * 0.85;
+        mark.visible = S.isFollower;
+        carryMesh.visible = S.carrying;
+        anim.update(dt);
+        blocker.x = pos.x; blocker.z = pos.z;
+        return;
+      }
+      if (S.wading) {
+        const dx = S.wading.x - pos.x, dz = S.wading.z - pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.22) { S.wading = null; enterThink(0.5); }
+        else {
+          const step = Math.min(d, 1.45 * dt);
+          pos.x += (dx / d) * step; pos.z += (dz / d) * step;
+          S.targetYaw = Math.atan2(dx, dz);
+        }
+      } else {
+        // ---- conversion, awe, and the little life ----
+        if (S.wantConvert && !S.isFollower && CONVERTIBLE_STATE()) {
+          startConvert();
+        }
+        if (S.aweT > 0 && canAwe()) {
+          S.aweT -= dt;
+          if (S.aweLook) face(S.aweLook.x, S.aweLook.z);
+          if (anim.currentName !== 'Idle') anim.play('Idle', { fade: 0.2, loop: true });
+          if (S.aweT <= 0) resumeAfterAwe();
+        } else {
+          if (S.aweT > 0) S.aweT = Math.max(0, S.aweT - dt * 0.5);
+          // auto-preach: a devout follower sometimes decides to preach on their own
+          if (S.isFollower) {
+            S.autoPreachIn -= dt;
+            if (S.autoPreachIn <= 0) {
+              S.autoPreachIn = 42 + Math.random() * 46;
+              if (S.devotion >= PREACH_MIN_DEVOTION && S.preachCooldown <= 0 && !S.preachPending && !resting &&
+                  S.aweT <= 0 && !(S.act && (S.act.type === 'convert' || S.act.type === 'preach')) && !S.carrying) {
+                const l = env.npcs.nearestNonFollower(pos.x, pos.z, 16);
+                if (l) {
+                  S.preachPending = true;
+                  if ((S.state === 'act' && (S.act.type === 'idle' || S.act.type === 'sit')) ||
+                      (S.state === 'walk' && S.task && S.task.type === 'wander')) {
+                    enterThink(0.1);
+                  }
+                }
+              }
+            }
+          }
+          if (S.state === 'think') {
+            S.thinkT -= dt;
+            if (S.thinkT <= 0) startTask(chooseTask(env), env);
+          } else if (S.state === 'walk') {
+            walkUpdate(dt, env);
+          } else if (S.state === 'act') {
+            actUpdate(dt, env);
+          } else {
+            enterThink(0.3);
+          }
+        }
+      }
+
+      // grounding & facing
+      pos.y = world.groundHeight(pos.x, pos.z) - 0.015;
+      S.yaw = dampAngle(S.yaw, S.targetYaw, S.state === 'walk' ? 10 : 6, dt);
+      g.rotation.y = S.yaw;
+
+      // halo mark
+      mark.position.y = 1.48 + Math.sin(time * 1.9 + 0.5) * 0.035;
+      mark.rotation.y = time * 0.85;
+      mark.visible = S.isFollower;
+
+      // carried log
+      carryMesh.visible = S.carrying;
+      if (S.carrying) carryMesh.rotation.y = Math.PI / 2 + 0.2 + Math.sin(time * 5.5) * 0.04;
+
+      anim.update(dt);
+      blocker.x = pos.x; blocker.z = pos.z;
+
+      // a human word for the HUD / inspector
+      S.activity = activityWord();
+    }
+
+    function canAwe() {
+      // stopping to stare only when it does not hold up something urgent
+      if (S.held || S.falling || S.wading) return false;
+      if (S.state === 'walk' && S.task) {
+        return S.task.type === 'wander' || S.task.type === 'visit' || S.task.type === 'pilgrimage';
+      }
+      if (S.state === 'act' && S.act) return S.act.type === 'idle' || S.act.type === 'sit' || S.act.type === 'watch';
+      return false;
+    }
+    function resumeAfterAwe() {
+      S.aweBy = null; S.aweLook = null;
+      if (S.state === 'walk') playWalk();
+      else if (S.state === 'act' && S.act) {
+        if (S.act.type === 'sit') anim.play('Sit_Floor_Idle', { fade: 0.25, loop: true, timeScale: 1 });
+        else anim.play('Idle', { fade: 0.25, loop: true, timeScale: 1 });
+      }
+    }
+    function activityWord() {
+      if (S.held) return 'lifted by the god';
+      if (S.wading) return 'wading out of the river';
+      if (S.aweT > 0 && canAwe()) return S.aweBy ? `listening to ${S.aweBy}` : 'watching the sky';
+      if (S.state === 'think') {
+        if (S.hunger > 0.72) return 'hungry';
+        return S.isFollower ? 'looking around' : 'muttering about fanatics';
+      }
+      if (S.state === 'act' && S.act) {
+        switch (S.act.type) {
+          case 'pickWood': return 'gathering wood';
+          case 'stackWood': return 'stacking firewood';
+          case 'eat': return "sharing a goat's milk";
+          case 'shelter': return 'sheltering';
+          case 'sleep': return 'sleeping';
+          case 'prayHome': case 'prayIdol': return 'praying';
+          case 'preach': return 'preaching';
+          case 'convert': return 'touched by grace';
+          case 'watch': return S.stance === 'fanatic' ? 'watching the fanatic' : 'watching the idol';
+          case 'sit': return 'by the fire';
+          default: return 'resting';
+        }
+      }
+      if (S.state === 'walk' && S.task) {
+        if (S.leg === 'toDoor' || S.leg === 'inside') return S.task.type === 'sleep' ? 'going to bed' : 'hurrying home from the rain';
+        if (S.leg === 'outDoor') return 'stepping out';
+        return TASK_WORDS[S.task.type] || 'walking';
+      }
+      return 'looking around';
+    }
+
+    // ---------------- mood, desires & the inspector card ----------------
+    function mood() {
+      if (S.held) return { word: 'suspended', line: 'held in the hand of their god — startled, but safe' };
+      if (S.act && S.act.type === 'sleep') return { word: 'peaceful', line: 'fast asleep in their cottage' };
+      if (S.act && S.act.type === 'preach') return { word: 'inspired', line: 'the words come easily — they feel you speaking through them' };
+      if (S.hunger > 0.78) return { word: 'famished', line: 'their stomach growls through every prayer' };
+      if ((S.env && (S.env.wx.rain > 0.45 || S.env.wx.storm > 0.2)) && !S.sheltered) return { word: 'drenched', line: 'the rain has soaked them through' };
+      if (S.devotion >= 0.85) return { word: 'radiant', line: 'their faith burns bright and warms everyone near' };
+      if (S.devotion >= 0.62) return { word: 'hopeful', line: 'they feel your warmth in small things' };
+      if (S.devotion >= 0.42) return { word: 'uneasy', line: 'their faith wavers when they are left alone too long' };
+      return { word: 'doubting', line: 'they need a sign to keep believing' };
+    }
+    function desires() {
+      const out = [];
+      const env = S.env;
+      if (S.hunger > 0.55) {
+        const goat = env && env.cattle ? env.cattle.nearestReady(pos.x, pos.z, 90) : null;
+        out.push(goat ? 'a warm meal — a goat is ready in the meadow' : 'a warm meal — send goats (2)');
+      }
+      if (S.woodNeed) {
+        const log = env ? pickLog(env) : null;
+        out.push(S.carrying ? 'to carry the firewood home' : log ? 'firewood — a felled log waits in the clearing' : 'firewood for the hearth — fell timber (1)');
+      }
+      const wx = env ? env.wx : null;
+      if (wx && (wx.rain > 0.3 || wx.storm > 0.15) && !S.sheltered) out.push('shelter from the rain');
+      if (env && env.night > 0.5 && !(S.act && S.act.type === 'sleep')) out.push('a warm bed');
+      if (S.devotion < 0.45) out.push('a sign of your favour');
+      if (S.isFollower && S.devotion >= 0.45 && env && env.npcs && env.npcs.nonFollowerCount() > 0) {
+        out.push(S.devotion >= PREACH_MIN_DEVOTION ? 'someone to hear them preach' : 'more devotion before they can preach');
+      }
+      if (!out.length) out.push('nothing — they are at peace');
+      return out.slice(0, 3);
+    }
+    function canPreachNow() {
+      return S.isFollower && S.devotion >= PREACH_MIN_DEVOTION && !S.held && !S.falling && !S.wading &&
+        S.preachCooldown <= 0 && !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert'));
+    }
+    function preachReason() {
+      if (!S.isFollower) return 'notfollower';
+      if (S.devotion < PREACH_MIN_DEVOTION) return 'devotion';
+      if (S.act && S.act.type === 'sleep') return 'asleep';
+      if (S.act && S.act.type === 'shelter') return 'sheltering';
+      if (S.preachCooldown > 0) return 'resting';
+      return 'ok';
+    }
+
+    const api = {
+      npc: null,
+      group: g, root, pos, mark, blocker, anim, home,
+      get id() { return S.id; },
+      get name() { return S.name; },
+      get role() { return S.role; },
+      get isFollower() { return S.isFollower; },
+      get devotion() { return S.devotion; },
+      set devotion(v) { S.devotion = clamp(v, 0, 1); checkStance(); },
+      get hunger() { return S.hunger; },
+      set hunger(v) { S.hunger = clamp(v, 0, 1); },
+      get activity() { return S.activity; },
+      get state() { return S.state; },
+      get stance() { return S.isFollower ? 'follower' : S.stance; },
+      get praying() { return S.praying; },
+      get preaching() { return S.preaching; },
+      get carrying() { return S.carrying; },
+      get held() { return S.held; },
+      get falling() { return S.falling; },
+      get wading() { return !!S.wading; },
+      get debug() { return S; },
+      get taskType() { return S.task ? S.task.type : null; },
+      update,
+      // ---- the god's hand interface ----
+      canGrab() { return S.isFollower && !S.held && !S.falling && !S.script; },
+      grabCenter(out = new THREE.Vector3()) { return out.set(pos.x, pos.y + 0.72, pos.z); },
+      grab(cameraYaw = 0) {
+        if (!S.isFollower) return false;
+        if (S.held || S.falling) return true;
+        cancelTask();
+        S.act = null; S.aweT = 0;
+        S.held = true; S.falling = false; S.vy = 0; S.lift = LIFT;
+        S.holdX = pos.x; S.holdZ = pos.z;
+        S.targetYaw = cameraYaw;
+        g.rotation.set(0, S.yaw, 0);
+        anim.play(hasJumpIdle ? 'Jump_Idle' : 'Idle', { fade: 0.22, loop: hasJumpIdle, clampEnd: !hasJumpIdle, timeScale: 1.0, restart: true });
+        emit('grab', api.npc);
+        return true;
+      },
+      holdTo(x, z) { if (S.held) { S.holdX = x; S.holdZ = z; } },
+      release() {
+        if (!S.held) return;
+        S.held = false; S.falling = true; S.vy = 0;
+        if (!hasJumpIdle) anim.play('Idle', { fade: 0.15 });
+      },
+      /** Nudge a follower to preach — at once, or as soon as they are set down. */
+      commandPreach() { S.preachPending = true; },
+      /** Break off a stroll or idle moment so a preach nudge takes effect at once. */
+      wakeForPreach() {
+        if (S.held || S.falling || S.wading) return;
+        if ((S.state === 'act' && S.act && (S.act.type === 'idle' || S.act.type === 'sit')) ||
+            (S.state === 'walk' && S.task && (S.task.type === 'wander' || S.task.type === 'visit'))) {
+          enterThink(0.05);
+        }
+      },
+      // ---- inspection ----
+      getInfo() {
+        const m = mood();
+        const reason = preachReason();
+        return {
+          id: S.id, name: S.name, role: S.role, isFollower: S.isFollower, index,
+          devotion: S.devotion,
+          faith: FOLLOWERS_BASE + FOLLOWERS_DEVOTION * S.devotion,
+          mood: m,
+          desires: desires(),
+          activity: S.activity,
+          state: S.state,
+          canPreach: canPreachNow(),
+          preachReason: reason,
+        };
+      },
+    };
+    api.npc = api;
+    npcs.push(api);
+    return api;
+  }
+
+  const api = { npcs, blockers, group };
+  for (let i = 0; i < VILLAGE.huts.length; i++) createNpc(VILLAGE.huts[i], i);
+
+  // ---------------- manager-wide operations ----------------
+  function nearestNonFollower(x, z, maxDist = 12) {
+    let best = null, bd = maxDist;
+    for (const n of npcs) {
+      if (n.isFollower || n.debug.held || n.debug.falling) continue;
+      const d = Math.hypot(n.pos.x - x, n.pos.z - z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
+  function nonFollowerCount() { let c = 0; for (const n of npcs) if (!n.isFollower) c++; return c; }
+
+  /**
+   * A follower preached from (x, z): everyone in earshot hears it. `pulse` is the
+   * beat of the sermon (0, 1, 2 …): the first lands fully, later beats echo softer.
+   */
+  function hearSermon(preacher, x, z, radius = SERMON_RADIUS, pulse = 0) {
+    let heard = 0;
+    for (const n of npcs) {
+      if (n === preacher) continue;
+      const S = n.debug;
+      if (S.held || S.falling || S.wading) continue;
+      if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) continue;
+      if (Math.hypot(n.pos.x - x, n.pos.z - z) > radius) continue;
+      let gain;
+      if (n.isFollower) gain = pulse === 0 ? 0.026 : 0.01;
+      else {
+        const st = n.stance;
+        gain = st === 'fanatic' ? 0.03 : st === 'curious' ? 0.075 : 0.11;
+        if (pulse > 0) gain *= 0.45;
+      }
+      // a villager who was already listening to this sermon stays put for the next beat
+      n.devotion = clamp(n.debug.devotion + gain, 0, 1);
+      if (!n.isFollower) {
+        if (pulse === 0 && S.aweT <= 0.5) { S.aweLook = { x, z }; S.aweBy = preacher ? preacher.name : null; }
+        S.aweT = Math.max(S.aweT, 2.5);
+        if (n.stance === 'fanatic' && pulse === 0 && !S.scoffed) { S.scoffed = true; emit('scoff', n); }
+      }
+      heard++;
+    }
+    return heard;
+  }
+
+  /** Someone prayed at (x, z) — quiet witness for those nearby. */
+  function witnessPrayer(x, z, radius = 8.5, except = null) {
+    let heard = 0;
+    for (const n of npcs) {
+      const S = n.debug;
+      if (n === except) continue;
+      if (S.held || S.falling) continue;
+      if (Math.hypot(n.pos.x - x, n.pos.z - z) > radius) continue;
+      if (n.praying) continue;
+      if (n.isFollower) {
+        if (S.devotion < 0.98) { n.devotion = S.devotion + 0.01; }
+        continue;
+      }
+      const st = n.stance;
+      const gain = st === 'fanatic' ? 0.008 : st === 'curious' ? 0.025 : 0.04;
+      n.debug.devotion = clamp(S.devotion + gain, 0, 1);
+      n.debug.wantConvert = n.debug.devotion >= CONVERT_DEVOTION;
+      n.devotion = n.debug.devotion;
+      if (st === 'fanatic' && !S.scoffed) { S.scoffed = true; emit('scoff', n); }
+      heard++;
+    }
+    return heard;
+  }
+
+  /** A power was cast: everyone sees it (or feels it), and their hearts move. */
+  function onMiracle(key) {
+    const base = MIRACLE_GAIN[key] || 0.04;
+    for (const n of npcs) {
+      const S = n.debug;
+      let gain = base * (n.isFollower ? 0.45 : 1);
+      if (S.isFollower === false && S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) gain *= 0.5;
+      n.devotion = clamp(S.devotion + gain, 0, 1);
+      if (!n.isFollower) {
+        S.wantConvert = S.devotion >= CONVERT_DEVOTION;
+        if (S.aweT <= 0.6) { S.aweLook = { x: 0, z: 0 }; S.aweBy = null; }
+        S.aweT = Math.max(S.aweT, 2.8);
+      }
+    }
+  }
+
+  /** Nudge a follower to preach (the inspector button / the E key while carrying). */
+  function nudgePreach(npc) {
+    if (!npc) return { ok: false, reason: 'none' };
+    if (npc === 'first') npc = null;
+    const S = npc.debug;
+    if (!npc.isFollower) return { ok: false, reason: 'notfollower' };
+    if (S.devotion < PREACH_MIN_DEVOTION) return { ok: false, reason: 'devotion' };
+    if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) return { ok: false, reason: S.act.type === 'sleep' ? 'asleep' : 'sheltering' };
+    const x = S.held ? S.holdX : npc.pos.x, z = S.held ? S.holdZ : npc.pos.z;
+    const l = nearestNonFollower(x, z, 12);
+    if (!l) return { ok: false, reason: 'alone' };
+    S.preachPending = true;
+    npc.wakeForPreach();
+    return { ok: true, listener: l };
+  }
+
+  function setVisible(v) { group.visible = v; }
+
+  Object.assign(api, {
+    update(dt, time, env) {
+      for (const n of npcs) n.update(dt, time, env);
+    },
+    onMiracle, hearSermon, witnessPrayer, nudgePreach,
+    nearestNonFollower, nonFollowerCount, setVisible,
+  });
+  Object.defineProperty(api, 'onEvent', {
+    set(fn) { onEvent = fn; },
+    get() { return onEvent; },
+  });
+  Object.defineProperty(api, 'believers', { get() { return npcs.filter((n) => n.isFollower); } });
+  Object.defineProperty(api, 'nonFollowers', { get() { return npcs.filter((n) => !n.isFollower); } });
+  return api;
+}
