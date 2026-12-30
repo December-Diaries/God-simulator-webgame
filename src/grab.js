@@ -1,19 +1,23 @@
 // The god's hand (god view only): left-drag a follower to pick them up, carry
-// them across the clearing and drop them somewhere else.
+// them across the valley and drop them somewhere else. A press that does not
+// move is a click instead: `onClick(target)` lets the god look into a
+// follower's heart (mood, desires, faith) without lifting them.
 //
 // Picking works in screen space (projected chest point + a hit radius that
 // scales with their on-screen size), so it is forgiving on small figures.
 // While held, the follower hovers a couple of metres above the ground under
-// the pointer; `resolve(x, z)` clamps the spot to somewhere they can stand
-// (clear of the plinth, trees, hut, and on the near side of the river).
+// the pointer; `resolve(x, z)` clamps the spot to somewhere they can stand.
 import * as THREE from 'three';
 
-export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover, onGrab, onMove, onDrop }) {
+const DRAG_PX = 4; // a press that moves less than this is a click, not a lift
+
+export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover, onGrab, onMove, onDrop, onClick }) {
   const raycaster = new THREE.Raycaster();
   const v = new THREE.Vector3();
   const ndc = new THREE.Vector2();
 
   let drag = null;      // the target being held
+  let pending = null;   // pressed on a follower, not yet moved far enough to be a drag
   let hover = null;     // the target under the pointer
   let pointerId = null;
   let groundY = 0;
@@ -46,7 +50,7 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
   function setHover(t) {
     if (t === hover) return;
     hover = t;
-    dom.classList.toggle('grabbable', !!t && !drag);
+    dom.classList.toggle('grabbable', !!t && !drag && !pending);
     if (onHover) onHover(t);
   }
 
@@ -92,17 +96,14 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
     if (onMove) onMove(drag, hit.x, hit.z, hit.groundY);
   }
 
-  function onDown(e) {
-    if (drag) return;
-    if (!wouldGrab(e)) return;
-    const t = pick(e);
-    if (!t) return;
-    const yaw = Math.atan2(camera.position.x - t.pos.x, camera.position.z - t.pos.z);
-    if (t.grab(yaw) === false) return;
+  function beginDrag(e) {
+    if (!pending) return;
+    const p = pending;
+    pending = null;
+    const t = p.t;
+    if (t.grab(p.yaw) === false) { dom.classList.remove('grabbable'); return; }
     drag = t;
-    pointerId = e.pointerId;
-    try { dom.setPointerCapture?.(e.pointerId); } catch (err) { /* synthetic events */ }
-    try { e.preventDefault(); } catch (err) { /* ignore */ }
+    pointerId = p.pointerId;
     groundY = resolve(t.pos.x, t.pos.z).groundY;
     setDragCss();
     if (onHover) onHover(null);
@@ -110,8 +111,25 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
     moveHeld(e);
   }
 
+  function onDown(e) {
+    if (drag || pending) return;
+    if (!wouldGrab(e)) return;
+    const t = pick(e);
+    if (!t) return;
+    const yaw = Math.atan2(camera.position.x - t.pos.x, camera.position.z - t.pos.z);
+    pending = { t, x0: e.clientX, y0: e.clientY, pointerId: e.pointerId, yaw };
+    try { dom.setPointerCapture?.(e.pointerId); } catch (err) { /* synthetic events */ }
+    try { e.preventDefault(); } catch (err) { /* ignore */ }
+    dom.classList.remove('grabbable'); // pressing: wait to see if it becomes a drag
+  }
+
   function onMoveWindow(e) {
     if (drag) { moveHeld(e); return; }
+    if (pending) {
+      if (pending.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== pending.pointerId) return;
+      if (Math.hypot(e.clientX - pending.x0, e.clientY - pending.y0) >= DRAG_PX) beginDrag(e);
+      return;
+    }
     if (!enabled() || !onStage(e)) { setHover(null); return; }
     setHover(pick(e));
   }
@@ -128,13 +146,26 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
   }
 
   function onUp() {
+    if (pending) {
+      const p = pending;
+      pending = null;
+      if (onClick) onClick(p.t);
+      return;
+    }
     if (!drag) return;
     finish();
   }
 
+  function cancel() {
+    pending = null;
+    if (drag) finish();
+    dom.classList.remove('holding');
+    dom.classList.toggle('grabbable', !!hover);
+  }
+
   function onKey(e) {
-    if (!drag) return;
-    if (e.code === 'Escape') { e.preventDefault(); finish(); }
+    if (!drag && !pending) return;
+    if (e.code === 'Escape') { e.preventDefault(); cancel(); }
   }
 
   window.addEventListener('pointerdown', onDown, true); // capture phase: before the camera rig's orbit starts
@@ -146,8 +177,9 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
   return {
     wouldGrab,
     get dragging() { return !!drag; },
+    get busy() { return !!drag || !!pending; },
     get active() { return drag; },
     get hovering() { return !!hover; },
-    cancel() { finish(); },
+    cancel,
   };
 }

@@ -740,6 +740,85 @@ html, body {
 }
 @keyframes sparkSpin { to { transform: rotate(360deg); } }
 
+
+/* ------------------------------------------------------------------ */
+/*  Follower inspector (click a follower in god view) & preach nudge    */
+/* ------------------------------------------------------------------ */
+.inspector {
+  position: absolute;
+  top: max(92px, calc(env(safe-area-inset-top) + 84px));
+  right: max(20px, env(safe-area-inset-right));
+  width: 238px;
+  padding: 13px 14px 12px;
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(52, 36, 20, 0.5), rgba(30, 20, 11, 0.38));
+  border: 1px solid rgba(255, 228, 180, 0.3);
+  box-shadow: 0 16px 38px -18px rgba(20, 12, 4, 0.75), 0 0 26px rgba(255, 180, 90, 0.1);
+  backdrop-filter: blur(9px) saturate(1.12);
+  -webkit-backdrop-filter: blur(9px) saturate(1.12);
+  color: #fff3e0;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px) scale(0.98);
+  transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.35s;
+  pointer-events: none;
+}
+.inspector.on { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
+.insp-close {
+  position: absolute; top: 9px; right: 9px; width: 24px; height: 24px;
+  display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: rgba(255, 240, 214, 0.1); color: rgba(255, 240, 214, 0.78); cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.insp-close:hover { background: rgba(255, 240, 214, 0.22); color: #fff; }
+.insp-close:focus-visible, .insp-preach:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 2px; }
+.insp-head { display: flex; align-items: center; gap: 10px; padding-right: 20px; }
+.insp-halo { color: #ffd98a; display: grid; place-items: center; flex: 0 0 auto; filter: drop-shadow(0 0 8px rgba(255, 190, 90, 0.55)); }
+.insp-id { min-width: 0; }
+.insp-name { font-family: var(--serif); font-weight: 600; font-size: 21px; line-height: 1.05; letter-spacing: 0.02em; color: #fff7e8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insp-role { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 13px; color: rgba(255, 236, 208, 0.74); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insp-block { margin-top: 10px; padding-top: 9px; border-top: 1px solid rgba(255, 236, 208, 0.14); }
+.insp-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.insp-label { font-family: var(--sans); font-size: 8.5px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(255, 226, 184, 0.72); text-shadow: none; }
+.insp-mood { font-family: var(--serif); font-weight: 600; font-size: 16px; letter-spacing: 0.02em; color: #ffe6b8; }
+.insp-line { margin: 4px 0 0; font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 13.5px; line-height: 1.3; color: rgba(255, 240, 218, 0.86); }
+.insp-pct { font-family: var(--sans); font-size: 12px; font-weight: 600; color: #ffe2b4; letter-spacing: 0.02em; }
+.insp-bar { margin-top: 6px; height: 5px; border-radius: 99px; background: rgba(255, 244, 224, 0.16); overflow: hidden; }
+.insp-bar span { display: block; height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #ffcf8a, #fff0d4); transition: width 0.45s ease; }
+.insp-faith { margin-top: 5px; font-size: 12.5px; color: rgba(255, 232, 196, 0.74); }
+.insp-desires { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.insp-desires li { position: relative; padding-left: 13px; font-family: var(--serif); font-weight: 500; font-size: 14px; line-height: 1.28; color: #fff1d8; }
+.insp-desires li::before { content: ''; position: absolute; left: 2px; top: 0.52em; width: 5px; height: 5px; border-radius: 50%; background: var(--amber-glow); box-shadow: 0 0 8px rgba(255, 182, 89, 0.7); }
+.insp-preach {
+  margin-top: 12px; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px;
+  padding: 8px 11px; border-radius: 12px; border: 1px solid rgba(255, 214, 150, 0.42);
+  background: rgba(255, 196, 110, 0.16); color: #fff3dc;
+  font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase;
+  cursor: pointer; text-align: left; transition: background 0.25s, border-color 0.25s, transform 0.15s;
+}
+.insp-preach:hover:not(:disabled) { background: rgba(255, 196, 110, 0.3); }
+.insp-preach:active:not(:disabled) { transform: scale(0.98); }
+.insp-preach:disabled { cursor: default; opacity: 0.66; border-color: rgba(255, 236, 208, 0.2); background: rgba(255, 240, 214, 0.07); }
+.insp-preach em { flex-basis: 100%; font-style: italic; font-family: var(--serif); font-weight: 500; font-size: 12.5px; letter-spacing: 0.02em; text-transform: none; color: rgba(255, 236, 208, 0.8); }
+.insp-preach:not(:disabled) em { color: #ffe0a8; }
+
+.preach-hint {
+  position: absolute; left: 50%; bottom: clamp(88px, 12vh, 110px);
+  transform: translate(-50%, 6px);
+  padding: 8px 16px; border-radius: 999px;
+  background: rgba(46, 32, 18, 0.58); border: 1px solid rgba(255, 214, 150, 0.45);
+  box-shadow: 0 0 24px rgba(255, 180, 90, 0.2);
+  font-family: var(--sans); font-size: 11.5px; font-weight: 600; letter-spacing: 0.12em;
+  color: #fff3dc; white-space: nowrap;
+  opacity: 0; visibility: hidden;
+  transition: opacity 0.3s ease, transform 0.3s ease, visibility 0.3s;
+  pointer-events: none;
+}
+.preach-hint.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.preach-hint kbd { display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 6px; background: #fff3dc; color: var(--ink); font-family: var(--sans); font-weight: 700; font-size: 11px; letter-spacing: 0.04em; text-shadow: none; }
+.preach-hint.armed { background: rgba(76, 48, 20, 0.72); border-color: #ffd98a; box-shadow: 0 0 30px rgba(255, 190, 90, 0.4); }
+.preach-hint.deny { border-color: rgba(255, 150, 120, 0.65); animation: faithDeny 0.4s ease; }
+
 /* nothing in the HUD should catch clicks while the HUD is still hidden */
 .hud:not(.visible) .mode-btn,
 .hud:not(.visible) .ability,
@@ -747,6 +826,15 @@ html, body {
 
 @media (max-width: 760px) {
   .hint { order: 3; flex-basis: 100%; justify-content: center; text-align: center; white-space: normal; }
+  .inspector { width: 208px; top: 78px; right: 10px; padding: 10px 11px 10px; border-radius: 15px; }
+  .insp-name { font-size: 18px; }
+  .insp-line { font-size: 12.5px; }
+  .insp-desires li { font-size: 13px; }
+}
+@media (max-width: 560px) {
+  .inspector { top: auto; bottom: 84px; left: 8px; right: 8px; width: auto; max-height: 46vh; overflow-y: auto; transform: translateY(8px) scale(0.98); }
+  .inspector.on { transform: none; }
+  .preach-hint { bottom: 76px; }
 }
 @media (max-width: 700px) {
   /* below the centred wordmark, a compact column */
@@ -775,6 +863,8 @@ html, body {
   .mode-btn { height: 36px; font-size: 16px; }
   .mode-btn kbd { display: none; }
   .prayer-note { bottom: clamp(150px, 22vh, 188px); }
+  .inspector { bottom: 78px; }
+  .preach-hint { bottom: 70px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .veil-mark, .prayer-note .spark, .veil-dot, .powers.deny .faith-card, .ability.flash { animation: none; }

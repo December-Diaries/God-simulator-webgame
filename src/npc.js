@@ -681,8 +681,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       S.preachCooldown = Math.max(0, S.preachCooldown - dt);
       S.emitT = Math.max(0, S.emitT - dt);
 
-      // faith drifts gently unless it is fed — followers feel neglect a little more
-      let dDev = S.isFollower ? -0.00085 : -0.00045;
+      // faith drifts gently unless it is fed — followers feel neglect a little more;
+      // a contented fanatic drifts not at all (they simply do not think of you yet)
+      let dDev = S.isFollower ? -0.00085 : S.stance === 'fanatic' ? 0 : S.stance === 'curious' ? -0.00025 : -0.00045;
       if (S.hunger > 0.78) dDev -= S.isFollower ? 0.003 : 0.0012;
       const wet = wx.rain > 0.45 || wx.storm > 0.2;
       if (wet && !S.sheltered) dDev -= (S.isFollower ? 0.0035 : 0.0012) + 0.002 * wx.storm;
@@ -816,10 +817,14 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     function canAwe() {
       // stopping to stare only when it does not hold up something urgent
       if (S.held || S.falling || S.wading) return false;
+      if (S.state === 'think') return true;
       if (S.state === 'walk' && S.task) {
-        return S.task.type === 'wander' || S.task.type === 'visit' || S.task.type === 'pilgrimage';
+        return S.task.type !== 'shelter' && S.task.type !== 'sleep' && S.task.type !== 'eat';
       }
-      if (S.state === 'act' && S.act) return S.act.type === 'idle' || S.act.type === 'sit' || S.act.type === 'watch';
+      if (S.state === 'act' && S.act) {
+        return S.act.type !== 'sleep' && S.act.type !== 'shelter' && S.act.type !== 'convert' && S.act.type !== 'preach' &&
+          S.act.type !== 'pickWood' && S.act.type !== 'stackWood' && S.act.type !== 'eat';
+      }
       return false;
     }
     function resumeAfterAwe() {
@@ -828,6 +833,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       else if (S.state === 'act' && S.act) {
         if (S.act.type === 'sit') anim.play('Sit_Floor_Idle', { fade: 0.25, loop: true, timeScale: 1 });
         else anim.play('Idle', { fade: 0.25, loop: true, timeScale: 1 });
+      } else if (S.state === 'think') {
+        anim.play('Idle', { fade: 0.25, loop: true, timeScale: 1 });
       }
     }
     function activityWord() {
@@ -1022,7 +1029,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       n.devotion = clamp(n.debug.devotion + gain, 0, 1);
       if (!n.isFollower) {
         if (pulse === 0 && S.aweT <= 0.5) { S.aweLook = { x, z }; S.aweBy = preacher ? preacher.name : null; }
-        S.aweT = Math.max(S.aweT, 2.5);
+        S.aweT = Math.max(S.aweT, 2.75);
         if (n.stance === 'fanatic' && pulse === 0 && !S.scoffed) { S.scoffed = true; emit('scoff', n); }
       }
       heard++;

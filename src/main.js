@@ -14,7 +14,7 @@ import { createHomestead } from './homestead.js';
 import { createVillage } from './village.js';
 import { loadVillagers } from './npc.js';
 import { loadCattle } from './cattle.js';
-import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, START_POINTS } from './faith.js';
+import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, START_POINTS, FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
@@ -57,6 +57,7 @@ const pointsNumEl = document.getElementById('points-num');
 const pointsRateEl = document.getElementById('points-rate');
 const pointsFillEl = document.getElementById('points-fill');
 const pointsBarEl = document.getElementById('points-bar');
+const followerNameEl = document.getElementById('follower-name');
 const followerActEl = document.getElementById('follower-act');
 const devFillEl = document.getElementById('dev-fill');
 const devNumEl = document.getElementById('dev-num');
@@ -67,6 +68,19 @@ const toastKicker = document.getElementById('toast-kicker');
 const toastTitle = document.getElementById('toast-title');
 const toastSub = document.getElementById('toast-sub');
 const fatalEl = document.getElementById('fatal');
+const inspectorEl = document.getElementById('inspector');
+const inspClose = document.getElementById('inspector-close');
+const inspNameEl = document.getElementById('insp-name');
+const inspRoleEl = document.getElementById('insp-role');
+const inspMoodEl = document.getElementById('insp-mood');
+const inspMoodLineEl = document.getElementById('insp-mood-line');
+const inspPctEl = document.getElementById('insp-pct');
+const inspFillEl = document.getElementById('insp-fill');
+const inspFaithNoteEl = document.getElementById('insp-faith-note');
+const inspDesiresEl = document.getElementById('insp-desires');
+const inspPreachBtn = document.getElementById('insp-preach');
+const inspPreachNoteEl = document.getElementById('insp-preach-note');
+const preachHintEl = document.getElementById('preach-hint');
 
 // clock: `?tod=` starting hour (0..24), `?day=` seconds per full day (0 freezes time)
 const DAY_LEN = params.has('day') ? Math.max(0, Number(params.get('day'))) : DAY_LENGTH;
@@ -284,6 +298,8 @@ async function boot() {
     hud.setAttribute('aria-hidden', 'true');
     avatar.group.visible = false;
     rig.enabled = false;
+    if (grab.dragging) grab.cancel();
+    deselect();
     npcs.setVisible(false);
     cutscene.start();
     sim.tod = cutscene.state.tod;
@@ -306,6 +322,7 @@ async function boot() {
     if (hudWanted) {
       hud.classList.add('visible');
       hud.setAttribute('aria-hidden', 'false');
+      if (hintText) hintText.textContent = HINTS[mode];
       refreshHint(15000);
       if (params.get('mode') === 'avatar') setMode('avatar', { silent: true, flash: false });
     }
@@ -405,7 +422,7 @@ async function boot() {
   }
 
   // ---------------- HUD: powers panel, guidance, prayer caption ----------------
-  const powerCache = { tier: -1, faith: -1, next: '', fill: -1, points: -1, rate: '', pfill: -1, act: '', dev: -1, wx: '', btn: {} };
+  const powerCache = { tier: -1, faith: -1, next: '', fill: -1, points: -1, rate: '', pfill: -1, name: '', act: '', dev: -1, wx: '', btn: {} };
   function updatePowersHud() {
     if (NO_HUD || !powersEl) return;
     const st = faith.state;
@@ -447,12 +464,20 @@ async function boot() {
       powerCache.rate = rateTxt;
       if (pointsRateEl) pointsRateEl.textContent = rateTxt;
     }
-    const act = follower.isFollower ? follower.activity : 'not yet a believer';
+    // the card mirrors the selected follower, or the first follower otherwise
+    const shown = selected && selected.isFollower ? selected : follower;
+    const totalBelievers = (follower.isFollower ? 1 : 0) + npcs.npcs.filter((n) => n.isFollower).length;
+    const nm = selected && selected.isFollower ? selected.name : totalBelievers > 1 ? `${follower.name} +${totalBelievers - 1}` : 'First follower';
+    if (nm !== powerCache.name) {
+      powerCache.name = nm;
+      if (followerNameEl) followerNameEl.textContent = nm;
+    }
+    const act = shown.isFollower ? shown.activity : 'not yet a believer';
     if (act !== powerCache.act) {
       powerCache.act = act;
       if (followerActEl) followerActEl.textContent = act;
     }
-    const devPct = Math.round(follower.devotion * 100);
+    const devPct = Math.round((shown.isFollower ? shown.devotion : follower.devotion) * 100);
     if (devPct !== powerCache.dev) {
       powerCache.dev = devPct;
       if (devFillEl) devFillEl.style.width = devPct + '%';
@@ -503,6 +528,18 @@ async function boot() {
       if (!cattle.nearestReady(follower.pos.x, follower.pos.z)) return 'The goats are resting — milk will come again soon.';
     }
     if (faith.state.tier < 2) return 'They are safe under their roof. Their devotion — and your Faith — grows with every kindness.';
+    // the village west of the clearing
+    const total = npcs.npcs.length;
+    const nf = npcs.nonFollowerCount();
+    if (total > 0) {
+      if (nf === total) {
+        const waking = npcs.npcs.some((n) => n.stance !== 'fanatic');
+        if (!waking) return 'A village lies west of the clearing — they think your follower a fanatic. Answer their needs and let them witness your power.';
+        return 'Villagers are starting to wonder. Click a follower to see their heart; lift a devout one near the village and press E to preach.';
+      }
+      if (nf > 0) return `${total - nf} of ${total} villagers believe. Click any follower to read their mood, desires and faith — and keep their faith warm.`;
+      return 'The whole village believes. Keep their faith warm with sermons, prayers and kindnesses.';
+    }
     if (faith.state.tier < 3 && wx.weather === 'clear') return 'Rain answers Faith now (3). A sunbeam waits at Faith 38.';
     if (faith.state.tier < 4 && wx.weather === 'clear') return 'Sunbeam (4) can warm them on grey days. Faith 55 wakes the storm.';
     return 'Watch over them: weather shapes their day, and their devotion feeds your Faith.';
@@ -536,7 +573,7 @@ async function boot() {
   let mode = 'god';
   let hintTimer = 0;
   const HINTS = {
-    god: 'WASD roam · right-drag pan · drag orbit · scroll zoom · C recenter · drag a follower to lift',
+    god: 'WASD roam · drag orbit · right-drag pan · scroll zoom · drag a follower to lift · click to inspect',
     avatar: 'WASD to walk · Shift to run · Space to leap · drag to look',
   };
   function refreshHint(ms) {
@@ -553,7 +590,8 @@ async function boot() {
     const onFoot = mode === 'avatar';
     if (onFoot) {
       sim.introActive = false;
-      if (grab.dragging) grab.cancel();
+      if (grab.busy) grab.cancel();
+      deselect();
     }
     rig.enabled = !onFoot;
     avatar.setActive(onFoot);
@@ -584,6 +622,15 @@ async function boot() {
       setMode(mode === 'god' ? 'avatar' : 'god');
       return;
     }
+    if (e.code === 'KeyE' && grab.dragging) {
+      e.preventDefault();
+      handlePreachKey();
+      return;
+    }
+    if (e.code === 'Escape') {
+      if (!grab.busy) deselect();
+      return;
+    }
     const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
     if (idx >= 0 && castAbility(ABILITY_ORDER[idx])) e.preventDefault();
   });
@@ -598,7 +645,7 @@ async function boot() {
     soundBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
   });
 
-  // ---------------- the god's hand: lift a follower in god view ----------------
+  // ---------------- the god's hand: lift, click and nudge followers in god view ----------------
   const liftRing = new THREE.Mesh(
     new THREE.RingGeometry(0.42, 0.54, 40),
     new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
@@ -607,17 +654,18 @@ async function boot() {
   liftRing.visible = false;
   liftRing.renderOrder = 3;
   scene.add(liftRing);
-  const ringState = { hover: false, held: false };
+  const ringState = { hover: null, held: false };
   const riverScratch = { d: 0, t: 0, hw: 0, wy: 0, cx: 0, cz: 0, nx: 0, nz: 0 };
 
   function updateLiftRing() {
-    const show = (ringState.hover || ringState.held) && mode === 'god' && !sim.cutsceneActive;
+    const show = (!!ringState.hover || ringState.held) && mode === 'god' && !sim.cutsceneActive;
     liftRing.visible = show;
     if (!show) return;
     liftRing.material.opacity = ringState.held ? 0.92 : 0.55;
-    if (!ringState.held) {
-      // hovering: ring on the ground under the follower
-      liftRing.position.set(follower.pos.x, world.groundHeight(follower.pos.x, follower.pos.z) + 0.06, follower.pos.z);
+    if (!ringState.held && ringState.hover) {
+      // hovering: ring on the ground under that follower
+      const a = ringState.hover;
+      liftRing.position.set(a.pos.x, world.groundHeight(a.pos.x, a.pos.z) + 0.06, a.pos.z);
       liftRing.scale.set(1, 1, 1);
     }
   }
@@ -647,18 +695,212 @@ async function boot() {
     return { x, z, groundY: world.groundHeight(x, z) };
   }
 
+  // ---- selection: clicking a follower opens the inspector (followers only) ----
+  const selectRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.5, 0.6, 44),
+    new THREE.MeshBasicMaterial({ color: '#fff1c8', transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
+  );
+  selectRing.rotation.x = -Math.PI / 2;
+  selectRing.visible = false;
+  selectRing.renderOrder = 2;
+  scene.add(selectRing);
+  let selected = null;
+  let preachNudge = false;     // E pressed while carrying: preach once set down
+  let preachFlashT = 0;        // transient hint override
+  let preachFlashMsg = '';
+  let preachFlashDeny = false;
+  const uiCache = {};
+
+  function setText(el, key, txt) {
+    if (el && uiCache[key] !== txt) { uiCache[key] = txt; el.textContent = txt; }
+  }
+
+  function updateSelectRing() {
+    const show = !!selected && selected.isFollower && selected.group && selected.group.visible !== false &&
+      mode === 'god' && !sim.cutsceneActive && !sim.hold;
+    selectRing.visible = show;
+    if (!show) return;
+    selectRing.position.set(selected.pos.x, world.groundHeight(selected.pos.x, selected.pos.z) + 0.05, selected.pos.z);
+  }
+
+  /** Can this follower preach right now from where they are (or would be set down)? */
+  function preachContext(agent) {
+    if (!agent) return { ok: false, reason: 'none', listener: null };
+    const S = agent.debug;
+    const x = S.held ? S.holdX : agent.pos.x, z = S.held ? S.holdZ : agent.pos.z;
+    const near = npcs.nearestNonFollower(x, z, 12);
+    if (S.devotion < PREACH_MIN_DEVOTION) return { ok: false, reason: 'devotion', listener: near };
+    if (S.act && S.act.type === 'sleep') return { ok: false, reason: 'asleep', listener: near };
+    if (S.act && S.act.type === 'shelter') return { ok: false, reason: 'sheltering', listener: near };
+    if (S.preachCooldown > 0) return { ok: false, reason: 'resting', listener: near };
+    if (!near) return { ok: false, reason: 'alone', listener: null };
+    return { ok: true, reason: 'ok', listener: near };
+  }
+  const PREACH_WHY = {
+    devotion: `needs ${Math.round(PREACH_MIN_DEVOTION * 100)}% devotion`,
+    alone: 'bring them near someone who does not yet believe',
+    asleep: 'asleep — let them wake first',
+    sheltering: 'sheltering from the rain',
+    resting: 'catching their breath',
+    none: 'no follower chosen',
+  };
+
+  function updateInspector() {
+    if (!inspectorEl) return;
+    const show = !!selected && selected.isFollower && mode === 'god' && !sim.cutsceneActive && !sim.hold;
+    if (inspectorEl.classList.contains('on') !== show) {
+      inspectorEl.classList.toggle('on', show);
+      inspectorEl.setAttribute('aria-hidden', show ? 'false' : 'true');
+    }
+    if (!show) return;
+    const info = selected.getInfo();
+    const isHeld = grab.dragging && grab.active === selected;
+    setText(inspNameEl, 'name', info.name);
+    setText(inspRoleEl, 'role', info.role);
+    setText(inspMoodEl, 'mood', info.mood.word);
+    setText(inspMoodLineEl, 'moodLine', info.mood.line);
+    const pct = Math.round(info.devotion * 100);
+    setText(inspPctEl, 'pct', pct + '%');
+    if (uiCache.fill !== pct) { uiCache.fill = pct; if (inspFillEl) inspFillEl.style.width = pct + '%'; }
+    const faithAdd = Math.round(info.faith !== undefined ? info.faith : FOLLOWERS_BASE + FOLLOWERS_DEVOTION * info.devotion);
+    setText(inspFaithNoteEl, 'faithNote', `adds ${faithAdd} to your Faith${isHeld ? ' · carried in your hand' : ''}`);
+    const dKey = info.desires.join('|');
+    if (uiCache.desires !== dKey) {
+      uiCache.desires = dKey;
+      if (inspDesiresEl) {
+        inspDesiresEl.innerHTML = '';
+        for (const d of info.desires) { const li = document.createElement('li'); li.textContent = d; inspDesiresEl.appendChild(li); }
+      }
+    }
+    const ctx = preachContext(selected);
+    const note = ctx.ok ? `near ${ctx.listener.name}` : PREACH_WHY[ctx.reason] || '';
+    setText(inspPreachNoteEl, 'preachNote', note);
+    if (uiCache.canPreach !== ctx.ok) {
+      uiCache.canPreach = ctx.ok;
+      if (inspPreachBtn) {
+        inspPreachBtn.disabled = !ctx.ok;
+        inspPreachBtn.title = ctx.ok ? `Nudge ${info.name} to preach to ${ctx.listener.name}` : (PREACH_WHY[ctx.reason] || '');
+      }
+    }
+  }
+
+  function selectAgent(t) {
+    if (!t || !t.isFollower || mode !== 'god' || sim.cutsceneActive) return false;
+    selected = t;
+    for (const k of ['name', 'role', 'mood', 'moodLine', 'pct', 'faithNote', 'desires', 'preachNote']) uiCache[k] = null;
+    uiCache.fill = -1; uiCache.canPreach = null;
+    sound.chime(5, 0.2, 0, 0.5);
+    updateSelectRing(); updateInspector(); updatePowersHud();
+    return true;
+  }
+  function deselect() {
+    if (!selected) return;
+    selected = null;
+    updateSelectRing(); updateInspector(); updatePowersHud();
+  }
+  function selectById(id) {
+    if (!id) { deselect(); return false; }
+    if (id === 'first' || id === 'mira') return selectAgent(follower);
+    const n = npcs.npcs.find((x) => x.id === id);
+    return n ? selectAgent(n) : false;
+  }
+  if (inspClose) inspClose.addEventListener('click', () => { deselect(); inspClose.blur(); });
+  if (inspPreachBtn) inspPreachBtn.addEventListener('click', () => { if (selected) tryNudgePreach(selected, false); inspPreachBtn.blur(); });
+
+  function flashPreach(msg, deny = false) {
+    preachFlashT = performance.now() + 2000;
+    preachFlashMsg = msg; preachFlashDeny = deny; uiCache.preachHint = null;
+    updatePreachHint();
+  }
+
+  function updatePreachHint() {
+    if (!preachHintEl) return;
+    let text = '', cls = 'preach-hint', show = false;
+    const now = performance.now();
+    if (preachFlashT && now < preachFlashT) {
+      show = true; text = preachFlashMsg; cls += preachFlashDeny ? ' deny' : '';
+    } else if (preachFlashT) {
+      preachFlashT = 0; uiCache.preachHint = null;
+    }
+    if (!show && grab.dragging && mode === 'god' && !sim.cutsceneActive) {
+      if (preachNudge) { show = true; text = 'Will preach when set down · release to place'; cls += ' armed'; }
+      else {
+        const ctx = preachContext(grab.active);
+        if (ctx.ok) { show = true; text = 'nudge to preach here'; }
+      }
+    }
+    if (show) cls += ' on';
+    if (preachHintEl.className !== cls) preachHintEl.className = cls;
+    const key = (show ? 's|' : 'h|') + text;
+    if (uiCache.preachHint !== key) {
+      uiCache.preachHint = key;
+      if (show && text === 'nudge to preach here') preachHintEl.innerHTML = '<kbd>E</kbd>nudge to preach here';
+      else preachHintEl.textContent = text;
+    }
+  }
+
+  function tryNudgePreach(agent, fromDrop = false) {
+    if (!agent || !agent.isFollower) return false;
+    const ctx = preachContext(agent);
+    if (!ctx.ok) {
+      const msg = ctx.reason === 'alone'
+        ? (fromDrop ? 'Nobody close enough to hear the sermon' : 'Bring them near someone who does not yet believe')
+        : ctx.reason === 'devotion' ? `${agent.name} needs more devotion to preach` : PREACH_WHY[ctx.reason] || 'They cannot preach now';
+      flashPreach(msg, true);
+      return false;
+    }
+    agent.commandPreach();
+    sound.chime(5, 0.26, 0, 0.6);
+    if (!fromDrop) flashPreach(`${agent.name} goes to preach to ${ctx.listener.name}`, false);
+    return true;
+  }
+
+  function handlePreachKey() {
+    if (!grab.dragging) return;
+    if (preachNudge) { preachNudge = false; uiCache.preachHint = null; updatePreachHint(); return; }
+    const t = grab.active;
+    const ctx = preachContext(t);
+    if (!ctx.ok) {
+      const msg = ctx.reason === 'devotion' ? `${t.name} needs more devotion to preach` : ctx.reason === 'alone' ? 'Nobody near here to preach to' : PREACH_WHY[ctx.reason] || 'They cannot preach now';
+      flashPreach(msg, true);
+      return;
+    }
+    preachNudge = true;
+    sound.chime(3, 0.22, 0, 0.5);
+    uiCache.preachHint = null;
+    updatePreachHint();
+  }
+
   const grab = createGrab({
     camera, dom: stage,
-    getTargets: () => [follower],
+    getTargets: () => [follower, ...npcs.npcs],
     enabled: () => mode === 'god' && !sim.cutsceneActive && !sim.hold && veil.classList.contains('hidden'),
     resolve: resolveDrop,
-    onHover: (t) => { ringState.hover = !!t; updateLiftRing(); },
-    onGrab: (t) => { ringState.held = true; ringState.hover = false; updateLiftRing(); sound.chime(5, 0.24, 0, 0.7); },
-    onMove: (t, x, z, groundY) => { liftRing.position.set(x, groundY + 0.06, z); liftRing.scale.set(1, 1, 1); },
-    onDrop: () => { ringState.held = false; ringState.hover = false; updateLiftRing(); },
+    onHover: (t) => { ringState.hover = t || null; updateLiftRing(); },
+    onGrab: (t) => {
+      ringState.held = true; ringState.hover = null; preachNudge = false;
+      updateLiftRing(); sound.chime(5, 0.24, 0, 0.7);
+      uiCache.preachHint = null; updatePreachHint(); updateInspector();
+    },
+    onMove: (t, x, z, groundY) => { liftRing.position.set(x, groundY + 0.06, z); liftRing.scale.set(1, 1, 1); updatePreachHint(); },
+    onDrop: (t) => {
+      ringState.held = false; ringState.hover = null; updateLiftRing();
+      if (preachNudge) { preachNudge = false; tryNudgePreach(t, true); }
+      updatePreachHint(); updateInspector();
+    },
+    onClick: (t) => selectAgent(t),
   });
-  // while a grab is in progress (or a press lands on a grabbable follower) the camera must not orbit
-  pointerHub.claim = (e) => grab.dragging || grab.wouldGrab(e);
+  // while a press lands on a follower, or a lift is in progress, the camera must not orbit
+  pointerHub.claim = (e) => grab.busy || grab.wouldGrab(e);
+
+  // a left-press on the meadow (not a follower, not the HUD) closes the inspector;
+  // right/middle-drag panning and the wheel keep it open
+  stage.addEventListener('pointerdown', (e) => {
+    if (mode !== 'god' || sim.cutsceneActive) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (grab.busy || grab.wouldGrab(e)) return;
+    deselect();
+  });
 
   // ---------------- time of day + weather → world, grade, sound, HUD ----------------
   function applyTime(wx) {
@@ -760,10 +1002,18 @@ async function boot() {
     updateHud(prayer);
     updatePowersHud();
     updateGuidance();
+    updateInspector();
+    updatePreachHint();
+    updateSelectRing();
     if (liftRing.visible) {
       const pl = 1 + Math.sin(sim.time * 5.5) * 0.06;
       liftRing.scale.set(pl, pl, 1);
       liftRing.material.opacity = ringState.held ? 0.92 : 0.55;
+    }
+    if (selectRing.visible) {
+      const ps = 1 + Math.sin(sim.time * 3.1) * 0.07;
+      selectRing.scale.set(ps, ps, 1);
+      selectRing.material.opacity = 0.42 + 0.14 * Math.sin(sim.time * 3.1 + 0.8);
     }
   }
 
@@ -782,6 +1032,7 @@ async function boot() {
       if (hudWanted) { hud.classList.add('visible'); hud.setAttribute('aria-hidden', 'false'); }
       sim.intro = 0;
       sim.introActive = true;
+      if (hintText) hintText.textContent = HINTS[mode];
       refreshHint(14000);
       if (params.get('mode') === 'avatar') setMode('avatar', { silent: true, flash: false });
       faith.update(believers(), 0);
@@ -816,6 +1067,12 @@ async function boot() {
     castWeather(type) { return castAbility(type); },
     skipCutscene() { if (sim.cutsceneActive) cutscene.skip(); },
     resolveDrop,
+    get selected() { return selected ? selected.getInfo() : null; },
+    get selectedAgent() { return selected; },
+    select: selectById,
+    deselect,
+    nudgeSelectedToPreach() { return selected ? tryNudgePreach(selected, false) : false; },
+    get preachNudge() { return preachNudge; },
     setView(az, el, dist) { rig.setView(az, el, dist); },
     /** Jump the clock to a given hour (0..24) and apply it immediately. */
     setTime(tod) { sim.tod = ((tod % 24) + 24) % 24; applyTime(weather.state); updatePowersHud(); },
@@ -824,12 +1081,14 @@ async function boot() {
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
       post.render(0.016, sim.time, sim.prayer, sim.night, weather.state);
       updateHud(sim.prayer); updatePowersHud(); updateGuidance();
+      updateInspector(); updatePreachHint(); updateSelectRing();
     },
     /** Fast-forward without rendering (for tests / automation). */
     simulate(seconds) {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
       updateHud(sim.prayer); updatePowersHud(); updateGuidance();
+      updateInspector(); updatePreachHint(); updateSelectRing();
     },
     render() { post.render(0.016, sim.time, sim.prayer, sim.night, weather.state); },
   };

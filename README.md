@@ -3,9 +3,10 @@
 A cozy, painterly god-sim in the browser: **Tiny Glade's warm diorama look**, with the
 seed of **WorldBox-style emergent little societies** growing inside it.
 
-This repo currently contains the **first chapter**: one hand-built shrine in a forest
-clearing with a small river behind it, one wanderer who finds it, and the small life that
-grows around the god's help.
+This repo currently contains the **first chapter** and its village: one hand-built shrine
+in a forest clearing with a small river behind it, one wanderer who becomes your first
+follower, and — a short walk west — five cottages of villagers who think your follower is a
+fanatic until miracles, kindness and sermons win them over.
 
 > **The Kindly Watcher** sleeps as a cold stone idol in the middle of the woods. At dusk a
 > lone wanderer follows the old stepping-stone path and reaches out to it — the ember
@@ -29,6 +30,10 @@ npm run preview    # serve the built bundle
 
 Built with **Vite 8** and **three.js 0.188**. No physics or game engine — just three.js.
 
+A full day takes 8 minutes; the first morning starts at 06:21. Everything is procedural
+except the KayKit character rigs, the Mint goat kid and the Poly Haven stone textures (see
+[CREDITS.md](./CREDITS.md)).
+
 ## Controls
 
 | Input | God's-eye view | On foot (the pilgrim) |
@@ -38,34 +43,53 @@ Built with **Vite 8** and **three.js 0.188**. No physics or game engine — just
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop |
 | Left-drag | Orbit around the focus point — or **press on a follower to lift them** | Orbit the follow camera around the pilgrim |
-| Drag a follower (god view) | Pick them up, carry them across the clearing, release to drop (`Esc` sets them down gently where they are) | — |
+| Click a follower | Open the inspector: mood, desires, faith, and a *Nudge to preach* button (**followers only** — villagers you have not converted cannot be clicked) | — |
+| Drag a follower (god view) | Pick them up, carry them anywhere in the valley, release to drop (`Esc` sets them down gently where they are) | — |
+| `E` while carrying a follower | Nudge them to preach once set down (when their devotion is ≥ 50% and a non-believer is within earshot) | — |
+| `Esc` | Cancel a carry, or close the inspector | — |
 | Right-drag / middle-drag | Pan the focus point (the ground follows the cursor) | — |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
 | `C` / `Home` | Glide back to the idol's home framing | — |
 | `1` … `5` / the round ability buttons | Fell Timber · Send Goats · Rain · Sunbeam · Storm (spend faith points) | same |
 | Sound button | Mute / unmute the procedural soundscape | same |
 
-**Roaming the forest in god view:** the god's camera is free — it passes straight through
-trees and canopies, with no collision against them. The focus point can roam up to 46 m from
-the idol with `WASD`/arrows or right-drag; its height follows the terrain (hills lift the
-view). Only the ground (the camera never sinks below it) and the edge of the terrain mesh
-contain it. Near home, leaving the camera alone for a few seconds lets it drift slowly on
-its own again; far away it leaves your framing alone.
+**Roaming the valley in god view:** the god's camera is free — it passes straight through
+trees and canopies, with no collision against them. The focus point can roam up to 60 m from
+the idol with `WASD`/arrows or right-drag (the village is ~28 m west of the clearing); its
+height follows the terrain (hills lift the view). Only the ground (the camera never sinks
+below it) and the edge of the terrain mesh (r 88) contain it; zoom reaches 34 m. Near home,
+leaving the camera alone for a few seconds lets it drift slowly on its own again; far away
+it leaves your framing alone.
 The opening story can be skipped with `Esc`, `Space`, `Enter`, a click, or the *skip the
 story* pill.
 
-**The god's hand (`src/grab.js`):** in god view, hovering over the follower shows a `grab`
-cursor and a soft golden ring on the grass under them. Press and drag and the follower is
-lifted ~2 m into the air (`Jump_Idle`, swaying, halo turning, facing the camera), hovering
-under the pointer and following it across the ground — the camera does *not* orbit while
-you carry them. The ring moves to the drop spot: released, they fall with gravity, land
-with a thud and carry on with their day. Dropping somewhere solid is refused gently: the
-drop spot is pushed clear of the idol's plinth, trees, rocks, the hut and the other solid
-obstacles, clamped to the clearing and the inner river bank (r ≤ 15.6), and over the water's
-edge is allowed — they land with a splash, lose a little devotion (−0.03) and wade straight
-out to the nearest bank. The hand only works in god view; switching to the pilgrim drops
-whoever is held. Picking is in screen space (projected chest point + a radius that widens
-with their on-screen size), so it is forgiving at any zoom.
+**The god's hand (`src/grab.js`):** in god view, hovering over any follower (Mira or a
+converted villager) shows a `grab` cursor and a soft golden ring on the grass under them.
+Pressing and dragging lifts them ~2 m into the air (`Jump_Idle`, swaying, halo turning,
+facing the camera); they hover under the pointer and follow it across the ground — the
+camera does *not* orbit while you carry them. A press that moves less than 4 px is a
+**click** instead, and opens the follower's inspector. The ring moves to the drop spot:
+released, they fall with gravity, land with a thud and carry on with their day. Dropping
+somewhere solid is refused gently: the drop spot is pushed clear of the idol's plinth,
+trees, rocks, cottages, the hut and the other solid obstacles and clamped to r ≤ 42 (the
+whole walkable valley, including the village). Over water is allowed — they land with a
+splash, lose a little devotion (−0.03) and wade straight out to the nearest bank.
+While carrying, a small pill appears above the hint bar when the follower could preach to
+someone standing nearby (`E · nudge to preach here`); press `E` and it changes to *will
+preach when set down*, and the sermon begins as soon as they land. The hand only works in
+god view; switching to the pilgrim drops whoever is held and closes the inspector. Picking
+is in screen space (projected chest point + a radius that widens with their on-screen
+size), so it is forgiving at any zoom.
+
+**The inspector (followers only):** click a follower to open a small card on the right (and
+a pale ring under their feet, and the top-left card mirrors them). It shows their **mood**
+(a word and a line explaining it), their **faith** (devotion % plus how much Faith they add),
+and their **desires** — up to three current wants such as *a warm meal — send goats (2)*,
+*firewood for the hearth — fell timber (1)*, *a sign of your favour*, or *someone to hear
+them preach*. The **Nudge to preach** button at the bottom is enabled only when they have at
+least 50% devotion and a non-believer is within 12 m; its sub-line says why not when it is
+disabled (*needs 50% devotion*, *bring them near someone who does not yet believe*,
+*asleep — let them wake first*, …). Clicking the meadow closes the card; `Esc` does too.
 
 ## What's in this chapter
 
@@ -86,8 +110,9 @@ On a normal first load, after “Enter the clearing”, a ~16 s in-engine story 
 
 ### The first follower (`src/follower.js`)
 
-One KayKit *Rogue_Hooded* wanderer (weapons/props stripped, warm-tinted, 1.23 m). The
-rest of the Twelve are stored in `src/villagers.js` for later — they are not loaded yet.
+One KayKit *Rogue_Hooded* wanderer — **Mira**, *the first follower* (weapons/props
+stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are stored in
+`src/villagers.js` for later — they are not loaded; the village uses its own cast (below).
 
 - **The mark** — a small golden halo ring with a floating gem and soft glow hovers and turns
   over a follower's head.
@@ -108,6 +133,13 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
 - **Lifted by the god** — in god view the follower can be picked up and carried (see the
   god's hand above); while held they are skipped by the herd's avoidance, the pilgrim's
   collision and the follower's own nav, and the activity line reads “lifted by the god”.
+- **Preaching** — with devotion ≥ 50% a follower can be nudged to preach (by the inspector
+  button, or by pressing `E` while carrying them and dropping them within earshot of
+  someone). They walk to within ~3 m of the nearest non-believer within 12–13 m and give an
+  8 s sermon (`Spellcast_Long`, three pulses at 2.4 / 4.8 / 7.2 s); listeners stop and turn
+  to listen (*listening to Mira*). Mira also decides to preach on her own every minute or
+  two when someone nearby does not yet believe — and, if no one is near and the weather is
+  fair, she makes the ~30 s walk west to the village to preach there.
 - **Soft footing** — bushes are foliage with no hit boxes, so the follower strolls straight
   through them (and so do the pilgrim and the goats).
 - Activity words (“gathering wood”, “praying”, “sheltering”, “sleeping”, …) appear on the
@@ -127,12 +159,19 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
   | II | Kindled Flame | 22 | Rain |
   | III | Answered Prayer | 38 | Sunbeam |
   | IV | Storm-Caller | 55 | Storm |
-  | V | Small God | 85 | (future — needs more followers) |
+  | V | Small God | 85 | (milestone — the valley takes notice) |
+  | VI | Kindled Village | 125 | (milestone) |
+  | VII | Wondrous | 175 | (milestone) |
+  | VIII | Blessed Vale | 235 | (milestone) |
+  | IX | Living Legend | 300 | (milestone) |
 
-  With a single, fully devoted follower Faith tops out at 60, which reaches Tier IV.
+  With a single, fully devoted follower Faith tops out at 60 (Tier IV); a whole village of
+  six followers can carry Faith to ~360 and Tier IX.
 - **Faith Points** are the spendable currency. They are produced steadily at
-  `0.25 + 0.11 × Faith` points per second (about 2/s at the start, ~6.8/s at Faith 60),
-  capped at 60. Spending them never reduces Faith.
+  `0.25 + 0.11 × F` points per second, where `F` is Faith up to 60 and then grows
+  logarithmically (`60 + 18 × log2(Faith / 60)`) so a large village never makes powers
+  free: about 2/s at the start, ~6.8/s at Faith 60, ~12/s at Faith 320. Capped at 60.
+  Spending them never reduces Faith.
 - **Abilities** (buttons + keys `1`–`5`): Fell Timber 5 · Send Cattle 7 · Rain 14 ·
   Sunbeam 11 · Storm 24. Locked abilities show a padlock and a tooltip naming their tier;
   unaffordable ones dim. A cast flashes its button and a small chime plays.
@@ -191,13 +230,20 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
   shader — deep teal-blue in the channel, paler in the shallows, flow-driven ripples and
   streaks, drifting glints, a sky sheen at grazing angles and soft foam where the current
   meets the banks. Grass, flowers, trees, rocks and bushes all keep out of the water. The
-  pilgrim may wade into the shallows at the near bank (bounds r ≤ 17.6); the god camera
-  simply flies over it.
-- **The forest** — 29 broadleaf trees: the hand-placed trees kept clear of the river plus a
-  seeded generator (`rng(9071)`) that fills the ring at r 12.3–21 m with up to 30 young
-  trees, skipping the river corridor and keeping the home god-camera and cutscene
-  sightlines open. Behind them a 58-tree backdrop ring closes the horizon. Every tree
-  still carries its trunk hit circle for the pilgrim, the herd and the follower's routes.
+  the river flows off the map edge on both ends (NW upper reaches, SE lower reaches); the
+  pilgrim may wade it and roam the whole valley (bounds r ≤ 41); the god camera simply
+  flies over it.
+- **The valley** — the terrain mesh is 190 m across (was 120), with gentle ground out to
+  r ≈ 28 and rolling wooded rim hills from r 27 to 66 so the clearing and the village sit in
+  one soft bowl. Grass (76k instanced blades) reaches r 47 with thinning far out, flowers
+  reach r 36, pollen and fireflies follow. The sun's shadow frustum is centred between
+  clearing and village (±30 m, 3072² map) so cottages and villagers cast shadows too.
+- **The forest** — 110 broadleaf trees: the hand-placed ones kept clear of the river plus a
+  seeded generator (`rng(9071)`) filling r 12.3–44 m with young trees, skipping the river,
+  the village glade, its open meadow link to the clearing and the footpath, and keeping the
+  home god-camera and cutscene sightlines open. A 112-tree backdrop band (r 45–80) closes
+  the horizon. Every playable-area tree still carries its trunk hit circle for the pilgrim,
+  the herd, the villagers and nav routes.
 - **Day/night (`src/daylight.js`)** — 480 s per day. A stop table keyed on sun elevation
   drives the sun arc (sunrise 05:54 east, sunset 18:51 west), a low moon behind the idol
   (rises 19:18, sets 05:24), sky colours, stars, light rig, fog, environment, exposure,
@@ -216,13 +262,86 @@ rest of the Twelve are stored in `src/villagers.js` for later — they are not l
   follower routes around the pilgrim.
 - **Audio** — 100 % procedural WebAudio: wind, leaf rustle, six-chord pad, songbirds,
   night crickets, rain hiss + drops, storm rumble, rolling thunder, FM pentatonic chimes,
-  footsteps, goat bleats, a river babble that swells as the camera nears the water, a
+  footsteps, goat bleats, a soft low river babble that only appears right at the bank, a
   splash when someone lands in the river, a log thunk, the idol's awakening swell and the
   mode chime, all through a generated reverb.
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.
 - **Intro & loading** — paper-textured title veil with progress, “Enter the clearing”.
+
+### The village & its people (`src/village.js`, `src/npc.js`)
+
+A worn footpath leaves the clearing's west side and climbs gently to a green in the woods,
+~28 m from the idol. Five thatched cottages stand around a campfire and a roofed well:
+
+| Cottage | Villager | Role | Rig |
+| --- | --- | --- | --- |
+| Bram | **Bram** | woodcutter | KayKit Barbarian (rust) |
+| Elowen | **Elowen** | herbalist | KayKit Mage (blue) |
+| Garrick | **Garrick** | stonewright | KayKit Knight (earthy) |
+| Tuck | **Tuck** | fisher | KayKit Rogue |
+| Nessa | **Nessa** | shepherd | KayKit Barbarian (olive) |
+
+Every cottage is procedural (flat-shaded like the follower's shelter): stone footing,
+plaster wall with timber posts and ring beam, a dark doorway with a little porch, two
+windows whose warm panes glow after dusk, a layered straw roof with a chimney, and a
+firewood pile that **grows each time the household is given wood**. The campfire has a
+flickering flame, ember bed, a real point light and two log benches; the well has a little
+pitched roof, rope and bucket. Huts, fire, benches and well are solid circles for the
+pilgrim, the herd, the villagers' nav grids and the god's drop resolver.
+
+**Their day:** villagers potter around the green, sit by the fire at dusk, sleep inside
+their cottage at night (in through the doorway, out again at dawn), hurry home when it
+rains, and every so often walk the footpath to the clearing to stand and watch the idol for
+a few minutes. The first time one of them does, they think your follower is a **fanatic**
+(a toast marks it). They are *not* clickable and cannot be lifted — only followers can.
+
+**How a villager becomes a follower** — each villager has a hidden devotion (0–1) and a
+stance:
+
+| Devotion | Stance | What moves them |
+| --- | --- | --- |
+| 0 – 0.20 | **fanatic** — "they seem like fanatics" | Sermons barely land (+0.057 for a whole sermon); prayers do almost nothing (+0.008). Miracles and kindness still count in full. |
+| 0.20 – 0.45 | **curious** — starting to wonder (toast) | A sermon gives ~+0.14; a witnessed prayer +0.025. Drifts down very slowly if ignored. |
+| 0.45 – 0.70 | **drawn** — feels your pull (toast) | A sermon gives ~+0.21; prayer +0.04. Drifts down a little faster. |
+| ≥ 0.70 | **converts** | They kneel (`Spellcast_Raise`, 3.6 s), a golden halo appears, they join the believers (Faith jumps by 12 + 48 × devotion), and from then on they can be clicked, lifted and nudged to preach. |
+
+What fills devotion:
+
+- **Miracles they witness** — every cast of Fell Timber (+0.05), Send Goats (+0.055),
+  Rain (+0.045), Sunbeam (+0.065) or Storm (+0.04) moves every villager (and nudges
+  followers a little); villagers stop for a few seconds in awe (*watching the sky*).
+- **Needs met** *(the big ones)* — a **hungry** villager (hunger > 0.55) walks all the way
+  to the clearing to share the milk of a ready goat (+0.16, the goat then needs ~36 s);
+  a villager who wants **firewood** (their hearth runs low every ~70 s, first after ~45 s)
+  claims a felled log lying in the clearing, carries it over their shoulder all the way
+  home, stacks it on their cottage pile (+0.15) and both needs reset. Logs are only fair
+  game for villagers once Mira's own shelter is finished, so the first timber still goes
+  to her. A hungrier villager eats before fetching wood.
+- **Sermons** — see below.
+- **Neglect** — hunger, rain without shelter, a cold hearth, or simply being ignored cools
+  a curious/drawn villager and erodes a follower's faith (−0.00085/s base, more when hungry
+  or soaked). A contented fanatic does not drift at all — they simply do not think of you
+  yet.
+
+**Preaching.** A follower with devotion ≥ 50% can preach. The god nudges them in two ways:
+the inspector's **Nudge to preach** button (works when a non-believer is within 12 m), or
+`E` while carrying them and about to set them down within earshot. Either way they walk to
+within ~2.5 m of the nearest non-believer and preach for 8 s. Three pulses (2.4 / 4.8 /
+7.2 s) reach everyone within 6.5 m; listeners freeze in place, face the preacher and show
+*listening to <name>* in their activity. The first pulse lands in full, later pulses echo
+at 45%. Followers can also decide to preach **on their own** (a timer every ~42–88 s when
+a non-believer is within 16 m), and converted villagers do this naturally around the green
+— so the faith spreads by itself, slowly, while the god's nudges steer where.
+
+**Keeping the faith up.** Once converted, villagers stay followers for good, but their
+devotion still drifts down and must be topped up: they pray by their own door (~every
+minute, +0.075), make a pilgrimage to the idol every few minutes (+0.11), hear sermons
+(+0.026 first pulse), witness miracles (+0.018–0.03) and are strengthened when their needs
+are met (+0.09 / +0.07). Their devotion is what feeds Faith — a neglected follower adds
+less to Faith (down to the base 12) until their heart is warmed again. The inspector shows
+exactly what they need.
 
 ### The river (`src/world.js`)
 
@@ -238,11 +357,12 @@ colour, sky sheen and glint follow the time of day through `applyLook()`.
 
 ### Not in this chapter (on purpose)
 
-More followers, non-followers and how they join (a village near the forest stumbling on the
-clearing is the idea being mulled), housing beyond the first shelter, an economy, animals
-other than cattle, idol evolution, saving, and non-follower AI. Weather does not yet change
-what the follower decides beyond seeking shelter. The stored 12-villager system in
-`src/villagers.js` (wander ring, prayer waves, sitters) is kept for later use.
+Growing the village (new cottages raised by converts, children, trade), an economy beyond
+Faith Points, animals other than the goats, idol evolution, saving, and weather that changes
+long-term plans. Villagers cannot yet be clicked or lifted until they convert, and there is
+no pathfinding between different settlements because there is only one village. The old
+stored 12-villager system in `src/villagers.js` (wander ring, prayer waves, sitters) is kept
+for later use.
 
 ## Debugging & URL flags
 
@@ -264,12 +384,17 @@ what the follower decides beyond seeking shelter. The stored 12-villager system 
 | `?exp=1.1` | Base tone-mapping exposure |
 
 `window.__game` exposes `scene, camera, renderer, world, idol, follower, avatar, cattle,
-homestead, sound, rig, post, sim, daylight, faith, weather, cutscene, grab` and helpers:
-`enter()`, `setMode('god' | 'avatar')`, `setView(az, el, dist)`, `rig.setFocus(x, z)`, `rig.recenter()`, `rig.focus`, `setTime(hours)`,
-`advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering), `cattle` (the goat herd), 
+homestead, village, npcs, sound, rig, post, sim, daylight, faith, weather, cutscene, grab`
+and helpers: `enter()`, `setMode('god' | 'avatar')`, `setView(az, el, dist)`,
+`rig.setFocus(x, z)`, `rig.recenter()`, `rig.focus`, `setTime(hours)`,
+`advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering),
 `castAbility(key)` / `castWeather(key)`, `setFaithPoints(n)`, `setDevotion(v)`,
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
-`mode`, `faithValue`, `faithPoints`, `render()`.
+`select(id)` (`'first'`, `'bram'`, …) / `deselect()`, `selected` (the inspector's current
+info), `nudgeSelectedToPreach()`, `preachNudge`, `mode`, `faithValue`, `faithPoints`,
+`render()`. `npcs.npcs` lists the five villagers (each with `isFollower`, `stance`,
+`devotion` setter, `getInfo()`, `debug`, …); `npcs.onMiracle(key)`,
+`npcs.nearestNonFollower(x, z, r)`, `npcs.nudgePreach(agent)` are handy for tests.
 
 Dev helpers (need Playwright + Chromium; set `PLAYWRIGHT_MODULE` if not resolvable from
 this folder): `tools/shoot.mjs` (headless screenshot at a query string; `SG_BASE`
@@ -282,7 +407,8 @@ so timings there are not representative of a real GPU.
 index.html            markup for stage, veil, HUD (faith panel, guidance, toast), cutscene skip
 src/main.js           boot, loop, cutscene wiring, faith/abilities, HUD, shot/debug flags
 src/cutscene.js       the opening story: camera keys, scripted walk, dusk→dawn, idol waking
-src/follower.js       the first follower: model, halo mark, needs, task AI, nav, wading, lifted/dropped states, cutscene hooks
+src/follower.js       Mira, the first follower: model, halo mark, needs, task AI, nav, preaching, lifted/dropped states, inspector info, cutscene hooks
+src/npc.js            the five villagers: needs, awe, conversion, follower life, preaching (nudge + auto), inspector info
 src/faith.js          Faith from followers' devotion, tiers & permanent unlocks, Faith Points
 src/homestead.js      felled logs, the shelter site and its three build stages
 src/cattle.js         the goat herd: animated brown goat kids, grazing/ambling AI, hit boxes, milking cooldown
@@ -291,15 +417,16 @@ src/heightfield.js    top-down solid height field rasterised from the idol's tri
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
 src/daylight.js       clock → sun/moon positions, sky palette, light rig, grade, labels
 src/idol.js           idol shading (stone, ember, runes, lights, sparks, awake level) + hitbox
-src/world.js          sky, lights, terrain, river carve + water shader, grass, flowers, forest, bushes, rain, sunbeams, fireflies
+src/world.js          sky, lights, 190 m terrain, river carve + water shader, grass, flowers, forest, bushes, rain, sunbeams, fireflies
+src/village.js        village layout + keep-outs (pure data) and the procedural cottages, campfire, well & trail
 src/avatar.js         the player's golden pilgrim: input, physics, height-field collision, soft others (skips a lifted follower)
-src/grab.js           the god's hand (god view): screen-space picking, pointer capture-free drag, hover/grab cursors
+src/grab.js           the god's hand (god view): screen-space picking, click-vs-drag, carry & drop, hover/grab cursors
 src/villagers.js      the stored 12-villager cast & Anim helper (used for the follower's Anim)
 src/audio.js          procedural WebAudio soundscape
 src/cameraRig.js      god camera: free-flying orbit + pan (WASD/right-drag), zoom, recentre (no tree collision), yields pointer to the god's hand
 src/post.js           composer: bloom, ACES output, finishing grade (night/rain/flash)
 src/util.js           RNG, easing, GLSL noise/fog chunks
-src/style.css         veil, HUD, powers panel, guidance, toast, cutscene skip, grab/hold cursors, responsive
+src/style.css         veil, HUD, powers panel, follower inspector, preach hint, guidance, toast, cutscene skip, grab/hold cursors, responsive
 public/models/        idol + villager GLBs (KayKit licence) + animals/brown-goat-kid.glb
 public/textures/      Poly Haven stone maps
 public/fonts/         self-hosted OFL font subsets
@@ -312,13 +439,13 @@ tools/blender/        build_idol.py — source of truth for the idol mesh
 2. ~~Day/night cycle~~ — done.
 3. ~~Weather miracles + faith loop~~ — done, reworked into Faith tiers → Faith Points.
 4. ~~First follower, survival (cattle, timber, shelter), opening cutscene~~ — done.
-5. **Non-followers & how they join** — a village near the forest, NPCs stumbling on the
-   clearing, witnessing miracles and converting; Faith then scales with several followers
-   (which also opens Tier V+). A **Wrath/Blessing** branch could sit beside weather.
-6. **Weather that matters to the follower** — huddling, praying harder in a sunbeam, storms
-   dimming or testing devotion; deeper shelter/firewood/cooking loops.
+5. ~~A village of non-followers, needs, miracles, conversion, preaching & followers who
+   must be looked after~~ — done (first pass).
+6. **Deepen the village** — new cottages raised by converts, village-specific needs (a
+   well that runs dry, a harvest, a shepherd's flock), a Wrath/Temper side to the powers,
+   and weather that matters to more of their decisions.
 7. **Atmosphere & feel polish** — palette tuning per time of day and weather, faith-point
-   pacing, camera framing, sound balance; then animals and a settlement layer.
+   pacing, camera framing, sound balance, and a save file for the valley.
 
 ## Credits & licences
 

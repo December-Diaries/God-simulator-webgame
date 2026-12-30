@@ -113,7 +113,11 @@ export function createFaith({ points = START_POINTS } = {}) {
     }
     const next = TIERS[state.tier] || null; // first tier never reached
     state.nextAt = next ? next.at : null;
-    state.rate = POINT_BASE_RATE + POINT_RATE_PER_FAITH * f;
+    // Faith Points flow faster as Faith grows, but only linearly up to Faith 60
+    // (one devoted follower) and logarithmically beyond, so a whole village of
+    // believers never turns the powers into a free-for-all.
+    const fEff = f <= 60 ? f : 60 + 18 * Math.log2(f / 60);
+    state.rate = POINT_BASE_RATE + POINT_RATE_PER_FAITH * fEff;
 
     if (dt > 0 && state.points < state.maxPoints) {
       state.points = Math.min(state.maxPoints, state.points + state.rate * dt);

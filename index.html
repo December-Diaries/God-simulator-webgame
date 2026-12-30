@@ -68,7 +68,7 @@
             <div class="points-bar" id="points-bar" role="progressbar" aria-label="Faith Points" aria-valuemin="0" aria-valuemax="60" aria-valuenow="4"><span id="points-fill" class="points-fill"></span></div>
           </div>
           <div class="follower-card" id="follower-card">
-            <div class="follower-row"><span class="follower-name">First follower</span><span class="follower-act" id="follower-act">looking around</span></div>
+            <div class="follower-row"><span class="follower-name" id="follower-name">First follower</span><span class="follower-act" id="follower-act">looking around</span></div>
             <div class="dev-row"><span class="dev-label">Devotion</span><div class="dev-bar"><span id="dev-fill"></span></div><span class="dev-num" id="dev-num">8%</span></div>
           </div>
           <div class="abilities" role="group" aria-label="Powers">
@@ -120,12 +120,50 @@
           </div>
           <div id="weather-state" class="weather-state">clear skies</div>
         </aside>
+
+        <!-- clicking a follower opens their heart: mood, desires, faith, and a nudge to preach -->
+        <aside id="inspector" class="inspector" aria-label="Follower" aria-hidden="true">
+          <button id="inspector-close" class="insp-close" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+          <div class="insp-head">
+            <span class="insp-halo" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="16" cy="9.2" rx="9.2" ry="3.7" />
+                <path d="M16 13.4l1.8 3.1 3.4.7-2.4 2.6.4 3.5-3.2-1.6-3.2 1.6.4-3.5-2.4-2.6 3.4-.7z" fill="currentColor" fill-opacity="0.35" />
+              </svg>
+            </span>
+            <div class="insp-id">
+              <div class="insp-name" id="insp-name">Mira</div>
+              <div class="insp-role" id="insp-role">the first follower</div>
+            </div>
+          </div>
+          <div class="insp-block">
+            <div class="insp-row"><span class="insp-label">Mood</span><span class="insp-mood" id="insp-mood">hopeful</span></div>
+            <p class="insp-line" id="insp-mood-line"></p>
+          </div>
+          <div class="insp-block">
+            <div class="insp-row"><span class="insp-label">Faith</span><span class="insp-pct" id="insp-pct">8%</span></div>
+            <div class="insp-bar"><span id="insp-fill"></span></div>
+            <p class="insp-line insp-faith" id="insp-faith-note"></p>
+          </div>
+          <div class="insp-block">
+            <span class="insp-label">Desires</span>
+            <ul class="insp-desires" id="insp-desires"></ul>
+          </div>
+          <button class="insp-preach" id="insp-preach" type="button" disabled>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5v3l3 1v4h2.4v-3.4l2 .6 6.6 3.3V5.6L9.4 9.4z"/><path d="M19.5 9.2a4 4 0 0 1 0 5.6"/></svg>
+            <span class="insp-preach-label">Nudge to preach</span>
+            <em id="insp-preach-note">bring them near a non-believer</em>
+          </button>
+        </aside>
         <div id="guidance" class="guidance" aria-live="polite"></div>
         <div id="toast" class="toast" aria-live="polite">
           <div class="toast-kicker" id="toast-kicker"></div>
           <div class="toast-title" id="toast-title"></div>
           <div class="toast-sub" id="toast-sub"></div>
         </div>
+        <div id="preach-hint" class="preach-hint" aria-live="polite"></div>
         <div id="prayer-note" class="prayer-note">
           <span class="spark">&there4;</span>
           <span id="prayer-text">a prayer rises</span>
