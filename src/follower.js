@@ -851,10 +851,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       else mood = { word: 'doubting', line: 'they need a sign to keep believing' };
       // desires
       const wants = [];
-      if (S.hunger > 0.55) wants.push(goat ? 'a warm meal — a goat is ready in the meadow' : 'a warm meal — send goats (2)');
+      if (S.hunger > 0.55) wants.push(goat ? 'a warm meal — a goat is ready in the meadow' : 'a warm meal — spawn goats (2)');
       if (home && !home.built) {
         if (home.logs.some((l) => l.state === 'rest' && !l.claimed)) wants.push('to gather the felled timber');
-        else wants.push('timber for a shelter — fell timber (1)');
+        else wants.push('timber for a shelter — spawn resources (1)');
       }
       if (wet && home && home.built && !S.sheltered) wants.push('to stay dry under the roof');
       if (env.night > 0.5 && home && home.built && !(S.act && S.act.type === 'sleep')) wants.push('a warm bed');
@@ -870,6 +870,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         devotion: S.devotion,
         faith: FOLLOWERS_BASE + FOLLOWERS_DEVOTION * S.devotion,
         mood, desires: wants.slice(0, 3), activity: S.activity, state: S.state,
+        coins: 0, inv: { eggs: 0, milk: 0, meals: 0 }, keeps: [],
         canPreach: canP,
         preachReason: !S.isFollower ? 'notfollower' : S.devotion < PREACH_MIN_DEVOTION ? 'devotion' : (S.act && S.act.type === 'sleep') ? 'asleep' : S.preachCooldown > 0 ? 'resting' : 'ok',
       };

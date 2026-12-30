@@ -17,7 +17,7 @@ import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { Anim, STRIP } from './villagers.js';
 import { clamp, damp, dampAngle, TAU } from './util.js';
 import { createNav } from './nav.js';
-import { VILLAGE } from './village.js';
+import { VILLAGE, SHOP } from './village.js';
 import {
   FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION, CONVERT_DEVOTION, SERMON_RADIUS,
 } from './faith.js';
@@ -29,6 +29,16 @@ const MODEL_URLS = {
   Knight: './models/villagers/Knight.glb',
   Rogue: './models/villagers/Rogue.glb',
 };
+
+// the shopkeeper couple: they run the village stall in two shifts
+const SHOPKEEPERS = [
+  { id: 'orrin', name: 'Orrin', role: 'shopkeeper', model: 'Rogue', tint: [1.0, 0.86, 0.74], h: 1.21, shopkeeper: true, shiftIndex: 0 },
+  { id: 'mara', name: 'Mara', role: "shopkeeper's wife", model: 'Mage', tint: [1.02, 0.88, 0.82], h: 1.17, shopkeeper: true, shiftIndex: 1 },
+];
+const SHED_WOOD = 3;      // logs to raise an animal shed (goats, cows)
+const COOP_WOOD = 2;      // logs to raise a chicken coop
+const PRODUCE_PRICE = { eggs: 2, milk: 3 }; // coins the shop pays for raw produce
+const COOK_ANGLES = [2.3, 2.75, 3.25, 4.35, 4.8, 5.25];
 
 const WALK_SPEED = 1.06;
 const WALK_TS = 1.3;
@@ -161,17 +171,30 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       }
     }
     const WALK_R = nav.half - 0.8;
-    const hut = VILLAGE.huts[index];
-    const home = {
+    const isShop = !!spec.shopkeeper;
+    const hut = isShop ? null : VILLAGE.huts[index];
+    const home = isShop ? {
+      id: 'shop', x: SHOP.x, z: SHOP.z, yaw: SHOP.yaw, dx: SHOP.dx, dz: SHOP.dz,
+      door: SHOP.back, inside: SHOP.back, sleep: SHOP.back, knock: SHOP.customer,
+      addWood: () => {}, setWood: () => {},
+    } : {
       ...hut, door: hut.door, inside: hut.inside,
       sleep: { x: hut.x + hut.dx * 0.62, z: hut.z + hut.dz * 0.62 },
       knock: { x: hut.x + hut.dx * 3.15, z: hut.z + hut.dz * 3.15 },
       addWood: () => { if (village && village.huts[index]) village.huts[index].addWood(); },
     };
+    const woodCount = () => (!isShop && village && village.huts[index]) ? village.huts[index].woodCount : 0;
 
-    const startX = home.door.x + (VILLAGE.green.x - home.door.x) * 0.22 + (index - 2) * 0.45;
-    const startZ = home.door.z + (VILLAGE.green.z - home.door.z) * 0.22 - (index - 2) * 0.3;
-    const yaw0 = Math.atan2(VILLAGE.green.x - startX, VILLAGE.green.z - startZ);
+    let startX, startZ, yaw0;
+    if (isShop) {
+      startX = SHOP.back.x + (spec.shiftIndex === 0 ? -0.45 : 0.45);
+      startZ = SHOP.back.z + (spec.shiftIndex === 0 ? -0.3 : 0.3);
+      yaw0 = SHOP.yaw;
+    } else {
+      startX = home.door.x + (VILLAGE.green.x - home.door.x) * 0.22 + (index - 2) * 0.45;
+      startZ = home.door.z + (VILLAGE.green.z - home.door.z) * 0.22 - (index - 2) * 0.3;
+      yaw0 = Math.atan2(VILLAGE.green.x - startX, VILLAGE.green.z - startZ);
+    }
 
     const S = {
       id: spec.id, name: spec.name, role: spec.role, index, home, isFollower: false,
@@ -191,6 +214,12 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       activity: 'looking around', emitT: 0,
       held: false, falling: false, vy: 0, holdX: 0, holdZ: 0, lift: LIFT, wading: null,
       env: null, script: null, scriptDone: true,
+      // economy: purse, produce in hand, bonds with neighbours
+      coins: isShop ? 18 : 6 + index * 2,
+      inv: { eggs: 0, milk: 0, meals: 0 },
+      bonds: {},
+      shiftIndex: isShop ? spec.shiftIndex : null,
+      lastClaimT: -999,
     };
     pos.set(startX, world.groundHeight(startX, startZ) - 0.015, startZ);
     g.rotation.y = yaw0;
@@ -297,7 +326,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     function chooseTask(env) {
       const { wx, night, homestead, cattle, npcs: self } = env;
       const wet = wx.rain > 0.3 || wx.storm > 0.15;
+      const tod = env.tod !== undefined ? env.tod : 12;
       if (S.carrying) return { type: 'deliverWood', target: { x: home.door.x, z: home.door.z } };
+
+      // ---- the shopkeepers: man the stall during their shift ----
+      if (isShop && SHOP.keeperOnShift(S.shiftIndex, tod) && night < 0.55) {
+        return { type: 'tendShop', target: { x: SHOP.seller.x, z: SHOP.seller.z } };
+      }
 
       // a nudge (or an auto nudge) to preach comes before ordinary errands
       if (S.isFollower && S.preachPending) {
@@ -308,13 +343,38 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         emit('preachNoOne', api.npc);
       }
 
-      // weather & night: home is always open
-      if (wet) return { type: 'shelter', target: { x: home.inside.x, z: home.inside.z } };
+      // weather & night
       if (night > 0.55) return { type: 'sleep', target: { x: home.sleep.x, z: home.sleep.z } };
+      if (wet && !isShop) return { type: 'shelter', target: { x: home.inside.x, z: home.inside.z } };
+
+      // ---- owned animals: raise a shed / coop if they have none yet ----
+      const needKind = needShedType(S, env);
+      if (needKind) {
+        const cost = needKind === 'coop' ? COOP_WOOD : SHED_WOOD;
+        if (woodCount() < cost) borrowWoodFor(api.npc, cost - woodCount(), env);
+        if (woodCount() >= cost && village && village.sheds[S.id] && village.sheds[S.id][needKind]) {
+          const plot = village.sheds[S.id][needKind];
+          return { type: 'buildShed', shedKind: needKind, target: { x: plot.knock.x, z: plot.knock.z } };
+        }
+        S.woodNeed = true; // short on logs: the wood-fetch below applies
+      }
 
       if (S.hunger > FOOD_HUNGRY) {
         const goat = cattle.nearestReady(pos.x, pos.z, 70);
         if (goat) return { type: 'eat', cow: goat, target: { x: goat.pos.x, z: goat.pos.z } };
+      }
+
+      // ---- collect eggs / milk from their own animals ----
+      const prod = cattle.nearestReadyFor ? cattle.nearestReadyFor(S.id, pos.x, pos.z, 90) : null;
+      if (prod) return { type: 'collect', animal: prod, target: { x: prod.pos.x, z: prod.pos.z } };
+
+      // ---- sell raw produce at the shop (when open) or cook a meal & share it ----
+      const raw = S.inv.eggs + S.inv.milk;
+      if (raw > 0 && !isShop) {
+        const shopOpen = SHOP.isOpen(tod);
+        if (shopOpen && (raw >= 2 || S.inv.meals >= 1)) return { type: 'sell', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
+        if (S.inv.meals < 1) return { type: 'cook', target: cookSpot() };
+        if (shopOpen) return { type: 'sell', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
       }
 
       if (S.woodNeed && !S.carrying) {
@@ -340,13 +400,18 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       }
 
       // villagers: now and then they walk to the clearing to look at the idol
-      if (S.visitIn <= 0) {
+      if (S.visitIn <= 0 && !isShop) {
         const sp = WATCH_SPOTS[(index + (S.visits || 0)) % WATCH_SPOTS.length];
         S.visits = (S.visits || 0) + 1;
         return { type: 'visit', target: { x: sp.x, z: sp.z } };
       }
       const vs = pickVillageSpot(env);
       return { type: 'wander', target: { x: vs.x, z: vs.z }, sit: vs.sit };
+    }
+
+    function cookSpot() {
+      const a = COOK_ANGLES[index % COOK_ANGLES.length];
+      return { x: VILLAGE.firepit.x + Math.sin(a) * 1.62, z: VILLAGE.firepit.z + Math.cos(a) * 1.62 };
     }
 
     function startTask(task, env) {
@@ -372,9 +437,11 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     }
 
     const TASK_WORDS = {
-      getWood: 'fetching firewood', deliverWood: 'carrying firewood home', eat: 'to the goats',
+      getWood: 'fetching firewood', deliverWood: 'carrying firewood home', eat: 'to the animals',
       shelter: 'hurrying home from the rain', sleep: 'going to bed', homePray: 'to pray',
       pilgrimage: 'on a pilgrimage', preach: 'to preach', visit: 'to see the idol', wander: 'strolling home',
+      buildShed: 'to build a shelter for the animals', collect: 'to tend their animals', sell: 'to the shop',
+      cook: 'to cook a meal', share: 'to share a meal', tendShop: 'to the stall',
     };
 
     function startArrivalAct(task, env) {
@@ -406,6 +473,25 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         face(0, 0);
         S.praying = true;
         a('prayIdol', 6.0, 'Spellcast_Raise', { loop: true, clampEnd: false, timeScale: 0.9 });
+      } else if (task.type === 'collect') {
+        face(task.animal.pos.x, task.animal.pos.z);
+        a('collect', 1.9, 'Use_Item');
+      } else if (task.type === 'sell') {
+        face(SHOP.x, SHOP.z);
+        a('sell', 2.4, 'Interact');
+      } else if (task.type === 'cook') {
+        face(VILLAGE.firepit.x, VILLAGE.firepit.z);
+        a('cook', 3.0, 'Interact');
+      } else if (task.type === 'share') {
+        if (task.other) face(task.other.pos.x, task.other.pos.z);
+        a('share', 1.9, 'Interact');
+      } else if (task.type === 'buildShed') {
+        const plot = village && village.sheds[S.id] && village.sheds[S.id][task.shedKind];
+        if (plot) face(plot.x, plot.z);
+        a('buildShed', 3.8, 'Interact', { loop: true, clampEnd: false, timeScale: 1.15 });
+      } else if (task.type === 'tendShop') {
+        S.targetYaw = SHOP.yaw; // face the customers across the counter
+        a('tendShop', 3600, 'Idle', { loop: true, clampEnd: false });
       } else if (task.type === 'preach') {
         S.preaching = true;
         S.preachPending = false;
@@ -442,6 +528,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.carrying = false;
         S.woodNeed = false; S.woodT = 0; S.woodIn = 70 + Math.random() * 26;
         home.addWood();
+        repayWoodDebts(api.npc, env);
         addDevotion(S.isFollower ? 0.07 : 0.15, 'wood');
         emit('wood', { npc: api.npc, x: pos.x, z: pos.z });
         enterThink(0.5);
@@ -471,6 +558,66 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         enterThink(0.4);
       } else if (act.type === 'convert') {
         finishConvert();
+      } else if (act.type === 'collect') {
+        const an = task && task.animal;
+        if (an) {
+          env.cattle.tend(an);
+          const cfg = an.cfg;
+          if (cfg.produce === 'egg') S.inv.eggs += cfg.amount || 1;
+          else S.inv.milk += cfg.amount || 1;
+          addDevotion(S.isFollower ? 0.03 : 0.05, 'collect');
+          emit('collect', { npc: api.npc, kind: an.kind, produce: cfg.produce });
+        }
+        enterThink(0.35);
+      } else if (act.type === 'sell') {
+        const eggs = S.inv.eggs, milk = S.inv.milk;
+        const shop = village && village.shop;
+        if (shop && (eggs > 0 || milk > 0)) {
+          const want = eggs * PRODUCE_PRICE.eggs + milk * PRODUCE_PRICE.milk;
+          const paid = Math.min(want, shop.till);
+          shop.till -= paid;
+          S.coins += paid;
+          S.inv.eggs = 0; S.inv.milk = 0;
+          addDevotion(S.isFollower ? 0.02 : 0.04, 'sell');
+          emit('sale', { npc: api.npc, paid, eggs, milk, want });
+        }
+        enterThink(0.45);
+      } else if (act.type === 'cook') {
+        if (S.inv.eggs > 0) S.inv.eggs -= 1;
+        else if (S.inv.milk > 0) S.inv.milk -= 1;
+        else { enterThink(0.3); return; }
+        S.inv.meals += 1;
+        emit('cook', { npc: api.npc });
+        const other = nearestOtherForMeal(api.npc);
+        if (other) startTask({ type: 'share', other, target: { x: other.pos.x, z: other.pos.z } }, env);
+        else enterThink(0.4);
+      } else if (act.type === 'share') {
+        const other = task && task.other;
+        if (other && S.inv.meals > 0) {
+          S.inv.meals -= 1;
+          const oS = other.debug;
+          oS.hunger = Math.max(0.05, oS.hunger - 0.35);
+          S.bonds[other.id] = (S.bonds[other.id] || 0) + 1;
+          if (oS.bonds) oS.bonds[S.id] = (oS.bonds[S.id] || 0) + 1;
+          if (other.isFollower) other.devotion = clamp(other.devotion + 0.01, 0, 1);
+          addDevotion(S.isFollower ? 0.01 : 0.025, 'share');
+          emit('meal', { cook: api.npc, eater: other });
+        }
+        enterThink(0.4);
+      } else if (act.type === 'buildShed') {
+        const kind = task ? task.shedKind : 'shed';
+        const cost = kind === 'coop' ? COOP_WOOD : SHED_WOOD;
+        const built = village && village.sheds[S.id] && village.sheds[S.id][kind];
+        if (built && !built.built && woodCount() >= cost) {
+          const h = village.huts[index];
+          if (h) h.setWood(h.woodCount - cost);
+          const sh = village.buildShed(S.id, kind);
+          if (sh && env.cattle && env.cattle.refreshShelter) env.cattle.refreshShelter(S.id, kind, { x: sh.front.x, z: sh.front.z, roam: 1.6 });
+          S.woodNeed = false; S.woodT = 0; S.woodIn = 75 + Math.random() * 25;
+          addDevotion(S.isFollower ? 0.05 : 0.08, 'shed');
+          emit('shed', { npc: api.npc, kind });
+        }
+        enterThink(0.45);
       } else if (act.type === 'watch') {
         S.visitIn = 24 + Math.random() * 22 + index * 2;
         enterThink(0.3);
@@ -550,6 +697,20 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         }
       }
 
+      // chasing a moving animal to collect from it, or a neighbour to share a meal
+      if (task.type === 'collect' && task.animal) {
+        const a = task.animal;
+        if (Math.hypot(a.pos.x - task.target.x, a.pos.z - task.target.z) > 0.9) {
+          task.target.x = a.pos.x; task.target.z = a.pos.z;
+          if (!S.paused) planPath(env);
+        }
+      } else if (task.type === 'share' && task.other) {
+        const o = task.other;
+        if (Math.hypot(o.pos.x - task.target.x, o.pos.z - task.target.z) > 0.9) {
+          task.target.x = o.pos.x; task.target.z = o.pos.z;
+          if (!S.paused) planPath(env);
+        }
+      }
       // moving goats: follow them with the route
       if (task.type === 'eat' && task.cow) {
         const cow = task.cow;
@@ -567,6 +728,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (S.leg !== 'toDoor' && S.leg !== 'outDoor') {
         if (task.type === 'eat') arrived = Math.hypot(pos.x - task.cow.pos.x, pos.z - task.cow.pos.z) < 1.1 || legGoalD < 0.3;
         else if (task.type === 'preach') arrived = legGoalD < 0.34 || (task.listener && Math.hypot(pos.x - task.listener.pos.x, pos.z - task.listener.pos.z) < 2.9);
+        else if (task.type === 'collect') arrived = (task.animal && Math.hypot(pos.x - task.animal.pos.x, pos.z - task.animal.pos.z) < 1.25) || legGoalD < 0.34;
+        else if (task.type === 'share') arrived = (task.other && Math.hypot(pos.x - task.other.pos.x, pos.z - task.other.pos.z) < 1.2) || legGoalD < 0.34;
         else arrived = legGoalD < 0.32;
       }
       if (arrived) { S.paused = false; S.blockedT = 0; startArrivalAct(task, env); return; }
@@ -658,8 +821,15 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         finishAct(env); return;
       } else if (a.type === 'sleep' && env.night < 0.3) {
         finishAct(env); return;
+      } else if (a.type === 'tendShop') {
+        const tod = env.tod !== undefined ? env.tod : 12;
+        if (!(SHOP.keeperOnShift(S.shiftIndex, tod) && env.night < 0.55)) { finishAct(env); return; }
+        S.targetYaw = SHOP.yaw;
+      } else if (a.type === 'buildShed') {
+        const plot = S.task && village && village.sheds[S.id] && village.sheds[S.id][S.task.shedKind];
+        if (plot) face(plot.x, plot.z);
       }
-      if (a.type === 'shelter' || a.type === 'sleep') return;
+      if (a.type === 'shelter' || a.type === 'sleep' || a.type === 'tendShop') return;
       if (a.t >= a.dur) finishAct(env);
     }
 
@@ -858,6 +1028,16 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           case 'convert': return 'touched by grace';
           case 'watch': return S.stance === 'fanatic' ? 'watching the fanatic' : 'watching the idol';
           case 'sit': return 'by the fire';
+          case 'collect': {
+            const an = S.task && S.task.animal;
+            if (an) return an.cfg.produce === 'egg' ? 'collecting eggs' : `milking the ${an.kindName}`;
+            return 'tending the animals';
+          }
+          case 'sell': return 'selling at the shop';
+          case 'cook': return 'cooking a meal';
+          case 'share': return S.task && S.task.other ? `sharing a meal with ${S.task.other.name}` : 'sharing a meal';
+          case 'buildShed': return S.task && S.task.shedKind === 'coop' ? 'building a chicken coop' : 'building an animal shed';
+          case 'tendShop': return 'keeping shop';
           default: return 'resting';
         }
       }
@@ -886,11 +1066,11 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       const env = S.env;
       if (S.hunger > 0.55) {
         const goat = env && env.cattle ? env.cattle.nearestReady(pos.x, pos.z, 90) : null;
-        out.push(goat ? 'a warm meal — a goat is ready in the meadow' : 'a warm meal — send goats (2)');
+        out.push(goat ? 'a warm meal — a goat is ready in the meadow' : 'a warm meal — spawn goats (2)');
       }
       if (S.woodNeed) {
         const log = env ? pickLog(env) : null;
-        out.push(S.carrying ? 'to carry the firewood home' : log ? 'firewood — a felled log waits in the clearing' : 'firewood for the hearth — fell timber (1)');
+        out.push(S.carrying ? 'to carry the firewood home' : log ? 'firewood — a felled log waits in the clearing' : 'firewood for the hearth — spawn resources (1)');
       }
       const wx = env ? env.wx : null;
       if (wx && (wx.rain > 0.3 || wx.storm > 0.15) && !S.sheltered) out.push('shelter from the rain');
@@ -899,6 +1079,15 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (S.isFollower && S.devotion >= 0.45 && env && env.npcs && env.npcs.nonFollowerCount() > 0) {
         out.push(S.devotion >= PREACH_MIN_DEVOTION ? 'someone to hear them preach' : 'more devotion before they can preach');
       }
+      if (env && env.cattle && village && village.sheds && village.sheds[S.id]) {
+        const nk = needShedType(S, env);
+        if (nk) {
+          const cost = nk === 'coop' ? COOP_WOOD : SHED_WOOD;
+          out.push(woodCount() >= cost ? `to build a ${nk} for their animals` : `wood for a ${nk} — ${cost - woodCount()} more log${cost - woodCount() === 1 ? '' : 's'}`);
+        }
+      }
+      if ((S.inv.eggs + S.inv.milk) > 0) out.push(env && SHOP.isOpen(env.tod !== undefined ? env.tod : 12) ? 'to sell eggs and milk at the shop' : 'to cook a meal and share it');
+      else if (S.inv.meals > 0) out.push('someone to share a meal with');
       if (!out.length) out.push('nothing — they are at peace');
       return out.slice(0, 3);
     }
@@ -919,6 +1108,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       npc: null,
       group: g, root, pos, mark, blocker, anim, home,
       get id() { return S.id; },
+      keeper: !isShop,
+      shopkeeper: isShop,
+      get coins() { return S.coins; },
+      get inv() { return S.inv; },
       get name() { return S.name; },
       get role() { return S.role; },
       get isFollower() { return S.isFollower; },
@@ -960,6 +1153,17 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.held = false; S.falling = true; S.vy = 0;
         if (!hasJumpIdle) anim.play('Idle', { fade: 0.15 });
       },
+      /** A village keeper just took in an animal: face it, maybe cheer, warm a little. */
+      claimAnimal(g, near = false) {
+        S.lastClaimT = S.env ? S.env.elapsed || 0 : 0;
+        S.targetYaw = Math.atan2(g.pos.x - pos.x, g.pos.z - pos.z);
+        addDevotion(near ? 0.03 : 0.02, 'claim');
+        if (S.state === 'think' || (S.state === 'act' && S.act && S.act.type === 'idle')) {
+          cancelTask(); S.task = { type: 'wander' }; S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.8, clip: 'Cheer' };
+          S.aweT = 0;
+          anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
+        }
+      },
       /** On-foot greeting from the pilgrim: stop, face them, cheer back, warm a little. */
       greet(ax, az, time = 0) {
         if (S.held || S.falling || S.wading) return { ok: false };
@@ -977,6 +1181,16 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         }
         addDevotion(S.stance === 'fanatic' ? 0.006 : 0.014, 'greet');
         return { ok: true };
+      },
+      /** Everything about this villager worth saving. */
+      snapshot() {
+        return {
+          id: S.id, x: +pos.x.toFixed(2), z: +pos.z.toFixed(2),
+          devotion: S.devotion, isFollower: S.isFollower, hunger: S.hunger,
+          woodNeed: !!S.woodNeed, woodIn: S.woodIn, woodT: S.woodT,
+          sinceHomePray: S.sinceHomePray, sinceIdolPray: S.sinceIdolPray, scoffed: !!S.scoffed,
+          coins: S.coins, inv: { ...S.inv }, bonds: { ...S.bonds },
+        };
       },
       /** Load a saved villager: clears any errand and puts them back on their feet. */
       restore(d = {}) {
@@ -1000,6 +1214,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.sinceHomePray = Number.isFinite(d.sinceHomePray) ? d.sinceHomePray : 30 + index * 4;
         S.sinceIdolPray = Number.isFinite(d.sinceIdolPray) ? d.sinceIdolPray : 50 + index * 15;
         S.scoffed = !!d.scoffed;
+        S.coins = Number.isFinite(d.coins) ? d.coins : S.coins;
+        S.inv = { eggs: Math.max(0, Number(d.inv && d.inv.eggs) || 0), milk: Math.max(0, Number(d.inv && d.inv.milk) || 0), meals: Math.max(0, Number(d.inv && d.inv.meals) || 0) };
+        S.bonds = (d.bonds && typeof d.bonds === 'object') ? { ...d.bonds } : {};
         S.stance = S.isFollower ? 'follower' : S.devotion >= 0.45 ? 'drawn' : S.devotion >= 0.2 ? 'curious' : 'fanatic';
         S.wantConvert = !S.isFollower && S.devotion >= CONVERT_DEVOTION;
         S.autoPreachIn = 26 + Math.random() * 22;
@@ -1034,6 +1251,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           state: S.state,
           canPreach: canPreachNow(),
           preachReason: reason,
+          coins: S.coins,
+          inv: { ...S.inv },
+          keeps: (S.env && S.env.cattle ? S.env.cattle.goats.filter((g) => g.ownerId === S.id).map((g) => ({ kind: g.kindName, ready: !!g.ready, sleeping: !!g.sleeping, hasShed: !!g.hasShed, produces: g.cfg.noun })) : []),
         };
       },
     };
@@ -1043,7 +1263,74 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
   }
 
   const api = { npcs, blockers, group };
-  for (let i = 0; i < VILLAGE.huts.length; i++) createNpc(VILLAGE.huts[i], i);
+  const ledger = [];   // wood loans between households: { from, to, amount }
+  const PROFILES = [...VILLAGE.huts, ...SHOPKEEPERS];
+  for (let i = 0; i < PROFILES.length; i++) createNpc(PROFILES[i], i);
+
+  // ---------------- economy helpers (wood loans, sheds, shared meals) ----------------
+  function npcWood(n) {
+    if (!n || n.shopkeeper || !village) return 0;
+    const h = village.huts[n.debug.index];
+    return h ? h.woodCount : 0;
+  }
+  function setNpcWood(n, v) {
+    if (!n || n.shopkeeper || !village) return;
+    const h = village.huts[n.debug.index];
+    if (h) h.setWood(Math.max(0, Math.min(9, Math.round(v))));
+  }
+  /** A household short of logs borrows from a neighbour's pile (keeping them at least one). */
+  function borrowWoodFor(borrower, need, env) {
+    if (need <= 0 || !village) return 0;
+    const lenders = npcs.filter((n) => n !== borrower && n.keeper)
+      .map((n) => ({ n, spare: npcWood(n) - 1 }))
+      .filter((o) => o.spare > 0).sort((a, b) => b.spare - a.spare);
+    let got = 0;
+    for (const { n, spare } of lenders) {
+      if (got >= need) break;
+      const take = Math.min(spare, need - got);
+      setNpcWood(n, npcWood(n) - take);
+      setNpcWood(borrower, npcWood(borrower) + take);
+      ledger.push({ from: n.id, to: borrower.id, amount: take });
+      got += take;
+      emit('loan', { from: n.id, fromName: n.name, to: borrower.name, amount: take });
+    }
+    return got;
+  }
+  /** When firewood arrives, pay back what is owed (keeping one log for the hearth). */
+  function repayWoodDebts(borrower, env) {
+    for (let guard = 0; guard < 4; guard++) {
+      const loan = ledger.find((l) => l.to === borrower.id && l.amount > 0);
+      if (!loan || npcWood(borrower) <= 1) break;
+      const lender = npcs.find((n) => n.id === loan.from);
+      setNpcWood(borrower, npcWood(borrower) - 1);
+      if (lender) setNpcWood(lender, npcWood(lender) + 1);
+      loan.amount -= 1;
+      if (loan.amount <= 0) ledger.splice(ledger.indexOf(loan), 1);
+    }
+  }
+  /** Does this keeper own an animal whose shed / coop has not been built yet? */
+  function needShedType(S, env) {
+    if (!env || !env.cattle || !village || !village.sheds || !village.sheds[S.id]) return null;
+    for (const g of env.cattle.goats) {
+      if (g.ownerId !== S.id) continue;
+      const kind = g.cfg.shed;
+      const sh = village.sheds[S.id][kind];
+      if (sh && !sh.built) return kind;
+    }
+    return null;
+  }
+  /** Closest other villager in a state to share a meal with. */
+  function nearestOtherForMeal(self) {
+    let best = null, bd = 55;
+    for (const n of npcs) {
+      if (n === self) continue;
+      const S = n.debug;
+      if (S.held || S.falling || (S.act && (S.act.type === 'sleep' || S.act.type === 'convert'))) continue;
+      const d = Math.hypot(n.pos.x - self.pos.x, n.pos.z - self.pos.z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
 
   // ---------------- manager-wide operations ----------------
   function nearestNonFollower(x, z, maxDist = 12) {
@@ -1056,6 +1343,17 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     return best;
   }
   function nonFollowerCount() { let c = 0; for (const n of npcs) if (!n.isFollower) c++; return c; }
+
+  /** Nearest village keeper (cottage owner) who can take in a newly spawned animal. */
+  function nearestKeeper(x, z, maxDist = 80) {
+    let best = null, bd = maxDist;
+    for (const n of npcs) {
+      if (n.keeper === false) continue;
+      const d = Math.hypot(n.pos.x - x, n.pos.z - z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    return best;
+  }
 
   /**
    * A follower preached from (x, z): everyone in earshot hears it. `pulse` is the
@@ -1150,8 +1448,14 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     update(dt, time, env) {
       for (const n of npcs) n.update(dt, time, env);
     },
+    snapshotEconomy() { return { loans: ledger.map((l) => ({ ...l })), till: village && village.shop ? village.shop.till : 45 }; },
+    restoreEconomy(saved) {
+      ledger.length = 0;
+      if (saved && Array.isArray(saved.loans)) for (const l of saved.loans) if (l && l.from && l.to && l.amount > 0) ledger.push({ from: l.from, to: l.to, amount: Math.floor(l.amount) });
+      if (saved && Number.isFinite(saved.till) && village && village.shop) village.shop.till = Math.max(0, saved.till);
+    },
     onMiracle, hearSermon, witnessPrayer, nudgePreach,
-    nearestNonFollower, nonFollowerCount, setVisible,
+    nearestNonFollower, nonFollowerCount, nearestKeeper, setVisible,
     restoreAll(list = []) {
       if (!Array.isArray(list)) return;
       for (const d of list) {
@@ -1166,5 +1470,6 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
   });
   Object.defineProperty(api, 'believers', { get() { return npcs.filter((n) => n.isFollower); } });
   Object.defineProperty(api, 'nonFollowers', { get() { return npcs.filter((n) => !n.isFollower); } });
+  Object.defineProperty(api, 'loans', { get() { return ledger.map((l) => ({ ...l })); } });
   return api;
 }

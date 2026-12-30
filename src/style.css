@@ -709,9 +709,63 @@ html, body {
   place-items: center;
   color: rgba(59, 44, 32, 0.9);
   filter: drop-shadow(0 1px 0 rgba(255, 246, 230, 0.6));
+  z-index: 2;
 }
 .ability.locked .ab-lock { display: grid; }
 .ability.locked > svg:first-child { opacity: 0.25; }
+/* ability cooldown: dimmed face, counting number, amber fill rising from the bottom */
+.ab-sweep {
+  display: none; position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+  background: linear-gradient(180deg, rgba(255, 206, 132, 0.9), rgba(214, 142, 62, 0.9));
+  opacity: 0.6; pointer-events: none; z-index: 1; border-radius: 0 0 22px 22px;
+}
+.ab-cd {
+  display: none; position: absolute; inset: 0; place-items: center;
+  font-family: var(--sans); font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em;
+  color: #fff6e6; text-shadow: 0 1px 4px rgba(20, 12, 4, 0.8); pointer-events: none; z-index: 2; text-transform: none;
+}
+.ability.cooling .ab-sweep { display: block; }
+.ability.cooling .ab-cd { display: grid; }
+.ability.cooling > svg:first-child, .ability.cooling > .ab-cost { opacity: 0.12; }
+.ability.cooling { cursor: default; }
+.ability.placing { box-shadow: 0 0 0 2px rgba(255, 214, 140, 0.9), 0 0 22px rgba(255, 180, 90, 0.6); }
+#stage.placing { cursor: crosshair; }
+
+/* the Spawn Animals picker (Goat / Chicken / Cow) */
+.animal-menu {
+  display: none; flex-direction: column; gap: 5px; width: 204px; margin-top: 1px;
+  pointer-events: auto;
+}
+.animal-menu.on { display: flex; }
+.animal-opt {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px 6px 7px;
+  border-radius: 12px; border: 1px solid rgba(255, 228, 180, 0.34);
+  background: rgba(40, 28, 16, 0.55); color: #fff3e0; cursor: pointer; text-align: left;
+  backdrop-filter: blur(8px) saturate(1.1); -webkit-backdrop-filter: blur(8px) saturate(1.1);
+  box-shadow: 0 10px 22px -14px rgba(20, 12, 4, 0.8);
+  transition: background 0.2s, transform 0.12s, opacity 0.2s;
+  pointer-events: auto;
+}
+.animal-opt:hover { background: rgba(76, 52, 26, 0.68); transform: translateY(-1px); }
+.animal-opt:active { transform: scale(0.98); }
+.animal-opt:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 2px; }
+.animal-opt.locked { opacity: 0.58; }
+.animal-opt.poor, .animal-opt.cooling { opacity: 0.74; }
+.ao-icon {
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 30%, #fff1d4, #d7b782); color: #5a3c1c;
+  font-family: var(--sans); font-size: 8.5px; font-weight: 800; letter-spacing: 0.02em; text-shadow: none;
+}
+.animal-opt[data-animal="chicken"] .ao-icon { background: radial-gradient(circle at 35% 30%, #ffffff, #e3d6ba); }
+.animal-opt[data-animal="cow"] .ao-icon { background: radial-gradient(circle at 35% 30%, #f4ead6, #9c7f5c); color: #fff6e4; }
+.ao-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.ao-text b { font-family: var(--serif); font-size: 15px; font-weight: 600; letter-spacing: 0.02em; line-height: 1.1; color: #fff5e4; }
+.ao-text em { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 11.5px; line-height: 1.15; color: rgba(255, 236, 208, 0.78); }
+.ao-state {
+  flex: 0 0 auto; font-family: var(--sans); font-size: 8px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+  color: #ffe0a8; padding: 3px 6px; border-radius: 99px; background: rgba(255, 196, 110, 0.16); white-space: nowrap;
+}
+.animal-opt.locked .ao-state, .animal-opt.poor .ao-state { color: rgba(255, 236, 208, 0.65); background: rgba(255, 240, 214, 0.08); }
 .ability.active {
   background: rgba(46, 32, 18, 0.38);
   color: #fff6e4;
@@ -921,6 +975,8 @@ html, body {
 .insp-bar { margin-top: 6px; height: 5px; border-radius: 99px; background: rgba(255, 244, 224, 0.16); overflow: hidden; }
 .insp-bar span { display: block; height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #ffcf8a, #fff0d4); transition: width 0.45s ease; }
 .insp-faith { margin-top: 5px; font-size: 12.5px; color: rgba(255, 232, 196, 0.74); }
+.insp-purse { font-family: var(--serif); font-weight: 600; font-size: 15px; letter-spacing: 0.02em; color: #ffe0a0; }
+.insp-goods { font-size: 12.5px; color: rgba(255, 236, 208, 0.82); }
 .insp-desires { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .insp-desires li { position: relative; padding-left: 13px; font-family: var(--serif); font-weight: 500; font-size: 14px; line-height: 1.28; color: #fff1d8; }
 .insp-desires li::before { content: ''; position: absolute; left: 2px; top: 0.52em; width: 5px; height: 5px; border-radius: 50%; background: var(--amber-glow); box-shadow: 0 0 8px rgba(255, 182, 89, 0.7); }
@@ -953,6 +1009,7 @@ html, body {
 .preach-hint kbd { display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 6px; background: #fff3dc; color: var(--ink); font-family: var(--sans); font-weight: 700; font-size: 11px; letter-spacing: 0.04em; text-shadow: none; }
 .preach-hint.armed { background: rgba(76, 48, 20, 0.72); border-color: #ffd98a; box-shadow: 0 0 30px rgba(255, 190, 90, 0.4); }
 .preach-hint.deny { border-color: rgba(255, 150, 120, 0.65); animation: faithDeny 0.4s ease; }
+.place-hint { bottom: clamp(88px, 12vh, 110px); border-color: rgba(255, 214, 150, 0.6); }
 
 /* nothing in the HUD should catch clicks while the HUD is still hidden */
 .hud:not(.visible) .mode-btn,

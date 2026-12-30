@@ -21,9 +21,9 @@ export const FOLLOWERS_DEVOTION = 48;
 export const TIERS = [
   { n: 1, roman: 'I', name: 'First Light', at: 8, unlocks: ['timber', 'cattle'], line: 'Fell Timber · Send Goats' },
   { n: 2, roman: 'II', name: 'Kindled Flame', at: 22, unlocks: ['rain'], line: 'Rain' },
-  { n: 3, roman: 'III', name: 'Answered Prayer', at: 38, unlocks: ['sunbeam'], line: 'Sunbeam' },
+  { n: 3, roman: 'III', name: 'Answered Prayer', at: 38, unlocks: ['sunbeam', 'chicken'], line: 'Sunbeam · Chickens' },
   { n: 4, roman: 'IV', name: 'Storm-Caller', at: 55, unlocks: ['storm'], line: 'Storm' },
-  { n: 5, roman: 'V', name: 'Small God', at: 85, unlocks: [], line: 'The valley takes notice' },
+  { n: 5, roman: 'V', name: 'Small God', at: 85, unlocks: ['cow'], line: 'Cows — the valley takes notice' },
   { n: 6, roman: 'VI', name: 'Kindled Village', at: 125, unlocks: [], line: 'Cottages glow in your name' },
   { n: 7, roman: 'VII', name: 'Wondrous', at: 175, unlocks: [], line: 'Pilgrims speak of you beyond the wood' },
   { n: 8, roman: 'VIII', name: 'Blessed Vale', at: 235, unlocks: [], line: 'Every hearth tells your story' },
@@ -48,13 +48,23 @@ export function stanceFor(devotion) {
 }
 
 export const ABILITIES = {
-  timber: { key: 'timber', name: 'Fell Timber', verb: 'timber falling', cost: 5 },
-  cattle: { key: 'cattle', name: 'Send Goats', verb: 'goats', cost: 7 },
-  rain: { key: 'rain', name: 'Rain', verb: 'raining', cost: 14 },
-  sunbeam: { key: 'sunbeam', name: 'Sunbeam', verb: 'sunbeam', cost: 11 },
-  storm: { key: 'storm', name: 'Storm', verb: 'storm', cost: 24 },
+  timber: { key: 'timber', name: 'Spawn Resources', verb: 'timber falling', cost: 5, cooldown: 14 },
+  cattle: { key: 'cattle', name: 'Spawn Animals', verb: 'animals', cost: 5, cooldown: 12 },
+  rain: { key: 'rain', name: 'Rain', verb: 'raining', cost: 14, cooldown: 48 },
+  sunbeam: { key: 'sunbeam', name: 'Sunbeam', verb: 'sunbeam', cost: 11, cooldown: 38 },
+  storm: { key: 'storm', name: 'Storm', verb: 'storm', cost: 24, cooldown: 75 },
 };
 export const ABILITY_ORDER = ['timber', 'cattle', 'rain', 'sunbeam', 'storm'];
+
+// Animals the god can drop into the valley. Goats come with Tier I, chickens
+// with Tier III, cows with Tier V. `shed` is the shelter their owner must
+// raise (chickens live in a coop; goats and cows in a shed).
+export const ANIMALS = {
+  goat: { key: 'goat', name: 'Goat', plural: 'Goats', cost: 7, cooldown: 14, produces: 'milk', shed: 'shed', unlock: 'cattle' },
+  chicken: { key: 'chicken', name: 'Chicken', plural: 'Chickens', cost: 5, cooldown: 10, produces: 'eggs', shed: 'coop', unlock: 'chicken' },
+  cow: { key: 'cow', name: 'Cow', plural: 'Cows', cost: 10, cooldown: 24, produces: 'milk', shed: 'shed', unlock: 'cow' },
+};
+export const ANIMAL_ORDER = ['goat', 'chicken', 'cow'];
 
 export const MAX_POINTS = 60;
 export const START_POINTS = 4;

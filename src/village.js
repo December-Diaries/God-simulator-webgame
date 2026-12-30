@@ -54,6 +54,51 @@ for (const h of VILLAGE.huts) {
   h.inside = { x: h.x + h.dx * HUT_DOOR_IN, z: h.z + h.dz * HUT_DOOR_IN };
 }
 
+// The village shop: a small awned stall on the green, kept by Orrin in the
+// morning and his wife Mara in the afternoon; closed at night.
+export const SHOP = {
+  x: -21.2, z: 11.5,
+  r: 1.05,           // solid circle at the counter
+  open: 8.0, close: 19.4,
+  shifts: [[8.0, 13.6], [13.6, 19.4]],
+  till: 45,          // coins in the till to buy produce with
+};
+SHOP.yaw = yawTo(SHOP.x, SHOP.z);
+SHOP.dx = Math.sin(SHOP.yaw); SHOP.dz = Math.cos(SHOP.yaw);
+SHOP.customer = { x: SHOP.x + SHOP.dx * 2.2, z: SHOP.z + SHOP.dz * 2.2 };
+SHOP.seller = { x: SHOP.x - SHOP.dx * 1.38, z: SHOP.z - SHOP.dz * 1.38 };
+SHOP.back = { x: SHOP.x - SHOP.dx * 2.35, z: SHOP.z - SHOP.dz * 2.35 };
+SHOP.isOpen = (tod) => tod >= SHOP.open && tod < SHOP.close;
+SHOP.keeperOnShift = (index, tod) => {
+  const sh = SHOP.shifts[index]; if (!sh) return false;
+  return tod >= sh[0] && tod < sh[1];
+};
+
+// Sheds and coops: one reserved plot per cottage (behind it, away from the green).
+// They are nav obstacles from the start; the cottage owner raises them when they
+// take in an animal that needs one.
+export const SHED_R_BIG = 1.2;    // shed (goats, cows)   3 logs
+export const SHED_R_SMALL = 0.9;  // coop (chickens)      2 logs
+VILLAGE.sheds = {};
+for (const h of VILLAGE.huts) {
+  const ang = Math.atan2(h.x - VILLAGE.green.x, h.z - VILLAGE.green.z);
+  const mk = (kind, a, dist, r) => {
+    const x = h.x + Math.sin(ang + a) * dist, z = h.z + Math.cos(ang + a) * dist;
+    const dx = h.x - x, dz = h.z - z, d = Math.hypot(dx, dz) || 1;
+    return {
+      kind, x, z, r, owner: h.id, yaw: Math.atan2(dx, dz), dx: dx / d, dz: dz / d,
+      knock: { x: x + (dx / d) * (r + 0.62), z: z + (dz / d) * (r + 0.62) },
+      front: { x: x + (dx / d) * (r + 0.4), z: z + (dz / d) * (r + 0.4) },
+    };
+  };
+  VILLAGE.sheds[h.id] = {
+    shed: mk('shed', 0.62, 3.9, SHED_R_BIG),
+    coop: mk('coop', -0.58, 3.5, SHED_R_SMALL),
+  };
+}
+const ALL_SHEDS = [];
+for (const id of Object.keys(VILLAGE.sheds)) for (const k of ['shed', 'coop']) ALL_SHEDS.push(VILLAGE.sheds[id][k]);
+
 // ---- pure layout helpers (used by world.js while generating terrain & flora) ----
 export function distToTrail(x, z) {
   const pts = VILLAGE.trail;
@@ -73,6 +118,8 @@ export function distToTrail(x, z) {
 /** Bare trodden earth: inside a cottage, on the green, around the well, along the trail. */
 export function onVillageDirt(x, z) {
   for (const h of VILLAGE.huts) if (Math.hypot(x - h.x, z - h.z) < 2.0) return true;
+  for (const sp of ALL_SHEDS) if (Math.hypot(x - sp.x, z - sp.z) < sp.r + 0.3) return true;
+  if (Math.hypot(x - SHOP.x, z - SHOP.z) < 1.9) return true;
   if (Math.hypot(x - VILLAGE.green.x, z - VILLAGE.green.z) < VILLAGE.green.r + 0.35) return true;
   if (Math.hypot(x - VILLAGE.well.x, z - VILLAGE.well.z) < 1.15) return true;
   if (distToTrail(x, z) < 0.8) return true;
@@ -388,12 +435,139 @@ export function createVillage({ world, scene }) {
     pulpitSpots.push({ x: fp.x + Math.sin(a) * 2.75, z: fp.z + Math.cos(a) * 2.75 });
   }
 
+  // ---- the village shop: counter, awning, sign, shelves, crates, back lean-to ----
+  const shop = { ...SHOP, till: SHOP.till, built: true };
+  {
+    const g = new THREE.Group();
+    g.name = 'VillageShop';
+    g.position.set(SHOP.x, world.groundHeight(SHOP.x, SHOP.z) - 0.02, SHOP.z);
+    g.rotation.y = SHOP.yaw;
+    const clothA = mat('#bf5f42', 0.95), clothB = mat('#f1dfbf', 0.95);
+    // counter + front board
+    box(g, 2.1, 0.92, 0.55, MAT.wood, 0, 0.46, 0.28);
+    box(g, 2.26, 0.09, 0.7, MAT.woodLight, 0, 0.96, 0.28);
+    box(g, 2.0, 0.5, 0.05, MAT.woodDark, 0, 0.5, 0.57);
+    // four posts
+    for (const [sx, sz, hgt] of [[-1.02, 0.52, 2.05], [1.02, 0.52, 2.05], [-1.02, -0.62, 2.02], [1.02, -0.62, 2.02]]) {
+      box(g, 0.1, hgt, 0.1, MAT.wood, sx, hgt / 2, sz);
+    }
+    // striped awning sloping toward the customer (+z)
+    for (let i = 0; i < 8; i++) {
+      const x = -1.05 + i * 0.3;
+      box(g, 0.3, 0.07, 1.62, i % 2 ? clothB : clothA, x, 2.02, 0.02, 0.3, 0, 0);
+    }
+    // little painted sign over the front
+    box(g, 1.2, 0.4, 0.07, MAT.woodDark, 0, 1.72, 0.8, 0.3, 0, 0);
+    const coin = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 12), mat('#e8b24a', 0.5, { metalness: 0.35 })));
+    coin.rotation.x = Math.PI / 2 - 0.3; coin.position.set(0, 1.72, 0.845); g.add(coin);
+    // shelves at the back with jars and loaves
+    box(g, 1.9, 0.07, 0.4, MAT.woodDark, 0, 1.1, -0.42);
+    box(g, 1.9, 0.07, 0.4, MAT.wood, 0, 1.5, -0.42);
+    const jarCols = ['#c96a4a', '#d9b25e', '#7f9d5a', '#b85c5c', '#e3cfa4', '#8a6b4a'];
+    for (let i = 0; i < 6; i++) {
+      const jar = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.2 + (i % 2) * 0.06, 8), mat(jarCols[i], 0.8)));
+      jar.position.set(-0.75 + i * 0.3, 1.24 + (i % 2) * 0.03, -0.42); g.add(jar);
+    }
+    for (let i = 0; i < 4; i++) {
+      const loaf = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 5), mat('#d7a35a', 0.9)));
+      loaf.scale.set(1.3, 0.8, 1); loaf.position.set(-0.6 + i * 0.4, 1.62, -0.42); g.add(loaf);
+    }
+    // crates by the counter, a barrel, and a basket of eggs
+    box(g, 0.55, 0.4, 0.45, MAT.wood, -1.45, 0.2, 0.75, 0, 0.3, 0);
+    box(g, 0.45, 0.34, 0.4, MAT.woodDark, -1.5, 0.56, 0.72, 0, -0.2, 0);
+    cyl(g, 0.27, 0.24, 0.55, 9, MAT.woodDark, 1.42, 0.28, 0.55);
+    const basket = cyl(g, 0.22, 0.18, 0.13, 9, MAT.woodLight, 0.55, 1.07, 0.3);
+    for (let i = 0; i < 4; i++) {
+      const egg = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), mat('#f6efdf', 0.8)));
+      egg.scale.set(0.85, 1.1, 0.85); egg.position.set(0.46 + (i % 2) * 0.13, 1.15, 0.24 + Math.floor(i / 2) * 0.12); g.add(egg);
+    }
+    basket.name = 'egg-basket';
+    // the keepers' little back lean-to roof
+    for (const sx of [-0.9, 0.9]) box(g, 0.1, 1.7, 0.1, MAT.woodDark, sx, 0.85, -1.55);
+    box(g, 2.2, 0.08, 1.25, mat('#c99b55'), 0, 1.74, -1.1, -0.22, 0, 0);
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    root.add(g);
+    shop.group = g;
+  }
+
+  // ---- sheds & coops: procedural shelters, hidden until their owner builds them ----
+  function buildShedMesh(kind) {
+    const g = new THREE.Group();
+    if (kind === 'coop') {
+      // a little stilted hen-house: plastered box, pitched thatch roof, pop-hole and ramp
+      box(g, 1.24, 0.82, 1.02, mat('#e3c89c', 0.95), 0, 0.62, 0);
+      box(g, 1.36, 0.1, 1.14, MAT.woodDark, 0, 0.19, 0);
+      box(g, 0.86, 0.085, 1.2, mat('#c99b55', 0.97), -0.31, 1.32, 0, 0, 0, 0.62);
+      box(g, 0.86, 0.085, 1.2, mat('#b98d50', 0.97), 0.31, 1.32, 0, 0, 0, -0.62);
+      for (const sx of [-0.56, 0.56]) box(g, 0.08, 0.96, 0.08, MAT.timber, sx, 0.62, 0.5);
+      box(g, 0.34, 0.44, 0.06, MAT.door, 0, 0.56, 0.52);
+      box(g, 0.42, 0.08, 0.72, MAT.wood, 0, 0.3, 0.86, 0.95, 0, 0);
+      box(g, 0.08, 0.6, 0.08, MAT.wood, 0.7, 0.48, 0.06);
+      box(g, 0.07, 0.07, 0.62, MAT.woodDark, 0.7, 0.98, 0.06);
+      for (const sx of [-0.5, 0.5]) for (const sz of [-0.42, 0.42]) box(g, 0.08, 0.16, 0.08, MAT.timber, sx, 0.09, sz);
+      // straw in the pop-hole + a couple of eggs in the nest box
+      box(g, 0.3, 0.05, 0.3, mat('#d7b46a', 0.95), 0, 0.23, 0.62);
+    } else {
+      // open-fronted animal shed: posts, slanted thatch, low rails, hay bale, bucket
+      for (const sx of [-0.95, 0.95]) {
+        box(g, 0.11, 1.6, 0.11, MAT.wood, sx, 0.8, 0.62);
+        box(g, 0.11, 1.24, 0.11, MAT.woodDark, sx, 0.62, -0.5);
+      }
+      box(g, 2.16, 0.09, 0.09, MAT.woodDark, 0, 1.58, 0.62);
+      box(g, 2.3, 0.1, 1.72, mat('#c99b55', 0.97), 0, 1.74, 0.0, 0.32, 0, 0);
+      box(g, 2.34, 0.09, 0.7, mat('#b98d50', 0.97), 0, 1.66, 0.92, 0.32, 0, 0);
+      for (const sx of [-0.95, 0.95]) box(g, 0.08, 0.08, 1.36, MAT.wood, sx, 1.02, 0.05);
+      box(g, 1.95, 0.08, 0.08, MAT.wood, 0, 0.82, -0.5);
+      cyl(g, 0.27, 0.29, 0.36, 8, mat('#d7b46a', 0.96), -0.46, 0.2, -0.16);
+      cyl(g, 0.12, 0.1, 0.2, 7, MAT.woodDark, 0.48, 0.13, 0.28);
+    }
+    g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    return g;
+  }
+  const sheds = {};
+  for (const id of Object.keys(VILLAGE.sheds)) {
+    sheds[id] = {};
+    for (const kind of ['shed', 'coop']) {
+      const sp = VILLAGE.sheds[id][kind];
+      const grp = buildShedMesh(kind);
+      grp.position.set(sp.x, world.groundHeight(sp.x, sp.z) - 0.02, sp.z);
+      grp.rotation.y = sp.yaw;
+      grp.visible = false;
+      root.add(grp);
+      sheds[id][kind] = { ...sp, group: grp, built: false };
+    }
+  }
+  function buildShed(ownerId, kind) {
+    const sh = sheds[ownerId] && sheds[ownerId][kind];
+    if (!sh || sh.built) return false;
+    sh.built = true; sh.group.visible = true;
+    return sh;
+  }
+  function setShedBuilt(ownerId, kind, built) {
+    const sh = sheds[ownerId] && sheds[ownerId][kind];
+    if (!sh) return;
+    sh.built = !!built; sh.group.visible = !!built;
+  }
+  function snapshotSheds() {
+    const out = {};
+    for (const id of Object.keys(sheds)) out[id] = { shed: !!sheds[id].shed.built, coop: !!sheds[id].coop.built };
+    return out;
+  }
+  function restoreSheds(saved) {
+    if (!saved) return;
+    for (const id of Object.keys(sheds)) for (const kind of ['shed', 'coop']) setShedBuilt(id, kind, !!(saved[id] && saved[id][kind]));
+  }
+
   // ---- collision circles (also picked up by the follower/nav grids and the pilgrim) ----
   const obstacles = [];
   for (const h of huts) obstacles.push({ x: h.x, z: h.z, r: HUT_KEEPOUT, hut: true, village: true });
   obstacles.push({ x: fp.x, z: fp.z, r: 0.66, prop: true, village: true });
   for (const a of benchAngles) obstacles.push({ x: fp.x + Math.sin(a) * 1.42, z: fp.z + Math.cos(a) * 1.42, r: 0.36, prop: true, village: true });
   obstacles.push({ x: wl.x, z: wl.z, r: 0.74, prop: true, village: true });
+  obstacles.push({ x: SHOP.x, z: SHOP.z, r: SHOP.r, prop: true, village: true, shop: true });
+  for (const id of Object.keys(sheds)) for (const kind of ['shed', 'coop']) {
+    const sp = sheds[id][kind]; obstacles.push({ x: sp.x, z: sp.z, r: sp.r, prop: true, village: true, shedReserved: true });
+  }
   world.obstacles.push(...obstacles);
   if (world.walkObstacles) world.walkObstacles.push(...obstacles);
 
@@ -419,5 +593,5 @@ export function createVillage({ world, scene }) {
   }
   const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-  return { root, huts, fire, fireLight, well, spots, pulpitSpots, obstacles, update };
+  return { root, huts, fire, fireLight, well, spots, pulpitSpots, obstacles, update, shop, sheds, buildShed, setShedBuilt, snapshotSheds, restoreSheds };
 }

@@ -185,24 +185,44 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
     return true;
   }
 
-  function spawnLogs(count = 3, avoid = []) {
+  function makeRestingLog(x, z, yaw, groundY) {
+    const mesh = makeLogMesh();
+    mesh.position.set(x, groundY + 0.115, z);
+    mesh.rotation.set(0, yaw, 0);
+    root.add(mesh);
+    return { mesh, x, z, restY: groundY + 0.115, yaw, spin: 0, state: 'rest', t: 1, landed: true, claimed: false };
+  }
+
+  function spawnLogs(count = 3, avoid = [], at = null) {
     const added = [];
     const pool = DROP_SPOTS.slice();
     for (let i = 0; i < count; i++) {
       let spot = null;
-      // shuffle until a free candidate is found
-      for (let k = pool.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [pool[k], pool[j]] = [pool[j], pool[k]]; }
-      for (const s of pool) {
-        if (!spotFree(s.x, s.z)) continue;
-        if (avoid.some((a) => Math.hypot(a.x - s.x, a.z - s.z) < (a.r || 0.9))) continue;
-        spot = s; break;
-      }
-      if (!spot) {
-        // fall back to a free angle if every candidate is busy
-        for (let k = 0; k < 24 && !spot; k++) {
-          const a = Math.random() * Math.PI, rr = 3.9 + Math.random() * 2.0;
-          const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
-          if (spotFree(x, z)) spot = { x, z };
+      if (at && Number.isFinite(at.x) && Number.isFinite(at.z)) {
+        // the god chose where the timber falls: scatter a small bundle around that spot
+        for (let k = 0; k < 26 && !spot; k++) {
+          const a = Math.random() * Math.PI * 2, rr = k === 0 ? 0 : 0.35 + Math.random() * 0.75;
+          const x = at.x + Math.cos(a) * rr, z = at.z + Math.sin(a) * rr;
+          if (!spotFree(x, z, 0.35)) continue;
+          if (avoid.some((a2) => Math.hypot(a2.x - x, a2.z - z) < (a2.r || 0.9) * 0.6)) continue;
+          spot = { x, z };
+        }
+        if (!spot) spot = { x: at.x, z: at.z };
+      } else {
+        // shuffle until a free candidate is found
+        for (let k = pool.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [pool[k], pool[j]] = [pool[j], pool[k]]; }
+        for (const s of pool) {
+          if (!spotFree(s.x, s.z)) continue;
+          if (avoid.some((a2) => Math.hypot(a2.x - s.x, a2.z - s.z) < (a2.r || 0.9))) continue;
+          spot = s; break;
+        }
+        if (!spot) {
+          // fall back to a free angle if every candidate is busy
+          for (let k = 0; k < 24 && !spot; k++) {
+            const a = Math.random() * Math.PI, rr = 3.9 + Math.random() * 2.0;
+            const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+            if (spotFree(x, z)) spot = { x, z };
+          }
         }
       }
       if (!spot) continue;
@@ -221,6 +241,22 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
       added.push(log);
     }
     return added;
+  }
+
+  /** Logs lying on the grass (for saving); logs mid-air or claimed are skipped. */
+  function snapshotLogs() {
+    return logs.filter((l) => l.state === 'rest' && !l.claimed).map((l) => ({ x: +l.x.toFixed(2), z: +l.z.toFixed(2), yaw: +l.yaw.toFixed(3) }));
+  }
+
+  function restoreLogs(list = []) {
+    for (const l of logs) root.remove(l.mesh);
+    logs.length = 0;
+    if (!Array.isArray(list)) return;
+    for (const s of list) {
+      const x = Number(s.x) || 0, z = Number(s.z) || 0;
+      if (Math.hypot(x, z) < 3.3) continue;
+      logs.push(makeRestingLog(x, z, Number(s.yaw) || 0, world.groundHeight(x, z) - 0.015));
+    }
   }
 
   function takeLog(log) {
@@ -284,8 +320,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
 
   /** Restore a saved homestead: clear loose logs, rebuild the right stage, keep the hut solid. */
   function restore(saved = {}) {
-    for (const log of logs) root.remove(log.mesh);
-    logs.length = 0;
+    restoreLogs(saved.logs || []);
     delivered = Math.max(0, Math.min(LOGS_NEEDED, Math.floor(Number(saved.delivered) || 0)));
     stage = delivered;
     st1.visible = stage >= 1;
@@ -300,7 +335,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
 
   return {
     root, hut, logs, site,
-    door, inside, toWorld, spawnLogs, takeLog, deliverLog, update, restore,
+    door, inside, toWorld, spawnLogs, snapshotLogs, restoreLogs, takeLog, deliverLog, update, restore,
     get stage() { return stage; },
     get built() { return built; },
     get delivered() { return delivered; },

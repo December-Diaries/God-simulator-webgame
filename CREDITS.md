@@ -18,8 +18,9 @@ Small Gods' first slice stands on generous open work. Thank you to everyone belo
     `src/villagers.js`) for the villagers that will arrive in a later chapter.
 - **Shelter, logs and the follower's halo** are original procedural low-poly shapes
   built in three.js (`src/homestead.js`, `src/follower.js`); no third-party meshes.
-- **The village** — five thatched cottages, campfire, benches, well and stepping stones are
-  original procedural shapes built in three.js (`src/village.js`); no third-party meshes.
+- **The village** — five thatched cottages, campfire, benches, well, stepping stones, the
+  shop stall, sheds and chicken coops are original procedural shapes built in three.js
+  (`src/village.js`); no third-party meshes.
   The five villagers (`src/npc.js`) reuse the KayKit rigs listed above — Barbarian (×2),
   Mage, Knight and Rogue — stripped, re-tinted and scaled like the follower.
 - **The Kindly Watcher idol** — original procedural sculpt made for this project,
@@ -28,14 +29,18 @@ Small Gods' first slice stands on generous open work. Thank you to everyone belo
 
 ## Animals
 
-- **Brown Goat Kid (animated)** — from **Mint (mint.gg)**; file supplied by the project owner
-  as `public/models/animals/brown-goat-kid.glb` (original download name
-  `mint-animated-brown-goat-kid.glb`). Contains the skinned mesh, embedded colour/ORM/normal
-  textures and the clips Idle, LookAround, Walk, Trot, Run, Eat, Attack, Hit, Call, Jump, Die.
-  Used in `src/cattle.js` (Idle, LookAround, Walk, Trot, Eat, Call, Jump). The file carries no
-  licence text — treat it as the owner's asset and confirm redistribution terms with the
-  source before publishing. Sibling downloads (`white-goat.glb`, `brown-goat-kid.glb`,
-  `brown-goat-kid-low-poly.glb`) are not used.
+- **Mint (mint.gg) farm animals (animated)** — files supplied by the project owner. The
+  originals now live in the asset library at
+  `free-3d-assets/creatures/mint/farm-animals/` (`mint-animated-brown-goat-kid.glb`,
+  `mint-animated-white-leghorn-chicken.glb`, `mint-animated-dairy-cow.glb`,
+  `mint-animated-farm-duck.glb`); copies used by the game are
+  `public/models/animals/brown-goat-kid.glb`, `white-leghorn-chicken.glb` and
+  `dairy-cow.glb` (the duck is kept for later). Each contains the skinned mesh, embedded
+  colour/ORM/normal textures and clips (Idle, LookAround, Walk, Run/Eat/Call/Jump/Hit/Die,
+  plus Trot on the goat and cow). Used in `src/cattle.js`. The files carry no licence text
+  — treat them as the owner's assets and confirm redistribution terms with the source
+  before publishing. Earlier/extra downloads (`white-goat.glb`, `brown-goat-kid.glb`,
+  `brown-goat-kid-low-poly.glb`, `mint-animated-draft-horse.glb`) are not used.
 - The shelter, logs, halo mark and the earlier procedural cows were original three.js shapes;
   the cows have been replaced by the goat asset above.
 

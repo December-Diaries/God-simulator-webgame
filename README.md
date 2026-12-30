@@ -69,9 +69,11 @@ Nothing is written before a keeper is begun or loaded, during the opening story,
 **What is saved** (`state`, version 1): elapsed time and hour of day; current weather and
 its time left; Faith (peak, permanently unlocked tiers, Faith Points); Mira (position,
 devotion, hunger, follower or not); the homestead (logs delivered, shelter built); the
-goats (positions, milk timers); each villager (position, devotion, follower or not, hunger,
-firewood need/timers, prayer timers, whether they have scoffed); each cottage's firewood
-pile. **What is not:** where the camera was looking, who was selected in the inspector,
+animals (kind, position, produce timers, owner, home range, whether their shed stands);
+each villager (position, devotion, follower or not, hunger, firewood need/timers, prayer
+timers, whether they have scoffed, coins, eggs/milk/meals, bonds); each cottage's firewood
+pile; built sheds & coops; wood-loan ledger and the shop till; ability cooldowns; logs
+lying on the grass. **What is not:** where the camera was looking, who was selected in the inspector,
 half-finished errands, loose logs on the grass, or anything mid-air — villagers are placed
 back on their doorsteps if they were asleep inside, loose logs are cleared, and the
 pilgrim waits at the foot of the path in god view.
@@ -91,6 +93,10 @@ move between devices) or a cloud backend without changing the slot model.
 | Click a follower | Open the inspector: mood, desires, faith, and a *Nudge to preach* button (**followers only** — villagers you have not converted cannot be clicked) | — |
 | Drag a follower (god view) | Pick them up, carry them anywhere in the valley, release to drop (`Esc` sets them down gently where they are) | — |
 | `E` while carrying a follower | Nudge them to preach once set down (when their devotion is ≥ 50% and a non-believer is within earshot) | — |
+| `E` on foot | — | Greet the nearest villager (they cheer back) or pet the nearest animal |
+| ‹ › on the follower card | Switch between followers and open their inspector | — |
+| Locate button / `F` | Glide the god camera to the current follower | — |
+| While placing Spawn Resources / Animals | Move the pointer over the ground, click to drop; `Esc` or right-click cancels | — |
 | `Esc` | Cancel a carry, or close the inspector | — |
 | Right-drag / middle-drag | Pan the focus point (the ground follows the cursor) | — |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
@@ -202,11 +208,11 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 
   | Tier | Name | Faith | Unlocks |
   | --- | --- | --- | --- |
-  | I | First Light | 8 | Fell Timber · Send Cattle |
+  | I | First Light | 8 | Spawn Resources · Spawn Animals (Goats) |
   | II | Kindled Flame | 22 | Rain |
-  | III | Answered Prayer | 38 | Sunbeam |
+  | III | Answered Prayer | 38 | Sunbeam · Chickens |
   | IV | Storm-Caller | 55 | Storm |
-  | V | Small God | 85 | (milestone — the valley takes notice) |
+  | V | Small God | 85 | Cows |
   | VI | Kindled Village | 125 | (milestone) |
   | VII | Wondrous | 175 | (milestone) |
   | VIII | Blessed Vale | 235 | (milestone) |
@@ -219,9 +225,18 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   logarithmically (`60 + 18 × log2(Faith / 60)`) so a large village never makes powers
   free: about 2/s at the start, ~6.8/s at Faith 60, ~12/s at Faith 320. Capped at 60.
   Spending them never reduces Faith.
-- **Abilities** (buttons + keys `1`–`5`): Fell Timber 5 · Send Cattle 7 · Rain 14 ·
-  Sunbeam 11 · Storm 24. Locked abilities show a padlock and a tooltip naming their tier;
-  unaffordable ones dim. A cast flashes its button and a small chime plays.
+- **Abilities** (buttons + keys `1`–`5`): **Spawn Resources** 5 · **Spawn Animals** 5–10
+  (Goat 7, Chicken 5, Cow 10) · Rain 14 · Sunbeam 11 · Storm 24. Every ability has a
+  **cooldown** (Resources 14 s, Animals 12 s, Rain 48 s, Sunbeam 38 s, Storm 75 s) shown as a
+  counting badge and an amber fill on the button; cooldowns tick in the simulation and are
+  saved with the valley, so reloading a save cannot dodge them. Locked abilities show a
+  padlock and a tooltip naming their tier; unaffordable ones dim. A cast flashes its button
+  and plays a small chime.
+- **Choosing where things land:** Spawn Resources and Spawn Animals enter a placement
+  mode — a golden ghost ring follows the pointer over the ground (snapped clear of water,
+  the plinth, trees, huts and the like); click to place, `Esc` or right-click to cancel.
+  Spawn Animals first opens a small picker (Goat / Chicken / Cow, with cost, produce,
+  shelter needed and lock tier).
 - **HUD (top-left)** — the Faith card (tier name, big Faith number, progress to the next
   tier), the Faith Points bar with its live rate, the follower card (activity + devotion
   bar), the five ability buttons and the current weather. First-time tier crossings raise a
@@ -231,16 +246,38 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 
 ### What the powers do
 
-- **Fell Timber (5)** — three logs tumble out of the canopy onto the meadow and thump into
-  the grass. The follower gathers them one by one and delivers them to the shelter site.
-- **Send Goats (7)** — two animated brown goat kids (`public/models/animals/brown-goat-kid.glb`,
-  the Mint "Brown Goat Kid" with Idle / LookAround / Walk / Trot / Eat / Call / Jump clips)
-  drop gently into the right-hand meadow (max 6; the oldest ambles off when full). They
-  browse their corner of the clearing — grazing with the Eat clip, looking around, ambling
-  between spots and bleating (`Call`). A goat can be milked once every ~36 s.
-  Each goat carries a 0.40 m hit circle: the pilgrim cannot walk through them, they step
-  around the pilgrim, the follower, log piles, other goats, rocks, the idol's plinth and
-  the finished hut, and they bolt (`Trot`) when someone walks right up to them.
+- **Spawn Resources (5, 14 s)** — three logs bundle down from the sky wherever you chose
+  (the meadow or right beside a villager's cottage). Logs stay where they land and are
+  saved with the valley; Mira gathers them for her shelter, villagers fetch them for
+  firewood and sheds.
+- **Spawn Animals (5–10, 12 s, picker)** — Goat (tier I, 7 pts), Chicken (tier III, 5 pts),
+  Cow (tier V, 10 pts), placed where you choose. Models are Mint's animated brown goat kid,
+  white leghorn chicken and dairy cow (Idle / LookAround / Walk / Eat / Call / Jump …), with
+  bleats, clucks and moos. Goats and cows give **milk** (1 and 2 per milking, ~36 s / 46 s);
+  chickens lay **eggs** (~28 s). In rain or after dusk an animal with a shelter sleeps
+  inside and wakes at dawn.
+- **Ownership** — the nearest village keeper (one of the five cottage owners) claims a newly
+  dropped animal; dropping it within ~4 m of someone gives it to them and a golden ring
+  pulses under that keeper. A floating nameplate over the animal reads *“Bram's cow · milk
+  ready”*. The owner (and only the owner) collects its eggs/milk into their own basket.
+- **Sheds & coops** — an owned animal needs a shelter the keeper builds themselves: a
+  **chicken coop** (2 logs) or an **animal shed** (3 logs) on the reserved plot behind their
+  cottage. They use the logs in their own hearth pile; if they are short they **borrow from a
+  neighbour's pile** (a recorded loan, paid back log by log as firewood comes in). The
+  building appears after ~4 s of work and their animals move their home there.
+- **Produce, meals & bonds** — the owner collects eggs/milk when ready. With raw produce in
+  hand: while the shop is open and they already have a meal put by (or 2+ raw goods) they
+  take it to market; otherwise they **cook a meal** at the campfire and **share it with a
+  neighbour** — the neighbour's hunger drops and a bond grows between them (bonds are saved).
+- **The village shop & coins (Orrin & Mara)** — an awned stall on the green with sign,
+  shelves and egg basket. **Orrin** keeps it 08:00–13:36 and his wife **Mara** 13:36–19:24;
+  it is closed at night. Villagers sell raw eggs (2 coins each) and milk (3 coins each) at
+  the customer side; the seller hands over from behind the counter and coins come out of the
+  **till** (45 coins to start; saved). Sales, loans, meals and new sheds raise toasts, and
+  the follower inspector shows **Purse**, goods carried and the animals a follower keeps.
+- **API / tests:** `castAbility('cattle')` with no options still drops goats in the
+  right-hand meadow; the UI always asks where.
+
 - **The shelter (`src/homestead.js`)** — built by the follower at a marked spot left of the
   plinth in three delivered logs: **frame** (four posts, slanted beams) → **walls** (plank
   back and sides, windbreak) → **thatch** (layered straw roof, rolled ridge, fringe,
@@ -321,7 +358,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 ### The village & its people (`src/village.js`, `src/npc.js`)
 
 A worn footpath leaves the clearing's west side and climbs gently to a green in the woods,
-~28 m from the idol. Five thatched cottages stand around a campfire and a roofed well:
+~28 m from the idol. Five thatched cottages stand around a campfire and a roofed well, with
+ten reserved shed/coop plots tucked behind the cottages and the **village shop** (Orrin and
+Mara's stall) on the east side of the green. The rota of villagers:
 
 | Cottage | Villager | Role | Rig |
 | --- | --- | --- | --- |
@@ -445,7 +484,13 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 info), `nudgeSelectedToPreach()`, `preachNudge`, `mode`, `faithValue`, `faithPoints`,
 `render()`. `npcs.npcs` lists the five villagers (each with `isFollower`, `stance`,
 `devotion` setter, `getInfo()`, `debug`, …); `npcs.onMiracle(key)`,
-`npcs.nearestNonFollower(x, z, r)`, `npcs.nudgePreach(agent)` are handy for tests.
+`npcs.nearestNonFollower(x, z, r)`, `npcs.nearestKeeper(x, z)`, `npcs.nudgePreach(agent)`,
+`npcs.loans`, `npcs.snapshotEconomy()` are handy for tests. Ability helpers:
+`castAbility(key, { at: { x, z }, animal: 'goat' | 'chicken' | 'cow' })`,
+`beginPlacement({ kind: 'logs' } | { kind: 'animal', animal })`, `placeAt(x, z)`,
+`cancelPlacement()`, `placing`, `abilityCooldowns`, `toggleAnimalMenu()`. Animal helpers:
+`cattle.spawnAnimal(kind, x, z)`, `cattle.snapshot()`, `cattle.setOwner(...)`,
+`cattle.pet(animal)`, `cattle.nearestAny(x, z, r)`.
 
 Dev helpers (need Playwright + Chromium; set `PLAYWRIGHT_MODULE` if not resolvable from
 this folder): `tools/shoot.mjs` (headless screenshot at a query string; `SG_BASE`
@@ -460,17 +505,17 @@ src/main.js           boot, loop, cutscene wiring, faith/abilities, save slots &
 src/save.js           three named save slots in the browser profile (localStorage), safe read/write/rename/delete
 src/cutscene.js       the opening story: camera keys, scripted walk, dusk→dawn, idol waking
 src/follower.js       Mira, the first follower: model, halo mark, needs, task AI, nav, preaching, lifted/dropped states, inspector info, cutscene hooks
-src/npc.js            the five villagers: needs, awe, conversion, follower life, preaching (nudge + auto), inspector info
+src/npc.js            five villagers + Orrin & Mara (shopkeepers): needs, conversion, preaching, sheds/coops, loans, produce, cooking & sharing, shop shifts, coins
 src/faith.js          Faith from followers' devotion, tiers & permanent unlocks, Faith Points
 src/homestead.js      felled logs, the shelter site and its three build stages
-src/cattle.js         the goat herd: animated brown goat kids, grazing/ambling AI, hit boxes, milking cooldown
+src/cattle.js         the farm animals: Mint goat / chicken / cow, roaming AI, hit boxes, produce timers, ownership tags, shed sleeping
 src/weather.js        rain / storm / sunbeam channels, timers and lightning
 src/heightfield.js    top-down solid height field rasterised from the idol's triangles
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
 src/daylight.js       clock → sun/moon positions, sky palette, light rig, grade, labels
 src/idol.js           idol shading (stone, ember, runes, lights, sparks, awake level) + hitbox
 src/world.js          sky, lights, 190 m terrain, river carve + water shader, grass, flowers, forest, bushes, rain, sunbeams, fireflies
-src/village.js        village layout + keep-outs (pure data) and the procedural cottages, campfire, well & trail
+src/village.js        village layout + keep-outs (pure data), procedural cottages, campfire, well, trail, shop, shed/coop meshes
 src/avatar.js         the player's golden pilgrim: input, physics, height-field collision, soft others (skips a lifted follower)
 src/grab.js           the god's hand (god view): screen-space picking, click-vs-drag, carry & drop, hover/grab cursors
 src/villagers.js      the stored 12-villager cast & Anim helper (used for the follower's Anim)

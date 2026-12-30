@@ -504,6 +504,50 @@ export class Soundscape {
     setTimeout(() => { try { out.disconnect(); pan && pan.disconnect(); } catch (e) {} }, 1400);
   }
 
+  /** A chicken's bright, clipped clucks. */
+  cluck(strength = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime + 0.02;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) pan.pan.value = Math.random() * 1.2 - 0.6;
+    const out = ctx.createGain(); out.gain.value = 0.5 * strength;
+    out.connect(pan || this.master); if (pan) { pan.connect(this.master); pan.connect(this.reverb); }
+    const n = 2 + (Math.random() < 0.5 ? 1 : 0);
+    for (let i = 0; i < n; i++) {
+      const t0 = t + i * (0.115 + Math.random() * 0.03);
+      const o = ctx.createOscillator(); o.type = 'square';
+      const base = 720 + Math.random() * 120;
+      o.frequency.setValueAtTime(base * 0.7, t0);
+      o.frequency.exponentialRampToValueAtTime(base * 1.25, t0 + 0.03);
+      o.frequency.exponentialRampToValueAtTime(base * 0.6, t0 + 0.09);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 1.6;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.05 * strength, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
+      o.connect(bp); bp.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 0.14);
+    }
+  }
+
+  /** A cow's low, gentle moo. */
+  moo(strength = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime + 0.02, dur = 0.75 + Math.random() * 0.2;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) pan.pan.value = Math.random() * 1.2 - 0.6;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 620; lp.Q.value = 2;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(0.085 * strength, t + 0.12);
+    out.gain.setValueAtTime(0.075 * strength, t + dur * 0.6); out.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.2);
+    const base = 148 + Math.random() * 16;
+    for (const [mul, lvl] of [[1, 1], [2, 0.35], [0.5, 0.5]]) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(base * mul * 0.86, t);
+      o.frequency.exponentialRampToValueAtTime(base * mul * 1.08, t + 0.22);
+      o.frequency.exponentialRampToValueAtTime(base * mul * 0.72, t + dur);
+      const g = ctx.createGain(); g.gain.value = lvl; o.connect(g); g.connect(lp); o.start(t); o.stop(t + dur + 0.25);
+    }
+    lp.connect(out); out.connect(pan || this.master); if (pan) { pan.connect(this.master); pan.connect(this.reverb); }
+  }
+
   /** Dropping someone into the river: a bright splash and a scatter of droplets. */
   splash(strength = 1) {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.noiseBuf) return;

@@ -11,10 +11,10 @@ import { loadIdol } from './idol.js';
 import { loadFollower, PRAY_SPOT } from './follower.js';
 import { loadAvatar } from './avatar.js';
 import { createHomestead } from './homestead.js';
-import { createVillage } from './village.js';
+import { createVillage, SHOP } from './village.js';
 import { loadVillagers } from './npc.js';
 import { loadCattle } from './cattle.js';
-import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, START_POINTS, FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
+import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, ANIMALS, ANIMAL_ORDER, START_POINTS, FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
@@ -89,7 +89,11 @@ const inspFaithNoteEl = document.getElementById('insp-faith-note');
 const inspDesiresEl = document.getElementById('insp-desires');
 const inspPreachBtn = document.getElementById('insp-preach');
 const inspPreachNoteEl = document.getElementById('insp-preach-note');
+const inspPurseEl = document.getElementById('insp-purse');
+const inspGoodsEl = document.getElementById('insp-goods');
 const preachHintEl = document.getElementById('preach-hint');
+const placeHintEl = document.getElementById('place-hint');
+const animalMenuEl = document.getElementById('animal-menu');
 
 // clock: `?tod=` starting hour (0..24), `?day=` seconds per full day (0 freezes time)
 const DAY_LEN = params.has('day') ? Math.max(0, Number(params.get('day'))) : DAY_LENGTH;
@@ -179,8 +183,17 @@ async function boot() {
   const cattle = await loadCattle({
     world, scene,
     stayOutOf: [{ x: homestead.site.x, z: homestead.site.z, r: 1.6 }],
-    onBleat: () => sound.bleat(0.6),
-    onSpawn: () => sound.bleat(0.85),
+    onCall: (g, why) => {
+      if (why === 'tend') return;
+      if (g.cfg.sound === 'moo') { sound.moo(0.85); sound.chime(5, 0.22, 0, 0.6); }
+      else if (g.cfg.sound === 'cluck') sound.cluck(0.9);
+      else sound.bleat(0.6);
+    },
+    onSpawn: (g) => {
+      if (g.cfg.sound === 'moo') sound.moo(0.95);
+      else if (g.cfg.sound === 'cluck') sound.cluck(0.95);
+      else sound.bleat(0.85);
+    },
   });
 
   setStatus('waking the neighbours');
@@ -218,6 +231,24 @@ async function boot() {
       sound.chime(6, 0.2, 0, 0.5);
     } else if (name === 'pray') {
       npcs.witnessPrayer(data.npc.pos.x, data.npc.pos.z, 7.5, data.npc);
+    } else if (name === 'shed') {
+      const what = data.kind === 'coop' ? 'chicken coop' : 'animal shed';
+      queueToast(data.kind === 'coop' ? 'A new coop' : 'A new shed', `${data.npc.name} built a ${what}`, 'Their animals have a roof of their own now.', 2800);
+      sound.chime(4, 0.34, 0, 0.7);
+    } else if (name === 'loan') {
+      queueToast('A loan of firewood', `${data.to} borrowed ${data.amount} log${data.amount === 1 ? '' : 's'} from ${data.fromName}`, 'It is paid back as firewood comes in.', 2400);
+    } else if (name === 'sale') {
+      const bits = [];
+      if (data.eggs) bits.push(`${data.eggs} egg${data.eggs === 1 ? '' : 's'}`);
+      if (data.milk) bits.push(`${data.milk} milk`);
+      queueToast('Sold at the shop', `${data.npc.name} sold ${bits.join(' and ')} for ${data.paid} coin${data.paid === 1 ? '' : 's'}`, data.paid < data.want ? 'The till is running low — the rest is on the house.' : `The till holds ${village.shop.till} coins.`, 2600);
+      sound.chime(5, 0.2, 0, 0.5);
+    } else if (name === 'meal') {
+      const key = [data.cook.id, data.eater.id].sort().join('>');
+      if (!mealPairs.has(key)) {
+        mealPairs.add(key);
+        queueToast('A shared meal', `${data.cook.name} shared a meal with ${data.eater.name}`, 'Friendships grow over the fire.', 2600);
+      }
     } else if (name === 'drop') sound.thunk(0.5);
     else if (name === 'splash') sound.splash(1);
   };
@@ -340,6 +371,7 @@ async function boot() {
     if (newly.length) announcePendingTiers();
     updatePowersHud();
     updateGuidance();
+    syncShopState();
     updateSaveChip();
     saveNow('auto'); // a fresh journey's first save is written once the story has ended
   }
@@ -381,35 +413,297 @@ async function boot() {
     return list.length;
   }
 
-  // ---------------- abilities (faith points → powers) ----------------
+  // ---------------- abilities (faith points → powers), cooldowns & placement ----------------
   const abilityBtns = {};
   document.querySelectorAll('.ability').forEach((b) => {
     abilityBtns[b.dataset.ability] = b;
-    b.addEventListener('click', () => { castAbility(b.dataset.ability); b.blur(); });
+    b.addEventListener('click', () => { uiAbilityClick(b.dataset.ability); b.blur(); });
   });
   const lockTierFor = (key) => TIERS.find((t) => t.unlocks.includes(key));
   const tierNameFor = (n) => (n <= 0 ? 'A Faint Spark' : `Tier ${TIERS[n - 1].roman} · ${TIERS[n - 1].name}`);
 
-  /** Spend Faith Points on an ability. Never touches Faith itself. Returns true when it took. */
-  function castAbility(key) {
+  // Every ability (and each animal drop) has a cooldown in seconds, ticked by the
+  // simulation and saved with the valley — reloading a save cannot dodge it.
+  const abilityCd = { timber: 0, cattle: 0, rain: 0, sunbeam: 0, storm: 0 };
+  function tickCooldowns(dt) {
+    for (const k in abilityCd) if (abilityCd[k] > 0) abilityCd[k] = Math.max(0, abilityCd[k] - dt);
+  }
+
+  // ---- where spawned things may land, and the ghost ring for choosing it ----
+  const placeRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.62, 0.8, 44),
+    new THREE.MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.88, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
+  );
+  placeRing.rotation.x = -Math.PI / 2; placeRing.visible = false; placeRing.renderOrder = 4; scene.add(placeRing);
+  const placeInner = new THREE.Mesh(
+    new THREE.CircleGeometry(0.3, 24),
+    new THREE.MeshBasicMaterial({ color: '#ffe8b8', transparent: true, opacity: 0.34, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
+  );
+  placeInner.rotation.x = -Math.PI / 2; placeInner.visible = false; placeInner.renderOrder = 4; scene.add(placeInner);
+  const placeRay = new THREE.Raycaster();
+  const placeNdc = new THREE.Vector2();
+  let placing = null;   // { kind: 'logs' } | { kind: 'animal', animal: 'goat'|'chicken'|'cow', x, z, ready }
+  let placeHintKey = '';
+
+  // the keeper who just claimed an animal gets a warm ring under their feet for a few seconds
+  const ownerRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.52, 0.7, 40),
+    new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
+  );
+  ownerRing.rotation.x = -Math.PI / 2; ownerRing.visible = false; ownerRing.renderOrder = 3; scene.add(ownerRing);
+  let ownerHighlight = null;
+  function highlightKeeper(owner) { ownerHighlight = { agent: owner, until: sim.time + 6 }; ownerRing.visible = true; }
+
+  /** Push a requested spawn spot to somewhere valid (not in water, on the plinth, in a tree…) or null. */
+  function resolveSpawn(x, z, kind, animal) {
+    const rMax = kind === 'logs' ? 40 : (animal === 'cow' ? 30 : 34);
+    const minR = kind === 'logs' ? 4.3 : 4.0;
+    const pad = kind === 'logs' ? 0.55 : (animal === 'cow' ? 0.95 : animal === 'chicken' ? 0.42 : 0.62);
+    for (let pass = 0; pass < 4; pass++) {
+      let r = Math.hypot(x, z) || 1e-4;
+      if (r > rMax) { x *= rMax / r; z *= rMax / r; }
+      r = Math.hypot(x, z) || 1e-4;
+      if (r < minR) { x *= minR / r; z *= minR / r; }
+      if (world.river) {
+        const rq = world.river.at(x, z);
+        if (rq.water) { if (rq.bank) { x = rq.bank.x; z = rq.bank.z; } else return null; }
+      }
+      for (const o of (world.walkObstacles || world.obstacles)) {
+        let dx = x - o.x, dz = z - o.z;
+        const rr = o.r + pad;
+        let d = Math.hypot(dx, dz);
+        if (d >= rr) continue;
+        if (d < 1e-4) { dx = 1; dz = 0; d = 1; }
+        x = o.x + (dx / d) * rr; z = o.z + (dz / d) * rr;
+      }
+    }
+    const r = Math.hypot(x, z) || 1e-4;
+    if (r > rMax) { x *= rMax / r; z *= rMax / r; }
+    if (world.river && world.river.at(x, z).water) return null;
+    return { x, z, groundY: world.groundHeight(x, z) };
+  }
+
+  function placeGhost(x, z, groundY) {
+    placeRing.position.set(x, groundY + 0.07, z);
+    placeInner.position.set(x, groundY + 0.08, z);
+  }
+
+  function placeGhostFromEvent(e) {
+    if (!placing) return;
+    const r = stage.getBoundingClientRect();
+    placeNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+    placeRay.setFromCamera(placeNdc, camera);
+    const ray = placeRay.ray;
+    if (ray.direction.y > -0.02) return;
+    let h = 0, hit = null;
+    for (let k = 0; k < 2; k++) {
+      const t = (h - ray.origin.y) / ray.direction.y;
+      if (!(t > 0)) break;
+      const px = ray.origin.x + ray.direction.x * t, pz = ray.origin.z + ray.direction.z * t;
+      hit = resolveSpawn(px, pz, placing.kind, placing.animal);
+      if (!hit) break;
+      h = hit.groundY;
+    }
+    if (!hit) return;
+    placing.x = hit.x; placing.z = hit.z; placing.ready = true;
+    placeGhost(hit.x, hit.z, hit.groundY);
+  }
+
+  function placeHintText() {
+    if (!placing) return '';
+    if (placing.kind === 'logs') return '<kbd>Click</kbd> drop three logs here · <kbd>Esc</kbd> cancel';
+    const a = ANIMALS[placing.animal];
+    return `<kbd>Click</kbd> drop the ${a.name.toLowerCase()} here · the nearest keeper claims it · <kbd>Esc</kbd> cancel`;
+  }
+  function updatePlaceHint(force = false) {
+    if (!placeHintEl) return;
+    const show = !!placing && mode === 'god' && !sim.cutsceneActive;
+    const key = show ? placeHintText() : '';
+    if (!force && key === placeHintKey) return;
+    placeHintKey = key;
+    placeHintEl.classList.toggle('on', show);
+    if (show) placeHintEl.innerHTML = key;
+  }
+
+  function startPlacement(cfg) {
+    if (mode !== 'god' || sim.cutsceneActive) return false;
+    closeAnimalMenu();
+    placing = { kind: cfg.kind, animal: cfg.animal || null, x: 0, z: 0, ready: false };
+    stage.classList.add('placing');
+    placeRing.visible = placeInner.visible = true;
+    const sc = cfg.kind === 'logs' ? 1 : cfg.animal === 'cow' ? 1.45 : cfg.animal === 'chicken' ? 0.62 : 1;
+    placeRing.scale.setScalar(sc); placeInner.scale.setScalar(sc);
+    const spot = resolveSpawn(rig.focus.tx, rig.focus.tz, placing.kind, placing.animal) || resolveSpawn(3.5, 5.5, placing.kind, placing.animal);
+    if (spot) { placing.x = spot.x; placing.z = spot.z; placing.ready = true; placeGhost(spot.x, spot.z, spot.groundY); }
+    updatePlaceHint(true);
+    updatePowersHud();
+    sound.chime(3, 0.16, 0, 0.4);
+    return true;
+  }
+  function cancelPlacement() {
+    if (!placing) return;
+    placing = null;
+    placeRing.visible = placeInner.visible = false;
+    stage.classList.remove('placing');
+    updatePlaceHint(true);
+    updatePowersHud();
+  }
+  function confirmPlacement() {
+    if (!placing || !placing.ready || mode !== 'god') return false;
+    const p = placing;
+    const key = p.kind === 'logs' ? 'timber' : 'cattle';
+    const ok = castAbility(key, { at: { x: p.x, z: p.z }, animal: p.animal || undefined });
+    cancelPlacement();
+    return ok;
+  }
+
+  // pointer handling for placement: capture phase on the stage so the camera & grab never see it
+  stage.addEventListener('pointerdown', (e) => {
+    if (!placing) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.pointerType === 'mouse' && e.button !== 0) { cancelPlacement(); return; }
+    placeGhostFromEvent(e);
+    if (placing && placing.ready) confirmPlacement();
+  }, true);
+  window.addEventListener('pointermove', (e) => { if (placing) placeGhostFromEvent(e); });
+
+  // ---- the Spawn Animals picker ----
+  let animalMenuOpen = false;
+  const ANIMAL_ICON = { goat: 'Goat', chicken: 'Hen', cow: 'Cow' };
+  function renderAnimalMenu() {
+    if (!animalMenuEl) return;
+    animalMenuEl.innerHTML = '';
+    for (const k of ANIMAL_ORDER) {
+      const a = ANIMALS[k];
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'animal-opt'; btn.dataset.animal = k; btn.setAttribute('role', 'menuitem');
+      btn.innerHTML = `<span class="ao-icon" aria-hidden="true">${ANIMAL_ICON[k]}</span><span class="ao-text"><b>${a.name}</b><em>${a.cost} pts · ${a.produces}</em></span><span class="ao-state"></span>`;
+      animalMenuEl.appendChild(btn);
+    }
+  }
+  function updateAnimalMenu() {
+    if (!animalMenuEl) return;
+    const open = animalMenuOpen && mode === 'god' && !sim.cutsceneActive && !placing;
+    if (animalMenuEl.classList.contains('on') !== open) {
+      animalMenuEl.classList.toggle('on', open);
+      animalMenuEl.setAttribute('aria-hidden', open ? 'false' : 'true');
+    }
+    if (!animalMenuEl.classList.contains('on')) return;
+    for (const btn of animalMenuEl.querySelectorAll('.animal-opt')) {
+      const k = btn.dataset.animal; const a = ANIMALS[k];
+      const unlocked = faith.isUnlocked(a.unlock);
+      const poor = faith.state.points < a.cost;
+      const cd = abilityCd.cattle > 0.05;
+      btn.classList.toggle('locked', !unlocked);
+      btn.classList.toggle('poor', unlocked && poor);
+      btn.classList.toggle('cooling', unlocked && cd);
+      const st = btn.querySelector('.ao-state');
+      const tier = TIERS.find((t) => t.unlocks.includes(a.unlock));
+      let txt = 'Drop';
+      if (!unlocked) txt = `Faith ${tier ? tier.at : '?'}`;
+      else if (cd) txt = `${Math.ceil(abilityCd.cattle)}s`;
+      else if (poor) txt = `Need ${a.cost}`;
+      if (st.textContent !== txt) st.textContent = txt;
+      const em = btn.querySelector('em');
+      const sub = unlocked
+        ? `${a.cost} pts · ${a.produces} · ${a.shed === 'coop' ? 'needs a coop' : 'needs a shed'}`
+        : `${a.cost} pts · unlocks at Faith ${tier ? tier.at : '?'} (${tier ? tier.name : ''})`;
+      if (em.textContent !== sub) em.textContent = sub;
+    }
+  }
+  function toggleAnimalMenu() { animalMenuOpen = !animalMenuOpen; updateAnimalMenu(); }
+  function closeAnimalMenu() { if (animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); } }
+  if (animalMenuEl) {
+    animalMenuEl.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('.animal-opt'); if (!btn) return;
+      const k = btn.dataset.animal; const a = ANIMALS[k];
+      const chk = checkCast('cattle', k);
+      if (!chk.ok) {
+        if (powersEl) { powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny'); }
+        const tier = TIERS.find((t) => t.unlocks.includes(a.unlock));
+        if (chk.reason === 'locked') flashPreach(`${a.plural} are still locked — reach Faith ${tier ? tier.at : '?'}`, true);
+        else if (chk.reason === 'cooldown') flashPreach(`The animals are resting — ready in ${Math.ceil(chk.left)}s`, true);
+        else if (chk.reason === 'points') flashPreach(`Not enough Faith Points for a ${a.name.toLowerCase()} (${a.cost})`, true);
+        updatePowersHud();
+        return;
+      }
+      closeAnimalMenu();
+      startPlacement({ kind: 'animal', animal: k });
+    });
+  }
+  renderAnimalMenu();
+
+  function checkCast(key, animalKey = null) {
+    const ab = ABILITIES[key];
+    if (!ab) return { ok: false, reason: 'unknown' };
+    if (sim.cutsceneActive || !hud.classList.contains('visible')) return { ok: false, reason: 'inactive' };
+    if (!faith.isUnlocked(key)) return { ok: false, reason: 'locked' };
+    let cost = ab.cost;
+    if (key === 'cattle') {
+      const a = ANIMALS[animalKey || 'goat'] || ANIMALS.goat;
+      if (!faith.isUnlocked(a.unlock)) return { ok: false, reason: 'locked' };
+      cost = a.cost;
+    }
+    if (abilityCd[key] > 0.05) return { ok: false, reason: 'cooldown', left: abilityCd[key] };
+    if (faith.state.points < cost) return { ok: false, reason: 'points', cost };
+    return { ok: true, cost, animalKey: key === 'cattle' ? (animalKey || 'goat') : null };
+  }
+
+  /** Claim an animal for the nearest village keeper (dropping it at their feet highlights them). */
+  function spawnAnimalAt(animalKey, x, z) {
+    const a = ANIMALS[animalKey] || ANIMALS.goat;
+    let g = null;
+    if (Number.isFinite(x) && Number.isFinite(z)) g = cattle.spawnAnimal(a.key, x, z);
+    else g = cattle.spawn(1, a.key)[0] || null;
+    if (!g) return null;
+    const owner = npcs.nearestKeeper ? npcs.nearestKeeper(g.pos.x, g.pos.z, 80) : null;
+    if (owner) {
+      const near = Math.hypot(owner.pos.x - g.pos.x, owner.pos.z - g.pos.z) < 4.0;
+      const yard = { x: owner.home.x + owner.home.dx * 2.6, z: owner.home.z + owner.home.dz * 2.6, roam: 2.8 };
+      cattle.setOwner(g, owner.id, owner.name, yard);
+      if (owner.claimAnimal) owner.claimAnimal(g, near);
+      highlightKeeper(owner);
+      queueToast('A keeper claims it', `${owner.name} takes in the ${a.name.toLowerCase()}`, near ? 'Dropped right at their feet — they beam and wave.' : 'The nearest keeper to where it landed.');
+      sound.chime(5, 0.28, 0, 0.6);
+    }
+    return g;
+  }
+
+  /** Spend & unleash an ability. `opts.at` places resources/animals at a chosen spot immediately. */
+  function castAbility(key, opts = {}) {
     const ab = ABILITIES[key];
     if (!ab) return false;
-    if (sim.cutsceneActive || !hud.classList.contains('visible')) return false;
-    const res = faith.spend(key);
-    if (!res.ok) {
-      if (powersEl) {
+    const chk = checkCast(key, key === 'cattle' ? (opts.animal || 'goat') : null);
+    if (!chk.ok) {
+      if (powersEl && (chk.reason === 'points' || chk.reason === 'cooldown' || chk.reason === 'locked')) {
         powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny');
+      }
+      if (chk.reason === 'cooldown') flashPreach(`${ab.name} is resting — ready in ${Math.ceil(chk.left)}s`, true);
+      else if (chk.reason === 'locked') {
+        const lt = key === 'cattle' ? TIERS.find((t) => t.unlocks.includes(ANIMALS[opts.animal || 'goat'].unlock)) : lockTierFor(key);
+        flashPreach(`${key === 'cattle' ? ANIMALS[opts.animal || 'goat'].plural : ab.name} locked — reach Faith ${lt ? lt.at : '?'}`, true);
       }
       updatePowersHud();
       return false;
     }
+    let at = null;
+    if ((key === 'timber' || key === 'cattle') && opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z)) {
+      at = resolveSpawn(opts.at.x, opts.at.z, key === 'timber' ? 'logs' : chk.animalKey);
+      if (!at) { flashPreach('Nothing can be placed there', true); return false; }
+    }
+    // pay
+    faith.state.points = Math.max(0, faith.state.points - chk.cost);
+    faith.state.lastSpend = 0.9;
+    abilityCd[key] = key === 'cattle' ? ANIMALS[chk.animalKey].cooldown : ab.cooldown;
+
     const b = abilityBtns[key];
     if (b) { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }
     if (key === 'timber') {
-      homestead.spawnLogs(3, [{ x: follower.pos.x, z: follower.pos.z, r: 0.9 }]);
+      homestead.spawnLogs(3, [{ x: follower.pos.x, z: follower.pos.z, r: 0.9 }], at ? { x: at.x, z: at.z } : null);
       sound.chime(2, 0.34, 0.1, 0.55);
     } else if (key === 'cattle') {
-      cattle.spawn(2);
+      spawnAnimalAt(chk.animalKey, at ? at.x : NaN, at ? at.z : NaN);
       sound.chime(4, 0.34, 0.15, 0.7);
     } else if (key === 'rain') {
       weather.cast('rain');
@@ -432,6 +726,27 @@ async function boot() {
     updatePowersHud();
     updateGuidance();
     return true;
+  }
+
+  /** Button clicks: Spawn Resources and Spawn Animals choose a target; weather casts at once. */
+  function uiAbilityClick(key) {
+    if (sim.cutsceneActive || !hud.classList.contains('visible')) return;
+    if (key === 'cattle') {
+      if (!faith.isUnlocked('cattle')) { castAbility('cattle'); return; }
+      if (placing) cancelPlacement();
+      toggleAnimalMenu();
+      return;
+    }
+    if (key === 'timber') {
+      const chk = checkCast('timber');
+      if (!chk.ok) { castAbility('timber'); return; }
+      if (placing && placing.kind === 'logs') { cancelPlacement(); return; }
+      startPlacement({ kind: 'logs' });
+      return;
+    }
+    if (placing) cancelPlacement();
+    closeAnimalMenu();
+    castAbility(key);
   }
 
   // ---------------- follower switcher (‹ ›), locate, and on-foot greetings ----------------
@@ -594,24 +909,45 @@ async function boot() {
       if (!b) continue;
       const ab = ABILITIES[key];
       const unlocked = faith.isUnlocked(key);
-      const poor = unlocked && st.points < ab.cost;
+      const cost = key === 'cattle' ? ANIMALS.goat.cost : ab.cost;
+      const cd = abilityCd[key] || 0;
+      const cdMax = key === 'cattle' ? ANIMALS.goat.cooldown : ab.cooldown;
+      const cooling = unlocked && cd > 0.05;
+      const poor = unlocked && st.points < cost;
       const active = (key === 'rain' || key === 'sunbeam' || key === 'storm') && wx.weather === key;
-      const sig = (unlocked ? 'u' : 'l') + (poor ? 'p' : 'a') + (active ? '1' : '0');
+      const isPlacing = !!placing && ((key === 'timber' && placing.kind === 'logs') || (key === 'cattle' && placing.kind === 'animal'));
+      const cdSec = cooling ? Math.ceil(cd) : 0;
+      const sig = (unlocked ? 'u' : 'l') + (poor ? 'p' : 'a') + (active ? '1' : '0') + (cooling ? 'c' + cdSec : '') + (isPlacing ? 'P' : '');
       if (powerCache.btn[key] !== sig) {
         powerCache.btn[key] = sig;
         b.classList.toggle('locked', !unlocked);
-        b.classList.toggle('poor', poor || !unlocked);
-        b.disabled = !unlocked || poor;
-        b.classList.toggle('active', active);
-        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        b.classList.toggle('poor', !unlocked || (poor && !cooling));
+        b.classList.toggle('cooling', cooling);
+        b.classList.toggle('placing', isPlacing);
+        b.disabled = !unlocked || poor || cooling;
+        b.classList.toggle('active', active || isPlacing);
+        b.setAttribute('aria-pressed', active || isPlacing ? 'true' : 'false');
         const lt = lockTierFor(key);
-        const tip = unlocked
-          ? `${ab.name} — ${ab.cost} faith points (${i + 1})`
+        let tip = unlocked
+          ? key === 'timber' ? `Spawn Resources — ${cost} faith points (${i + 1}) · choose where three logs fall`
+            : key === 'cattle' ? `Spawn Animals (${i + 1}) — Goats · Chickens · Cows, choose an animal and where to drop it`
+            : `${ab.name} — ${cost} faith points (${i + 1})`
           : `${ab.name} — locked. Reach Faith ${lt ? lt.at : '?'} (${lt ? lt.name : ''}) to unlock.`;
+        if (cooling) tip += ` · resting, ready in ${cdSec}s`;
         b.title = tip;
         b.setAttribute('aria-label', tip);
+        const cdEl = b.querySelector('.ab-cd');
+        if (cdEl) cdEl.textContent = cooling ? String(cdSec) : '';
+      }
+      if (cooling) {
+        const sweep = b.querySelector('.ab-sweep');
+        if (sweep) {
+          const pct = Math.round(clamp(1 - cd / cdMax, 0, 1) * 100);
+          if (sweep.dataset.pct !== String(pct)) { sweep.dataset.pct = String(pct); sweep.style.height = pct + '%'; }
+        }
       }
     }
+    updateAnimalMenu();
     const wxTxt = wx.weather === 'clear' ? 'clear skies' : `${WEATHER[wx.weather].verb} · ${Math.max(0, Math.ceil(wx.timeLeft))}s`;
     if (wxTxt !== powerCache.wx) {
       powerCache.wx = wxTxt;
@@ -625,7 +961,7 @@ async function boot() {
     if (!homestead.built) {
       if (follower.carrying || homestead.logs.some((l) => l.state === 'rest')) return 'Your follower gathers the timber you felled.';
       if (follower.hunger > 0.7 && cattle.count === 0) return 'They are hungry — send goats to the meadow (2).';
-      return 'Help them survive: fell timber (1) for a shelter, and send goats (2) for food.';
+      return 'Help them survive: spawn resources (1) for a shelter, and spawn goats (2) for food.';
     }
     if (follower.hunger > 0.62) {
       if (cattle.count === 0) return 'They are hungry. Send goats to the meadow (2).';
@@ -742,11 +1078,13 @@ async function boot() {
       return;
     }
     if (e.code === 'Escape') {
+      if (placing) { cancelPlacement(); return; }
+      if (animalMenuOpen) { closeAnimalMenu(); return; }
       if (!grab.busy) deselect();
       return;
     }
     const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
-    if (idx >= 0 && castAbility(ABILITY_ORDER[idx])) e.preventDefault();
+    if (idx >= 0) { e.preventDefault(); uiAbilityClick(ABILITY_ORDER[idx]); }
   });
   if (modeBtn) modeBtn.addEventListener('click', () => {
     setMode(mode === 'god' ? 'avatar' : 'god');
@@ -877,6 +1215,18 @@ async function boot() {
     if (uiCache.fill !== pct) { uiCache.fill = pct; if (inspFillEl) inspFillEl.style.width = pct + '%'; }
     const faithAdd = Math.round(info.faith !== undefined ? info.faith : FOLLOWERS_BASE + FOLLOWERS_DEVOTION * info.devotion);
     setText(inspFaithNoteEl, 'faithNote', `adds ${faithAdd} to your Faith${isHeld ? ' · carried in your hand' : ''}`);
+    // purse, goods and the animals they keep
+    setText(inspPurseEl, 'purse', `${Math.round(info.coins || 0)} coin${Math.round(info.coins || 0) === 1 ? '' : 's'}`);
+    const inv = info.inv || { eggs: 0, milk: 0, meals: 0 };
+    const gp = [];
+    if (inv.eggs) gp.push(`${inv.eggs} egg${inv.eggs === 1 ? '' : 's'}`);
+    if (inv.milk) gp.push(`${inv.milk} milk`);
+    if (inv.meals) gp.push(`${inv.meals} meal${inv.meals === 1 ? '' : 's'}`);
+    let goods = gp.length ? `Carries ${gp.join(', ')}.` : 'Carries nothing to trade yet.';
+    if (info.keeps && info.keeps.length) {
+      goods += ' Keeps ' + info.keeps.map((k) => `${k.kind}${k.ready ? ` (${k.produces} ready)` : k.sleeping ? ' (asleep)' : k.hasShed ? '' : ' (no shelter yet)'}`).join(', ') + '.';
+    }
+    setText(inspGoodsEl, 'goods', goods);
     const dKey = info.desires.join('|');
     if (uiCache.desires !== dKey) {
       uiCache.desires = dKey;
@@ -900,7 +1250,7 @@ async function boot() {
   function selectAgent(t) {
     if (!t || !t.isFollower || mode !== 'god' || sim.cutsceneActive) return false;
     selected = t;
-    for (const k of ['name', 'role', 'mood', 'moodLine', 'pct', 'faithNote', 'desires', 'preachNote']) uiCache[k] = null;
+    for (const k of ['name', 'role', 'mood', 'moodLine', 'pct', 'faithNote', 'desires', 'preachNote', 'purse', 'goods']) uiCache[k] = null;
     uiCache.fill = -1; uiCache.canPreach = null;
     sound.chime(5, 0.2, 0, 0.5);
     updateSelectRing(); updateInspector(); updatePowersHud();
@@ -987,7 +1337,7 @@ async function boot() {
   const grab = createGrab({
     camera, dom: stage,
     getTargets: () => [follower, ...npcs.npcs],
-    enabled: () => mode === 'god' && !sim.cutsceneActive && !sim.hold && veil.classList.contains('hidden'),
+    enabled: () => mode === 'god' && !sim.cutsceneActive && !sim.hold && !placing && veil.classList.contains('hidden'),
     resolve: resolveDrop,
     onHover: (t) => { ringState.hover = t || null; updateLiftRing(); },
     onGrab: (t) => {
@@ -1050,10 +1400,26 @@ async function boot() {
       }
     }
 
+    tickCooldowns(dt);
     if (sim.dayLength > 0) sim.tod = (sim.tod + (dt * 24) / sim.dayLength) % 24;
     sampleDaylight(sim.tod, daytime);
     weather.update(dt);
     const wx = weather.state;
+
+    // village shop: opening, shift hand-over and closing
+    {
+      const openNow = SHOP.isOpen(sim.tod);
+      const who = SHOP.keeperOnShift(0, sim.tod) ? 'Orrin' : SHOP.keeperOnShift(1, sim.tod) ? 'Mara' : null;
+      if (openNow !== lastShop.open || who !== lastShop.who) {
+        const wasOpen = lastShop.open, wasWho = lastShop.who;
+        lastShop.open = openNow; lastShop.who = who;
+        if (gameStarted && !SHOT && !sim.cutsceneActive) {
+          if (openNow && !wasOpen) queueToast('The village shop', `${who} opens the stall`, 'Buys eggs (2 coins) and milk (3 coins) until dusk.', 3000);
+          else if (openNow && who && wasWho && who !== wasWho) queueToast('The village shop', `${who} takes over the stall`, 'The shop stays open.', 2600);
+          else if (!openNow && wasOpen) queueToast('The village shop', 'The stall closes for the night', 'Orrin and Mara count the coins and go home.', 2600);
+        }
+      }
+    }
 
     // ---- the follower's small life ----
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
@@ -1061,6 +1427,7 @@ async function boot() {
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
     const npcEnv = {
       wx, night: daytime.night, homestead, cattle, npcs, village,
+      tod: sim.tod, elapsed: sim.time,
       avatarBlock: aBlock, followerBlock,
       hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
       people: [...npcs.blockers, aBlock, ...(followerBlock ? [followerBlock] : [])],
@@ -1074,7 +1441,7 @@ async function boot() {
     if (followerBlock) avoid.push(followerBlock);
     for (const b of npcs.blockers) avoid.push({ x: b.x, z: b.z, r: 0.26, person: true });
     for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
-    cattle.update(dt, sim.time, avoid);
+    cattle.update(dt, sim.time, avoid, { night: daytime.night, rain: wx.rain, storm: wx.storm });
 
     // ---- faith: from the follower's devotion → tiers (permanent unlocks) → faith points ----
     const newly = faith.update(believers(), dt);
@@ -1113,7 +1480,19 @@ async function boot() {
     updateGuidance();
     updateInspector();
     updatePreachHint();
+    updatePlaceHint();
     updateSelectRing();
+    if (ownerHighlight) {
+      const oh = ownerHighlight;
+      if (sim.time > oh.until) { ownerHighlight = null; ownerRing.visible = false; }
+      else {
+        ownerRing.position.set(oh.agent.pos.x, world.groundHeight(oh.agent.pos.x, oh.agent.pos.z) + 0.06, oh.agent.pos.z);
+        const k = Math.max(0, Math.min(1, (oh.until - sim.time) / 2));
+        const pl = 1 + 0.08 * Math.sin(sim.time * 7);
+        ownerRing.scale.set(pl, pl, 1);
+        ownerRing.material.opacity = (0.6 + 0.25 * Math.sin(sim.time * 7)) * k;
+      }
+    }
     if (liftRing.visible) {
       const pl = 1 + Math.sin(sim.time * 5.5) * 0.06;
       liftRing.scale.set(pl, pl, 1);
@@ -1140,6 +1519,12 @@ async function boot() {
   const AUTO_SAVE_EVERY = 30;
   let autoSaveEvery = AUTO_SAVE_EVERY; // seconds of real time between autosaves (tests may shorten it)
   let lastAutoSaveAt = 0;
+  let lastShop = { open: false, who: null };
+  function syncShopState() {
+    lastShop.open = SHOP.isOpen(sim.tod);
+    lastShop.who = SHOP.keeperOnShift(0, sim.tod) ? 'Orrin' : SHOP.keeperOnShift(1, sim.tod) ? 'Mara' : null;
+  }
+  const mealPairs = new Set();
   const canStore = storageAvailable();
   let store = readStore();
   let activeSlot = null;   // 0..2 once a keeper has been begun or loaded
@@ -1306,14 +1691,13 @@ async function boot() {
       faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
       follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower },
       homestead: { delivered: homestead.delivered, built: homestead.built },
-      goats: cattle.goats.map((g) => ({ x: +g.pos.x.toFixed(2), z: +g.pos.z.toFixed(2), ready: !!g.ready, readyT: Math.max(0, g.readyT) })),
-      npcs: npcs.npcs.map((n) => ({
-        id: n.id, x: +n.pos.x.toFixed(2), z: +n.pos.z.toFixed(2),
-        devotion: n.devotion, isFollower: n.isFollower, hunger: n.hunger,
-        woodNeed: !!n.debug.woodNeed, woodIn: n.debug.woodIn, woodT: n.debug.woodT,
-        sinceHomePray: n.debug.sinceHomePray, sinceIdolPray: n.debug.sinceIdolPray, scoffed: !!n.debug.scoffed,
-      })),
+      goats: cattle.snapshot(),
+      logs: homestead.snapshotLogs(),
+      cooldowns: { ...abilityCd },
+      npcs: npcs.npcs.map((n) => n.snapshot()),
       huts: village.huts.map((h) => h.woodCount),
+      sheds: village.snapshotSheds(),
+      economy: npcs.snapshotEconomy(),
     };
   }
 
@@ -1325,8 +1709,10 @@ async function boot() {
     sim.prayer = 0;
     sim.intro = 0; sim.introActive = false;
     sim.cutAwake = 1;
+    if (placing) cancelPlacement();
+    for (const k in abilityCd) abilityCd[k] = clamp(Number(s.cooldowns && s.cooldowns[k]) || 0, 0, 180);
     weather.restore(s.weather || {});
-    homestead.restore(s.homestead || {});
+    homestead.restore({ ...(s.homestead || {}), logs: s.logs || [] });
     faith.restore(s.faith);
     follower.restore({
       ...(s.follower || {}),
@@ -1334,6 +1720,8 @@ async function boot() {
       site: homestead.site, door: homestead.door,
     });
     npcs.restoreAll(s.npcs || []);
+    if (s.sheds) village.restoreSheds(s.sheds);
+    npcs.restoreEconomy(s.economy || null);
     cattle.restore(s.goats || []);
     if (Array.isArray(s.huts)) {
       for (let i = 0; i < village.huts.length; i++) village.huts[i].setWood(Number.isFinite(s.huts[i]) ? s.huts[i] : 2);
@@ -1383,6 +1771,7 @@ async function boot() {
       if (hudWanted) { hud.classList.add('visible'); hud.setAttribute('aria-hidden', 'false'); }
       sim.intro = 0;
       sim.introActive = true;
+      syncShopState();
       if (hintText) hintText.textContent = HINTS[mode];
       refreshHint(14000);
       if (params.get('mode') === 'avatar') setMode('avatar', { silent: true, flash: false });
@@ -1424,6 +1813,7 @@ async function boot() {
     refreshHint(14000);
     gameStarted = true;
     lastAutoSaveAt = performance.now();
+    syncShopState();
     faith.update(believers(), 0);
     faith.takePending(); // no tier banners for things unlocked long ago
     applyTime(weather.state);
@@ -1477,6 +1867,18 @@ async function boot() {
     setDevotion(v) { follower.devotion = v; },
     castAbility,
     castWeather(type) { return castAbility(type); },
+    get placing() { return placing ? { ...placing } : null; },
+    beginPlacement: startPlacement,
+    cancelPlacement,
+    placeAt(x, z) {
+      if (!placing) return false;
+      const hit = resolveSpawn(x, z, placing.kind, placing.animal);
+      if (!hit) return false;
+      placing.x = hit.x; placing.z = hit.z; placing.ready = true;
+      return confirmPlacement();
+    },
+    toggleAnimalMenu,
+    get abilityCooldowns() { return { ...abilityCd }; },
     skipCutscene() { if (sim.cutsceneActive) cutscene.skip(); },
     resolveDrop,
     get selected() { return selected ? selected.getInfo() : null; },
@@ -1496,14 +1898,14 @@ async function boot() {
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
       post.render(0.016, sim.time, sim.prayer, sim.night, weather.state);
       updateHud(sim.prayer); updatePowersHud(); updateGuidance();
-      updateInspector(); updatePreachHint(); updateSelectRing();
+      updateInspector(); updatePreachHint(); updatePlaceHint(); updateSelectRing();
     },
     /** Fast-forward without rendering (for tests / automation). */
     simulate(seconds) {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
       updateHud(sim.prayer); updatePowersHud(); updateGuidance();
-      updateInspector(); updatePreachHint(); updateSelectRing();
+      updateInspector(); updatePreachHint(); updatePlaceHint(); updateSelectRing();
     },
     render() { post.render(0.016, sim.time, sim.prayer, sim.night, weather.state); },
   };
