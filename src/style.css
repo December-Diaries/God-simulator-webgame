@@ -833,13 +833,14 @@ html, body {
   min-height: 18px;
 }
 
-/* Notice board: bottom-right reserved spot for the current nudge + important milestones.
-   Nothing is shown in the centre of the screen any more. */
+/* Notice board: bottom-LEFT reserved spot for the current nudge + important milestones.
+   (Kept on the opposite side from the follower inspector, which lives on the right and
+   can grow tall, and above the bottom bar so nothing overlaps.) */
 .notice-board {
   position: absolute;
-  right: max(20px, env(safe-area-inset-right));
-  bottom: clamp(86px, 12vh, 112px);
-  width: min(320px, calc(100vw - 28px));
+  left: max(20px, env(safe-area-inset-left));
+  bottom: clamp(88px, 12vh, 112px);
+  width: min(310px, calc(50vw - 24px));
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -848,7 +849,7 @@ html, body {
   text-align: left;
 }
 .guidance {
-  display: none;
+  display: block;
   padding: 0 4px;
   font-family: var(--serif);
   font-style: italic;
@@ -856,13 +857,14 @@ html, body {
   font-size: 15px;
   line-height: 1.3;
   letter-spacing: 0.02em;
-  text-align: right;
+  text-align: left;
   color: #ffeccf;
   text-shadow: 0 1px 10px rgba(26, 16, 6, 0.85), 0 0 2px rgba(26, 16, 6, 0.6);
   opacity: 0;
-  transition: opacity 0.8s ease;
+  visibility: hidden;
+  transition: opacity 0.6s ease, visibility 0.6s;
 }
-.guidance.on { display: block; opacity: 1; }
+.guidance.on { opacity: 1; visibility: visible; }
 .notice-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 .notice {
   width: 100%;
@@ -870,16 +872,16 @@ html, body {
   border-radius: 16px;
   background: linear-gradient(160deg, rgba(52, 36, 20, 0.68), rgba(30, 20, 11, 0.58));
   border: 1px solid rgba(255, 224, 170, 0.34);
-  border-right: 3px solid #ffcf86;
+  border-left: 3px solid #ffcf86;
   box-shadow: 0 14px 34px -18px rgba(20, 12, 4, 0.85), 0 0 26px rgba(255, 180, 90, 0.14);
   backdrop-filter: blur(9px) saturate(1.12);
   -webkit-backdrop-filter: blur(9px) saturate(1.12);
   opacity: 0;
-  transform: translateX(14px) scale(0.97);
+  transform: translateX(-14px) scale(0.97);
   transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .notice.on { opacity: 1; transform: none; }
-.notice.out { opacity: 0; transform: translateX(10px); }
+.notice.out { opacity: 0; transform: translateX(-10px); }
 .notice-kicker {
   font-family: var(--sans);
   font-size: 9px;
@@ -986,6 +988,12 @@ html, body {
   backdrop-filter: blur(9px) saturate(1.12);
   -webkit-backdrop-filter: blur(9px) saturate(1.12);
   color: #fff3e0;
+  max-height: calc(100vh - 186px);
+  max-height: calc(100dvh - 186px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 220, 170, 0.35) transparent;
   opacity: 0;
   visibility: hidden;
   transform: translateY(-6px) scale(0.98);
@@ -993,6 +1001,8 @@ html, body {
   pointer-events: none;
 }
 .inspector.on { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
+.inspector::-webkit-scrollbar { width: 5px; }
+.inspector::-webkit-scrollbar-thumb { background: rgba(255, 220, 170, 0.35); border-radius: 99px; }
 .insp-close {
   position: absolute; top: 9px; right: 9px; width: 24px; height: 24px;
   display: grid; place-items: center; border: 0; border-radius: 50%;
@@ -1080,6 +1090,8 @@ html, body {
   .inspector { top: auto; bottom: 84px; left: 8px; right: 8px; width: auto; max-height: 46vh; overflow-y: auto; transform: translateY(8px) scale(0.98); }
   .inspector.on { transform: none; }
   .preach-hint { bottom: 76px; }
+  .notice-board { bottom: 132px; width: min(260px, calc(100vw - 20px)); }
+  .inspector.on ~ .notice-board { bottom: calc(84px + 46vh + 10px); }
 }
 @media (max-width: 700px) {
   /* below the centred wordmark, a compact column */
@@ -1098,7 +1110,7 @@ html, body {
   .ability svg { width: 16px; height: 16px; }
   .ab-cost { min-width: 16px; height: 13px; font-size: 7.5px; right: -3px; bottom: -3px; }
   .weather-state { font-size: 13px; padding-left: 2px; }
-  .notice-board { right: max(10px, env(safe-area-inset-right)); bottom: 118px; width: min(280px, calc(100vw - 20px)); }
+  .notice-board { left: max(10px, env(safe-area-inset-left)); bottom: 118px; width: min(280px, calc(100vw - 20px)); }
   .notice { padding: 8px 11px 9px; }
   .notice-title { font-size: 16.5px; }
   .notice-sub { font-size: 12.5px; }

@@ -355,7 +355,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           S.stayFire = Math.random() < 0.14;
         }
         if (S.stayFire) {
-          const seat = VILLAGE.spots[(index * 2 + 1) % VILLAGE.spots.length];
+          const seats = (village && village.spots) || [];
+          const seat = seats.length ? seats[(index * 2 + 1) % seats.length] : { x: VILLAGE.firepit.x + 1.6, z: VILLAGE.firepit.z + 0.3 };
           return { type: 'fireNight', target: { x: seat.x, z: seat.z } };
         }
         return { type: 'sleep', target: { x: home.sleep.x, z: home.sleep.z } };

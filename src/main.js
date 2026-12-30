@@ -366,7 +366,8 @@ async function boot() {
     if (sub) { const sm = document.createElement('div'); sm.className = 'notice-sub'; sm.textContent = sub; item.append(sm); }
     while (noticeListEl.children.length >= 3) noticeListEl.removeChild(noticeListEl.firstChild);
     noticeListEl.appendChild(item);
-    requestAnimationFrame(() => item.classList.add('on'));
+    void item.offsetWidth;       // commit the initial (hidden) style so the slide-in runs
+    item.classList.add('on');    // shown straight away — no dependence on an animation frame
     setTimeout(() => {
       item.classList.add('out');
       setTimeout(() => { if (item.parentNode) item.parentNode.removeChild(item); }, 500);
