@@ -21,10 +21,12 @@ fanatic until miracles, kindness and sermons win them over.
 
 ## Live version (GitHub Pages)
 
-Pushing to `master` runs **Deploy to GitHub Pages** (`.github/workflows/deploy-pages.yml`):
+Pushing to `master` runs **Build and publish to gh-pages** (`.github/workflows/deploy-pages.yml`):
 it installs dependencies, builds `dist/` (`vite.config.js` uses `base: './'`, so the bundle
-works from the project sub-path) and publishes it with `actions/deploy-pages`. The live
-site is **https://december-diaries.github.io/God-simulator-webgame/**.
+works from the project sub-path) and force-pushes `dist/` plus `.nojekyll` to the `gh-pages`
+branch. GitHub Pages is set to *Deploy from a branch → `gh-pages` → `/(root)`*, so its
+built-in **pages build and deployment** publishes that branch. The live site is
+**https://december-diaries.github.io/God-simulator-webgame/**.
 
 Saves are stored in each visitor's own browser (`localStorage`, key `smallgods.save.v1`) —
 there is no server; see *Saves, keepers and static hosting* above.
