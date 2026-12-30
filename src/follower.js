@@ -807,6 +807,13 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         enterThink(0.05);
       }
     },
+    /** A new building went up: make its footprint solid for the follower's routes. */
+    blockNavCircle(x, z, R) {
+      for (let iz = 0; iz < nav.n; iz++) for (let ix = 0; ix < nav.n; ix++) {
+        if (Math.hypot(nav.cx(ix) - x, nav.cz(iz) - z) < R) nav.base[iz * nav.n + ix] = 1;
+      }
+      S.path = null;
+    },
     /** Load a saved follower: state, needs and position; clears any in-flight errand. */
     restore(d = {}) {
       S.script = null; S.scriptDone = true;

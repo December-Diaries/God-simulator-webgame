@@ -249,6 +249,16 @@ async function boot() {
         mealPairs.add(key);
         queueToast('A shared meal', `${data.cook.name} shared a meal with ${data.eater.name}`, 'Friendships grow over the fire.', 2600);
       }
+    } else if (name === 'housePlan') {
+      queueToast('A cottage is planned', `${data.npc.name} means to build a cottage to rent`, 'It needs 6 logs and 20 coins — it will take time.', 3000);
+    } else if (name === 'houseStep') {
+      if (data.plot) follower.blockNavCircle(data.plot.x, data.plot.z, 2.55);
+    } else if (name === 'houseBuilt') {
+      queueToast('A new cottage stands', `${data.npc.name} finished a cottage to rent`, 'Someone may come to live there soon.', 3000);
+      sound.chime(4, 0.38, 0, 0.8); sound.chime(6, 0.3, 0.15, 0.8);
+    } else if (name === 'tenant') {
+      queueToast('A newcomer arrives', `${data.npc.name}, a ${data.npc.role}, rents ${data.landlord ? data.landlord.name + "'s" : 'a'} cottage`, 'They will make their home here — and pay rent each morning.', 3400);
+      sound.chime(5, 0.34, 0, 0.7);
     } else if (name === 'drop') sound.thunk(0.5);
     else if (name === 'splash') sound.splash(1);
   };
@@ -1698,6 +1708,9 @@ async function boot() {
       huts: village.huts.map((h) => h.woodCount),
       sheds: village.snapshotSheds(),
       economy: npcs.snapshotEconomy(),
+      runtimeHuts: village.snapshotRuntimeHuts(),
+      hutsMeta: village.snapshotHutsMeta(),
+      plots: village.snapshotPlots(),
     };
   }
 
@@ -1719,7 +1732,11 @@ async function boot() {
       hutBuilt: !!(s.homestead && s.homestead.built),
       site: homestead.site, door: homestead.door,
     });
+    village.restoreHuts(s.runtimeHuts || [], s.hutsMeta || null);
+    if (s.plots) village.restorePlots(s.plots);
     npcs.restoreAll(s.npcs || []);
+    for (const h of village.huts.slice(7)) { npcs.blockAllNav(h.x, h.z, 2.55); follower.blockNavCircle(h.x, h.z, 2.55); }
+    for (const pl of village.plots) if (pl.sessions > 0 && !pl.built) { npcs.blockAllNav(pl.x, pl.z, 2.55); follower.blockNavCircle(pl.x, pl.z, 2.55); }
     if (s.sheds) village.restoreSheds(s.sheds);
     npcs.restoreEconomy(s.economy || null);
     cattle.restore(s.goats || []);

@@ -23,7 +23,7 @@ const yawTo = (x, z, tx = GREEN.x, tz = GREEN.z) => Math.atan2(tx - x, tz - z);
 
 export const VILLAGE = {
   center: { x: -25.0, z: 12.0 },
-  radius: 13.2,                    // the forest keeps out of this disc
+  radius: 16.8,                    // the forest keeps out of this disc
   green: { x: GREEN.x, z: GREEN.z, r: 2.75 },
   firepit: { x: GREEN.x, z: GREEN.z },
   well: { x: -22.1, z: 14.1 },
@@ -43,6 +43,11 @@ export const VILLAGE = {
       x: -19.8, z: 16.6, wall: '#e6cea6', roof: '#b98d50' },
     { id: 'nessa', name: 'Nessa', role: 'shepherd', model: 'Barbarian', tint: [0.94, 0.97, 0.9], h: 1.19,
       x: -19.2, z: 8.2, wall: '#e1c79b', roof: '#c79c58' },
+    // the shopkeeper couple's own cottages, set apart from the rest
+    { id: 'orrin', name: 'Orrin', role: 'shopkeeper', model: 'Rogue', tint: [1.0, 0.86, 0.74], h: 1.21,
+      x: -24.0, z: 3.5, wall: '#e6cfa8', roof: '#c79a58', shopkeeper: true, shiftIndex: 0 },
+    { id: 'mara', name: 'Mara', role: "shopkeeper's wife", model: 'Mage', tint: [1.02, 0.88, 0.82], h: 1.17,
+      x: -37.0, z: 9.0, wall: '#e9d2ab', roof: '#bd9152', shopkeeper: true, shiftIndex: 1 },
   ],
 };
 for (const h of VILLAGE.huts) {
@@ -57,7 +62,7 @@ for (const h of VILLAGE.huts) {
 // The village shop: a small awned stall on the green, kept by Orrin in the
 // morning and his wife Mara in the afternoon; closed at night.
 export const SHOP = {
-  x: -21.2, z: 11.5,
+  x: -17.5, z: -0.5,   // a clearing of its own, south-east of the green, away from cottages & routes
   r: 1.05,           // solid circle at the counter
   open: 8.0, close: 19.4,
   shifts: [[8.0, 13.6], [13.6, 19.4]],
@@ -74,28 +79,51 @@ SHOP.keeperOnShift = (index, tod) => {
   return tod >= sh[0] && tod < sh[1];
 };
 
-// Sheds and coops: one reserved plot per cottage (behind it, away from the green).
-// They are nav obstacles from the start; the cottage owner raises them when they
-// take in an animal that needs one.
+// Sheds and coops: one reserved plot per cottage, each set at least ~2 m clear of
+// every other building, off the footpath and out of the door-front routes.
 export const SHED_R_BIG = 1.2;    // shed (goats, cows)   3 logs
 export const SHED_R_SMALL = 0.9;  // coop (chickens)      2 logs
+const SHED_LAYOUT = {
+  bram: { shed: [-28.95, 1.7], coop: [-35.02, 4.2] },
+  elowen: { shed: [-37.04, 14.91], coop: [-34.87, 18.04] },
+  garrick: { shed: [-28.35, 23.43], coop: [-31.46, 21.24] },
+  tuck: { shed: [-15.63, 20.03], coop: [-14.4, 16.43] },
+  nessa: { shed: [-16.35, 3.8], coop: [-17.05, 12.55] },
+  orrin: { shed: [-23.12, -1.83], coop: [-26.85, -1.08] },
+  mara: { shed: [-39.2, 4.1], coop: [-38.3, 0.8] },
+};
 VILLAGE.sheds = {};
 for (const h of VILLAGE.huts) {
-  const ang = Math.atan2(h.x - VILLAGE.green.x, h.z - VILLAGE.green.z);
-  const mk = (kind, a, dist, r) => {
-    const x = h.x + Math.sin(ang + a) * dist, z = h.z + Math.cos(ang + a) * dist;
+  const row = SHED_LAYOUT[h.id];
+  const off = !row;
+  const mk = (kind, r) => {
+    const x = row ? row[kind][0] : h.x, z = row ? row[kind][1] : h.z;
     const dx = h.x - x, dz = h.z - z, d = Math.hypot(dx, dz) || 1;
+    const yaw = Math.atan2(dx, dz);
     return {
-      kind, x, z, r, owner: h.id, yaw: Math.atan2(dx, dz), dx: dx / d, dz: dz / d,
-      knock: { x: x + (dx / d) * (r + 0.62), z: z + (dz / d) * (r + 0.62) },
-      front: { x: x + (dx / d) * (r + 0.4), z: z + (dz / d) * (r + 0.4) },
+      kind, x, z, r, owner: h.id, yaw, dx: dx / d, dz: dz / d,
+      knock: { x: x + (dx / d) * (r + 0.66), z: z + (dz / d) * (r + 0.66) },
+      front: { x: x + (dx / d) * (r + 0.42), z: z + (dz / d) * (r + 0.42) },
     };
   };
-  VILLAGE.sheds[h.id] = {
-    shed: mk('shed', 0.62, 3.9, SHED_R_BIG),
-    coop: mk('coop', -0.58, 3.5, SHED_R_SMALL),
-  };
+  VILLAGE.sheds[h.id] = { shed: mk('shed', SHED_R_BIG), coop: mk('coop', SHED_R_SMALL) };
 }
+
+// Reserve a few plots for NEW cottages, each in its own clear patch of the glade.
+// Villagers who grow rich enough raise a rental cottage on one; a newcomer then rents it.
+VILLAGE.plots = [
+  { id: 'plot1', x: -12.5, z: 10.5 },
+  { id: 'plot2', x: -33.5, z: -1.0 },
+  { id: 'plot3', x: -22.0, z: 24.0 },
+].map((p) => {
+  const yaw = yawTo(p.x, p.z);
+  const dx = Math.sin(yaw), dz = Math.cos(yaw);
+  return {
+    ...p, yaw, dx, dz, r: HUT_KEEPOUT,
+    knock: { x: p.x + dx * (HUT_KEEPOUT + 0.75), z: p.z + dz * (HUT_KEEPOUT + 0.75) },
+    claimedBy: null, sessions: 0, built: false, hutId: null, solid: false,
+  };
+});
 const ALL_SHEDS = [];
 for (const id of Object.keys(VILLAGE.sheds)) for (const k of ['shed', 'coop']) ALL_SHEDS.push(VILLAGE.sheds[id][k]);
 
@@ -571,6 +599,139 @@ export function createVillage({ world, scene }) {
   world.obstacles.push(...obstacles);
   if (world.walkObstacles) world.walkObstacles.push(...obstacles);
 
+  // ---- new cottages (built by villagers) & their reserved plots ----
+  function addHut(spec) {
+    const idx = huts.length;
+    const b = buildHut(spec, idx);
+    const baseY = gy(spec.x, spec.z);
+    b.group.position.set(spec.x, baseY, spec.z);
+    b.group.rotation.y = spec.yaw;
+    root.add(b.group);
+    const h = {
+      ...spec, index: idx, group: b.group, winMat: b.winMat,
+      addWood: () => { h.woodCount = Math.min(9, h.woodCount + 1); b.addWood(); },
+      setWood: (n) => { h.woodCount = Math.max(0, Math.min(9, Math.floor(Number(n) || 0))); b.setWood(Math.min(7, h.woodCount)); },
+      baseY, woodCount: 0, fire: 0, runtime: true, landlordId: null, tenantId: null, finishedAt: 0,
+    };
+    h.door = { x: spec.x + spec.dx * HUT_DOOR_OUT, z: spec.z + spec.dz * HUT_DOOR_OUT };
+    h.inside = { x: spec.x + spec.dx * HUT_DOOR_IN, z: spec.z + spec.dz * HUT_DOOR_IN };
+    h.sleep = { x: spec.x + spec.dx * 0.62, z: spec.z + spec.dz * 0.62 };
+    h.knock = { x: spec.x + spec.dx * 3.15, z: spec.z + spec.dz * 3.15 };
+    huts.push(h);
+    return h;
+  }
+  function ensureHutObstacle(h) {
+    const o = { x: h.x, z: h.z, r: HUT_KEEPOUT, hut: true, village: true };
+    world.obstacles.push(o);
+    if (world.walkObstacles) world.walkObstacles.push(o);
+  }
+
+  const plotVis = {};
+  const PLOT_STYLES = [['#e4c99e', '#c99b55'], ['#e6cea6', '#b98d50'], ['#e8d3ad', '#cfa45c']];
+  VILLAGE.plots.forEach((p, i) => {
+    const g = new THREE.Group();
+    g.position.set(p.x, world.groundHeight(p.x, p.z) - 0.02, p.z);
+    g.rotation.y = p.yaw;
+    root.add(g);
+    // surveyor's stakes + a little sign post until someone claims the plot
+    const stakes = new THREE.Group();
+    for (const [sx, sz] of [[-0.85, 0.68], [0.85, 0.68], [-0.85, -0.68], [0.85, -0.68]]) {
+      cyl(stakes, 0.035, 0.045, 0.5, 5, MAT.woodDark, sx, 0.24, sz);
+      const cap = shadow(new THREE.Mesh(new THREE.DodecahedronGeometry(0.09, 0), MAT.stone)); cap.position.set(sx, 0.07, sz); stakes.add(cap);
+    }
+    box(stakes, 0.06, 0.72, 0.06, MAT.timber, 0, 0.36, 0.95);
+    box(stakes, 0.42, 0.26, 0.05, wallMatFor(i), 0, 0.62, 0.98, 0, 0, 0.0);
+    g.add(stakes);
+    const g1 = new THREE.Group();
+    for (const sx of [-0.72, 0.72]) for (const sz of [-0.56, 0.58]) box(g1, 0.1, 1.7, 0.1, MAT.wood, sx, 0.85, sz);
+    box(g1, 1.7, 0.09, 0.09, MAT.woodDark, 0, 1.68, 0.58); box(g1, 1.66, 0.09, 0.09, MAT.woodDark, 0, 1.66, -0.56);
+    g1.visible = false; g.add(g1);
+    const g2 = new THREE.Group();
+    cyl(g2, 1.32, 1.36, 1.25, 12, wallMatFor(i), 0, 0.64, 0);
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.3; box(g2, 0.09, 1.3, 0.09, MAT.timber, Math.sin(a) * 1.35, 0.66, Math.cos(a) * 1.35, 0, a, 0); }
+    g2.visible = false; g.add(g2);
+    const g3 = new THREE.Group();
+    cyl(g3, 1.45, 1.5, 1.15, 12, wallMatFor(i), 0, 0.6, 0);
+    const rf = shadow(new THREE.Mesh(new THREE.ConeGeometry(1.98, 1.25, 12), roofMatFor(i)));
+    rf.position.y = 1.58; g3.add(rf);
+    g3.visible = false; g.add(g3);
+    plotVis[p.id] = { stakes, g1, g2, g3 };
+  });
+  function wallMatFor(i) { return mat(PLOT_STYLES[i % 3][0], 0.96); }
+  function roofMatFor(i) { return mat(PLOT_STYLES[i % 3][1], 0.97); }
+
+  function plotStage(plotId, stage) {
+    const p = VILLAGE.plots.find((x) => x.id === plotId);
+    const v = plotVis[plotId];
+    if (!p || !v) return;
+    p.sessions = Math.max(p.sessions, stage);
+    if (stage >= 1 && !p.solid) {
+      p.solid = true;
+      const o = { x: p.x, z: p.z, r: HUT_KEEPOUT, hut: true, village: true, plot: true };
+      world.obstacles.push(o);
+      if (world.walkObstacles) world.walkObstacles.push(o);
+    }
+    v.g1.visible = stage >= 1 && stage < 3;
+    v.g2.visible = stage >= 2 && stage < 3;
+    v.g3.visible = stage >= 3 && !p.built;
+  }
+  /** Turn a plot's finished building site into a real cottage (returns the new hut). */
+  function addHutFromPlot(plotId) {
+    const p = VILLAGE.plots.find((x) => x.id === plotId);
+    if (!p) return null;
+    const i = VILLAGE.plots.indexOf(p);
+    const spec = {
+      id: 'hut-' + p.id, name: '', role: '', model: 'Rogue', tint: [1, 1, 1], h: 1.2,
+      x: p.x, z: p.z, yaw: p.yaw, dx: p.dx, dz: p.dz,
+      wall: PLOT_STYLES[i % 3][0], roof: PLOT_STYLES[i % 3][1],
+    };
+    const h = addHut(spec);
+    if (!p.solid) {
+      p.solid = true;
+      const o = { x: p.x, z: p.z, r: HUT_KEEPOUT, hut: true, village: true, plot: true };
+      world.obstacles.push(o);
+      if (world.walkObstacles) world.walkObstacles.push(o);
+    }
+    p.built = true; p.sessions = 3; p.hutId = h.id;
+    const v = plotVis[plotId];
+    if (v) { v.stakes.visible = false; v.g1.visible = false; v.g2.visible = false; v.g3.visible = false; }
+    return h;
+  }
+  function snapshotRuntimeHuts() {
+    return huts.slice(VILLAGE.huts.length).map((h) => ({ id: h.id, x: h.x, z: h.z, yaw: h.yaw, dx: h.dx, dz: h.dz, wall: h.wall, roof: h.roof }));
+  }
+  function snapshotHutsMeta() {
+    return huts.map((h) => ({ id: h.id, landlordId: h.landlordId || null, tenantId: h.tenantId || null, finishedAt: h.finishedAt || 0 }));
+  }
+  function restoreHuts(runtime = [], meta = null) {
+    for (const r of runtime || []) {
+      if (huts.some((h) => h.id === r.id)) continue;
+      addHut({ id: r.id, name: '', role: '', model: 'Rogue', tint: [1, 1, 1], h: 1.2, x: r.x, z: r.z, yaw: r.yaw, dx: r.dx, dz: r.dz, wall: r.wall, roof: r.roof });
+    }
+    if (Array.isArray(meta)) {
+      for (const m of meta) {
+        const h = huts.find((x) => x.id === m.id);
+        if (h) { if (m.landlordId) h.landlordId = m.landlordId; if (m.tenantId) h.tenantId = m.tenantId; h.finishedAt = m.finishedAt || 0; }
+      }
+    }
+    for (const h of huts) if (h.runtime) ensureHutObstacle(h);
+    // plots already built are represented by their runtime huts
+    for (const p of VILLAGE.plots) {
+      if (huts.some((h) => h.id === 'hut-' + p.id)) { p.built = true; p.sessions = 3; p.hutId = 'hut-' + p.id; p.solid = true; const v = plotVis[p.id]; if (v) { v.stakes.visible = false; v.g1.visible = false; v.g2.visible = false; v.g3.visible = false; } }
+    }
+  }
+  function snapshotPlots() {
+    return VILLAGE.plots.map((p) => ({ id: p.id, claimedBy: p.claimedBy, sessions: p.sessions, built: p.built, solid: p.solid }));
+  }
+  function restorePlots(saved = []) {
+    for (const sv of saved || []) {
+      const p = VILLAGE.plots.find((x) => x.id === sv.id);
+      if (!p) continue;
+      p.claimedBy = sv.claimedBy || null;
+      if (!p.built && sv.sessions > 0) plotStage(p.id, Math.min(2, sv.sessions));
+    }
+  }
+
   let time = 0;
   /** Night glow: window panes, hearth light and the flickering flames. */
   function update(dt, night = 0) {
@@ -593,5 +754,6 @@ export function createVillage({ world, scene }) {
   }
   const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-  return { root, huts, fire, fireLight, well, spots, pulpitSpots, obstacles, update, shop, sheds, buildShed, setShedBuilt, snapshotSheds, restoreSheds };
+  return { root, huts, fire, fireLight, well, spots, pulpitSpots, obstacles, update, shop, sheds, buildShed, setShedBuilt, snapshotSheds, restoreSheds,
+    plots: VILLAGE.plots, addHut, addHutFromPlot, plotStage, snapshotRuntimeHuts, snapshotHutsMeta, restoreHuts, snapshotPlots, restorePlots };
 }

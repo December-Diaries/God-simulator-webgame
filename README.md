@@ -359,9 +359,13 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 ### The village & its people (`src/village.js`, `src/npc.js`)
 
 A worn footpath leaves the clearing's west side and climbs gently to a green in the woods,
-~28 m from the idol. Five thatched cottages stand around a campfire and a roofed well, with
-ten reserved shed/coop plots tucked behind the cottages and the **village shop** (Orrin and
-Mara's stall) on the east side of the green. The rota of villagers:
+~28 m from the idol. **Seven thatched cottages** stand around a campfire and a roofed well
+(every villager — including the shopkeepers — has their own assigned hut and goes inside at
+night; a few sometimes stay out at the campfire). All construction keeps clear space from
+existing buildings, door-front routes and the footpath: 14 shed/coop plots sit out behind
+the cottages, the **village shop** has a clearing of its own south-east of the green
+(Orrin and Mara keep it in two shifts), and **three reserve plots** wait for new cottages.
+Each villager:
 
 | Cottage | Villager | Role | Rig |
 | --- | --- | --- | --- |
@@ -422,6 +426,16 @@ within ~2.5 m of the nearest non-believer and preach for 8 s. Three pulses (2.4 
 at 45%. Followers can also decide to preach **on their own** (a timer every ~42–88 s when
 a non-believer is within 16 m), and converted villagers do this naturally around the green
 — so the faith spreads by itself, slowly, while the god's nudges steer where.
+
+**New cottages, tenants & rent.** Once a villager has put by **20 coins** and **6 logs**
+(their own pile, neighbours' loans, or logs you fell in the clearing) they plan a rental
+cottage on a free reserve plot. Building takes time: three work sessions of ~4 s, each
+followed by a ~20 s rest, only in dry daylight, with the frame, walls and roof rising stage
+by stage. When it is finished a **newcomer** (Rowan, Hazel, Finn, Ivy, Milo, Poppy…) arrives
+to rent it, lives there like any other villager (own hut, fireside evenings, animals,
+conversion possible) and pays **3 coins rent** to the landlord each morning. A tenant never
+builds another cottage; a landlord with coins to spare can. New huts, tenants, plots and all
+economy state save and load.
 
 **Keeping the faith up.** Once converted, villagers stay followers for good, but their
 devotion still drifts down and must be topped up: they pray by their own door (~every
