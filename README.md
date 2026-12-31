@@ -129,11 +129,17 @@ story* pill.
 
 **The god's hand (`src/grab.js`):** in god view, hovering over any follower (Mira or a
 converted villager) shows a `grab` cursor and a soft golden ring on the grass under them.
-Pressing and dragging lifts them ~2 m into the air (`Jump_Idle`, swaying, halo turning,
-facing the camera); they hover under the pointer and follow it across the ground — the
-camera does *not* orbit while you carry them. A press that moves less than 4 px is a
-**click** instead, and opens the follower's inspector. The ring moves to the drop spot:
-released, they fall with gravity, land with a thud and carry on with their day. Dropping
+The hover is re-checked every frame against the pointer's last position: while the
+pointer stays put, the ring follows a walking follower only as long as they remain
+inside the screen-space reach around the cursor — pointer on their chest lets them
+wander about a body's width away, pointer near the edge of the reach lets them take only
+a step before the ring vanishes and the `grab` cursor drops (they can't be picked up from
+there until the pointer finds them again). Pressing and dragging lifts them ~2 m into the
+air (`Jump_Idle`, swaying, halo turning, facing the camera); they hover under the
+pointer and follow it across the ground — the camera does *not* orbit while you carry
+them. A press that moves less than 4 px is a **click** instead, and opens the follower's
+inspector. The ring moves to the drop spot: released, they fall with gravity, land and
+carry on with their day. Dropping
 somewhere solid is refused gently: the drop spot is pushed clear of the idol's plinth,
 trees, rocks, cottages, the hut and the other solid obstacles and clamped to r ≤ 42 (the
 whole walkable valley, including the village). Over water is allowed — they land with a

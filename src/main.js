@@ -1156,6 +1156,7 @@ async function boot() {
   liftRing.rotation.x = -Math.PI / 2;
   liftRing.visible = false;
   liftRing.renderOrder = 3;
+  liftRing.name = 'liftRing';
   scene.add(liftRing);
   const ringState = { hover: null, held: false };
 
@@ -1512,6 +1513,10 @@ async function boot() {
     updatePreachHint();
     updatePlaceHint();
     updateSelectRing();
+    // hover: re-check the follower under the (possibly stationary) cursor every frame,
+    // so the ring follows them while they walk and vanishes once they leave its reach
+    grab.refreshHover();
+    updateLiftRing();
     if (ownerHighlight) {
       const oh = ownerHighlight;
       if (sim.time > oh.until) { ownerHighlight = null; ownerRing.visible = false; }

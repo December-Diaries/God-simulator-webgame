@@ -5,6 +5,11 @@
 //
 // Picking works in screen space (projected chest point + a hit radius that
 // scales with their on-screen size), so it is forgiving on small figures.
+// Hover is re-checked every frame against the last pointer position, so a
+// walking NPC keeps the hover ring only while they stay within that radius of
+// the cursor (the closer the cursor is to them, the farther they can walk);
+// once they step out of it the ring disappears and they can't be picked up
+// from there until the pointer finds them again.
 // While held, the follower hovers a couple of metres above the ground under
 // the pointer; `resolve(x, z)` clamps the spot to somewhere they can stand.
 import * as THREE from 'three';
@@ -19,6 +24,7 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
   let drag = null;      // the target being held
   let pending = null;   // pressed on a follower, not yet moved far enough to be a drag
   let hover = null;     // the target under the pointer
+  let lastPointer = null; // { clientX, clientY } while the pointer is over the stage
   let pointerId = null;
   let groundY = 0;
 
@@ -52,6 +58,22 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
     hover = t;
     dom.classList.toggle('grabbable', !!t && !drag && !pending);
     if (onHover) onHover(t);
+  }
+
+  /**
+   * Re-evaluate hover against the last pointer position. Called every frame by
+   * the game loop: a moving target stays hovered only while it is still inside
+   * the screen-space pick radius around the cursor. The ring itself is moved
+   * by main.js each frame from onHover's target.
+   */
+  function refreshHover() {
+    if (drag || pending) return;
+    if (!enabled() || !lastPointer) {
+      if (hover) setHover(null);
+      return;
+    }
+    const t = pick(lastPointer);
+    if (t !== hover) setHover(t);
   }
 
   function setDragCss() {
@@ -120,10 +142,11 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
     pending = { t, x0: e.clientX, y0: e.clientY, pointerId: e.pointerId, yaw };
     try { dom.setPointerCapture?.(e.pointerId); } catch (err) { /* synthetic events */ }
     try { e.preventDefault(); } catch (err) { /* ignore */ }
-    dom.classList.remove('grabbable'); // pressing: wait to see if it becomes a drag
+    setHover(null); // pressing: hide the ring / grab cursor while we wait to see if it becomes a drag
   }
 
   function onMoveWindow(e) {
+    lastPointer = onStage(e) ? { clientX: e.clientX, clientY: e.clientY } : null;
     if (drag) { moveHeld(e); return; }
     if (pending) {
       if (pending.pointerId !== undefined && e.pointerId !== undefined && e.pointerId !== pending.pointerId) return;
@@ -145,7 +168,9 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
     setHover(null);
   }
 
-  function onUp() {
+  function onUp(e) {
+    // touch / pen have no persistent hover once the finger lifts
+    if (e && e.pointerType && e.pointerType !== 'mouse') lastPointer = null;
     if (pending) {
       const p = pending;
       pending = null;
@@ -168,6 +193,14 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
     if (e.code === 'Escape') { e.preventDefault(); cancel(); }
   }
 
+  dom.addEventListener('pointerleave', () => {
+    lastPointer = null;
+    if (!drag && !pending) setHover(null);
+  });
+  window.addEventListener('blur', () => {
+    lastPointer = null;
+    if (!drag && !pending) setHover(null);
+  });
   window.addEventListener('pointerdown', onDown, true); // capture phase: before the camera rig's orbit starts
   window.addEventListener('pointermove', onMoveWindow);
   window.addEventListener('pointerup', onUp, true);
@@ -176,10 +209,12 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
 
   return {
     wouldGrab,
+    refreshHover,
     get dragging() { return !!drag; },
     get busy() { return !!drag || !!pending; },
     get active() { return drag; },
     get hovering() { return !!hover; },
+    get hovered() { return hover; },
     cancel,
   };
 }
