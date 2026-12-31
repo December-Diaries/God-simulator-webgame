@@ -53,7 +53,7 @@ for (let i = 0; i < 8; i++) PROBE_DIRS.push([Math.cos((i / 8) * Math.PI * 2), Ma
 // tighter ring under the toes, used to feel the next step / tier before the centre reaches it
 const TOE_R = 0.17;
 
-export async function loadAvatar({ world, scene, camera, dom, sound, idolField = null, others = [] }) {
+export async function loadAvatar({ world, scene, camera, dom, idolField = null, others = [] }) {
   const loader = new GLTFLoader();
   const gltf = await loader.loadAsync(MODEL_URL);
   const root = gltf.scene;
@@ -423,7 +423,6 @@ export async function loadAvatar({ world, scene, camera, dom, sound, idolField =
     state.onStone = state.grounded && Math.abs(feet - terrainAt(pos.x, pos.z)) > 0.05;
     if (landed && state.active) {
       state.stepDist = 0;
-      sound.footstep(true, 0.9);
     }
 
     state.yaw = dampAngle(state.yaw, state.targetYaw, moving ? TURN_RATE : 6, dt);
@@ -441,14 +440,11 @@ export async function loadAvatar({ world, scene, camera, dom, sound, idolField =
       }
     }
 
-    // --- footsteps (distance-based so they follow actual ground covered) ---
+    // --- stride counter (kept for the walk cycle; footsteps themselves are silent now) ---
     if (state.active && state.grounded && state.speed > 0.35 && moved > 0.0005) {
       state.stepDist += moved;
       const stride = state.running ? STRIDE_RUN : STRIDE_WALK;
-      if (state.stepDist >= stride) {
-        state.stepDist -= stride;
-        sound.footstep(state.running, state.running ? 1.0 : 0.8);
-      }
+      if (state.stepDist >= stride) state.stepDist -= stride;
     }
 
     // --- camera ---

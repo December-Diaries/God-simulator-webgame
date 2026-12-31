@@ -148,7 +148,7 @@ async function boot() {
   setStatus('settling the clearing');
   const homestead = createHomestead({
     world, scene,
-    onLogLand: (log) => { sound.thunk(0.9); assignLogOwner(log); },
+    onLogLand: (log) => { assignLogOwner(log); },
   });
 
   setStatus('raising the village');
@@ -160,16 +160,13 @@ async function boot() {
     asFollower: !WANT_CUTSCENE, start: PRAY_SPOT,
   });
   follower.group.visible = !WANT_CUTSCENE;
+  // Sound: bells / the god's voice only (ambience lives in audio.js)
   follower.onEvent = (name, data) => {
-    if (name === 'pickup') sound.thunk(0.5);
-    else if (name === 'deposit') {
-      sound.thunk(0.8);
+    if (name === 'deposit') {
       if (data && data.complete) { sound.chime(4, 0.42, 0, 0.85); sound.chime(6, 0.36, 0.15, 0.9); }
       else sound.chime(2, 0.28, 0, 0.7);
-    } else if (name === 'eat') { sound.bleat(0.55); sound.chime(5, 0.26, 0, 0.8); }
+    } else if (name === 'eat') { sound.chime(5, 0.26, 0, 0.8); }
     else if (name === 'pray') sound.chime(6, 0.32, 0, 0.85);
-    else if (name === 'drop') sound.thunk(0.5);
-    else if (name === 'splash') sound.splash(1);
     else if (name === 'prayStart') {
       sound.chime(3, 0.26, 0, 0.7);
       npcs.witnessPrayer(follower.pos.x, follower.pos.z, 9, follower);
@@ -179,20 +176,10 @@ async function boot() {
     }
   };
 
+  // (Animal calls were removed from the soundscape — only ambience and bells/god voices remain.)
   const cattle = await loadCattle({
     world, scene,
     stayOutOf: [{ x: homestead.site.x, z: homestead.site.z, r: 1.6 }],
-    onCall: (g, why) => {
-      if (why === 'tend') return;
-      if (g.cfg.sound === 'moo') { sound.moo(0.85); sound.chime(5, 0.22, 0, 0.6); }
-      else if (g.cfg.sound === 'cluck') sound.cluck(0.9);
-      else sound.bleat(0.6);
-    },
-    onSpawn: (g) => {
-      if (g.cfg.sound === 'moo') sound.moo(0.95);
-      else if (g.cfg.sound === 'cluck') sound.cluck(0.95);
-      else sound.bleat(0.85);
-    },
   });
 
   setStatus('waking the neighbours');
@@ -216,8 +203,7 @@ async function boot() {
     } else if (name === 'tenant') {
       queueToast('A newcomer arrives', `${data.npc.name}, a ${data.npc.role}, rents ${data.landlord ? data.landlord.name + "'s" : 'a'} new cottage`, 'A new home in the village — rent is paid each morning.');
       sound.chime(5, 0.34, 0, 0.7);
-    } else if (name === 'drop') sound.thunk(0.5);
-    else if (name === 'splash') sound.splash(1);
+    }
   };
 
   // ---------------- camera, post, audio ----------------
@@ -915,7 +901,6 @@ async function boot() {
     const g = cattle.nearestAny ? cattle.nearestAny(ax, az, 2.3) : null;
     if (g) {
       cattle.pet(g);
-      sound.bleat(0.5);
       flashPreach(`You stroke the ${g.kindName || 'goat'} — it leans into your hand`, false);
       return true;
     }

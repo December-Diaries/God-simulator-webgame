@@ -4,24 +4,23 @@
 //   destination ◄─ compressor ◄─ master (volume / mute)
 //                                  ▲
 //   buses (one GainNode each, all feeding master):
-//     pad      — the only continuous sound: a very soft warm chord drone
-//     birds    — daytime songbirds, sparse one-shots
-//     crickets — night chirps, sparse one-shots
-//     chimes   — FM bells (prayers, milestones)
-//     voices   — animal calls: bleat, cluck, moo
-//     fx       — thunk, splash, footsteps, raindrops, thunder
-//     swell    — the idol waking
-//     weather  — rain hiss + storm rumble while a weather power is active
+//     pad       — the only continuous sound: a very soft warm chord drone (ambience)
+//     birds     — daytime songbirds, sparse one-shots (ambience)
+//     crickets  — night chirps, sparse one-shots (ambience)
+//     weather   — rain hiss + storm rumble, ONLY while a weather power is active (ambience)
+//     weatherFx — raindrop taps and rolling thunder, weather only (ambience)
+//     chimes    — FM bells: prayers, milestones, the god's voice (bells / god)
+//     swell     — the idol waking (the god's voice)
 //
-// Rain and storm noise beds are created and started ONLY while that weather is
-// actually active, and stopped again when the sky clears. There is no river,
-// no wind and no leaf noise anywhere in this file.
+// That is the whole soundscape: ambience + bells/god voices. There are no
+// animal calls, no footsteps, no log thunks and no splash effects. Rain and
+// storm noise beds are created and started ONLY while that weather is actually
+// active, and stopped again when the sky clears. There is no river, no wind
+// and no leaf noise anywhere in this file.
 //
-// Public API (used by main.js / avatar.js, all safe to call before start()):
+// Public API (used by main.js, all safe to call before start()):
 //   start()  update(dt, time)  setMuted(bool)  setNight(0..1)  setWeather(rain, storm)
-//   chime(pitchIndex, level, pan, bright)  swell()
-//   bleat(strength)  cluck(strength)  moo(strength)
-//   thunk(strength)  splash(strength)  footstep(running, level)  thunder(strength, delay)
+//   chime(pitchIndex, level, pan, bright)  swell()  thunder(strength, delay)
 //   describe()  — snapshot of mixer gains for debugging / tests
 
 const PENTA = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]; // D major pentatonic
@@ -42,10 +41,9 @@ export const MIX = {
   birds: 0.55,
   crickets: 0.60,
   chimes: 0.55,
-  voices: 0.70,
-  fx: 0.65,
   swell: 0.55,
   weather: 0.16,       // rain / storm beds (silent unless that weather is cast)
+  weatherFx: 0.60,     // raindrop taps + thunder
   reverbReturn: 0.32,
 };
 
@@ -134,11 +132,10 @@ export class Soundscape {
     const padBus = bus('pad', MIX.pad);
     bus('birds', MIX.birds);
     bus('crickets', MIX.crickets);
-    bus('chimes', MIX.chimes);
-    bus('voices', MIX.voices);
-    bus('fx', MIX.fx);
-    bus('swell', MIX.swell);
     bus('weather', MIX.weather);
+    bus('weatherFx', MIX.weatherFx);
+    bus('chimes', MIX.chimes);
+    bus('swell', MIX.swell);
 
     // ---- shared pink-noise buffer (one-shots + weather beds; normalised to ±1) ----
     this.noiseBuf = this._noiseBuffer(5.0);
@@ -452,7 +449,7 @@ export class Soundscape {
     g.gain.exponentialRampToValueAtTime(peak, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04 + Math.random() * 0.03);
     src.connect(bp); bp.connect(g);
-    this._connectOut(g, 'fx', Math.random() * 1.8 - 0.9, 0.25);
+    this._connectOut(g, 'weatherFx', Math.random() * 1.8 - 0.9, 0.25);
     src.start(t, Math.random() * 4, 0.1);
     setTimeout(() => { try { g.disconnect(); } catch (e) { /* gone */ } }, 260);
   }
@@ -606,7 +603,7 @@ export class Soundscape {
     g.gain.exponentialRampToValueAtTime(0.09 * strength, t + 0.4);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
     src.connect(lp); lp.connect(g);
-    this._connectOut(g, 'fx', pan, 0.25);
+    this._connectOut(g, 'weatherFx', pan, 0.25);
     src.start(t, Math.random() * 3, 3.0);
 
     const csrc = ctx.createBufferSource();
@@ -618,209 +615,10 @@ export class Soundscape {
     cg.gain.exponentialRampToValueAtTime(0.09 * strength, t + 0.012);
     cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
     csrc.connect(bp); bp.connect(cg);
-    this._connectOut(cg, 'fx', pan, 0.2);
+    this._connectOut(cg, 'weatherFx', pan, 0.2);
     csrc.start(t, Math.random() * 3, 0.42);
 
     setTimeout(() => { try { g.disconnect(); cg.disconnect(); } catch (e) { /* gone */ } }, 3400);
-  }
-
-  // =========================================================================
-  //  One-shots — animal voices
-  // =========================================================================
-
-  /** A goat kid's bleat: a bright, vibrato "meh-eh-eh". */
-  bleat(strength = 1) {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.02;
-    const out = ctx.createGain();
-    const dur = 0.5 + Math.random() * 0.18;
-    out.gain.setValueAtTime(0.0001, t);
-    out.gain.linearRampToValueAtTime(0.06 * strength, t + 0.05);
-    out.gain.setValueAtTime(0.055 * strength, t + dur * 0.6);
-    out.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.12);
-
-    const vib = ctx.createOscillator();
-    vib.frequency.value = 6.4 + Math.random() * 2;
-    const vibG = ctx.createGain();
-    vibG.gain.value = 15;
-    vib.connect(vibG);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'bandpass'; lp.frequency.value = 1150; lp.Q.value = 1.2;
-    const base = 340 + Math.random() * 70;
-    for (const [f0, f1, g] of [[base, base * 0.76, 1.0], [base * 2.0, base * 1.55, 0.3], [base * 0.5, base * 0.42, 0.45]]) {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(f0 * 1.08, t);
-      o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-      vibG.connect(o.frequency);
-      const og = ctx.createGain();
-      og.gain.value = g;
-      o.connect(og); og.connect(lp);
-      o.start(t); o.stop(t + dur + 0.15);
-    }
-    vib.start(t); vib.stop(t + dur + 0.2);
-    lp.connect(out);
-    this._connectOut(out, 'voices', Math.random() * 1.2 - 0.6, 0.12);
-    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, 1400);
-  }
-
-  /** A chicken's bright, clipped clucks. */
-  cluck(strength = 1) {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.02;
-    const out = ctx.createGain();
-    out.gain.value = 0.5 * strength;
-    this._connectOut(out, 'voices', Math.random() * 1.2 - 0.6, 0.08);
-    const n = 2 + (Math.random() < 0.5 ? 1 : 0);
-    for (let i = 0; i < n; i++) {
-      const t0 = t + i * (0.115 + Math.random() * 0.03);
-      const o = ctx.createOscillator();
-      o.type = 'square';
-      const base = 720 + Math.random() * 120;
-      o.frequency.setValueAtTime(base * 0.7, t0);
-      o.frequency.exponentialRampToValueAtTime(base * 1.25, t0 + 0.03);
-      o.frequency.exponentialRampToValueAtTime(base * 0.6, t0 + 0.09);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 1.6;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.05 * strength, t0 + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.1);
-      o.connect(bp); bp.connect(g); g.connect(out);
-      o.start(t0); o.stop(t0 + 0.14);
-    }
-    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, 1200);
-  }
-
-  /** A cow's low, gentle moo. */
-  moo(strength = 1) {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.02;
-    const dur = 0.75 + Math.random() * 0.2;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 620; lp.Q.value = 2;
-    const out = ctx.createGain();
-    out.gain.setValueAtTime(0.0001, t);
-    out.gain.linearRampToValueAtTime(0.08 * strength, t + 0.12);
-    out.gain.setValueAtTime(0.07 * strength, t + dur * 0.6);
-    out.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.2);
-    const base = 148 + Math.random() * 16;
-    for (const [mul, lvl] of [[1, 1], [2, 0.35], [0.5, 0.5]]) {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(base * mul * 0.86, t);
-      o.frequency.exponentialRampToValueAtTime(base * mul * 1.08, t + 0.22);
-      o.frequency.exponentialRampToValueAtTime(base * mul * 0.72, t + dur);
-      const g = ctx.createGain();
-      g.gain.value = lvl;
-      o.connect(g); g.connect(lp);
-      o.start(t); o.stop(t + dur + 0.25);
-    }
-    lp.connect(out);
-    this._connectOut(out, 'voices', Math.random() * 1.2 - 0.6, 0.1);
-    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, 1800);
-  }
-
-  // =========================================================================
-  //  One-shots — physical / UI
-  // =========================================================================
-
-  /** A heavy log thumping into the grass. */
-  thunk(strength = 1) {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.01;
-    // low body
-    const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(128, t);
-    o.frequency.exponentialRampToValueAtTime(52, t + 0.16);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.2 * strength, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-    o.connect(g);
-    this._connectOut(g, 'fx', 0, 0.05);
-    o.start(t); o.stop(t + 0.3);
-    // grassy noise puff
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    src.playbackRate.value = 0.8;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 1.4;
-    const ng = ctx.createGain();
-    ng.gain.setValueAtTime(0.0001, t);
-    ng.gain.exponentialRampToValueAtTime(0.11 * strength, t + 0.008);
-    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    src.connect(bp); bp.connect(ng);
-    this._connectOut(ng, 'fx', 0, 0.05);
-    src.start(t, Math.random() * 3, 0.12);
-    setTimeout(() => { try { g.disconnect(); ng.disconnect(); } catch (e) { /* gone */ } }, 500);
-  }
-
-  /** Falling into the river: a bright splash and a scatter of droplets (one-shot, never a bed). */
-  splash(strength = 1) {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.02;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf; src.playbackRate.value = 1.2;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1500, t);
-    bp.frequency.exponentialRampToValueAtTime(420, t + 0.45);
-    bp.Q.value = 0.7;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.2 * strength, t + 0.03);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
-    src.connect(bp); bp.connect(g);
-    this._connectOut(g, 'fx', 0, 0.2);
-    src.start(t, Math.random() * 4, 0.7);
-    for (let i = 0; i < 4; i++) this._drip(t + 0.12 + Math.random() * 0.4, 0.8 * strength);
-    setTimeout(() => { try { g.disconnect(); } catch (e) { /* gone */ } }, 900);
-  }
-
-  /** Soft grass footfall: a tiny band-passed puff with a low thud. */
-  footstep(running = false, level = 1) {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.008;
-    const dur = running ? 0.11 : 0.085;
-    const peak = (running ? 0.075 : 0.05) * (Number.isFinite(+level) ? +level : 1);
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    src.playbackRate.value = running ? 1.35 + Math.random() * 0.4 : 0.95 + Math.random() * 0.3;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = running ? 820 + Math.random() * 320 : 560 + Math.random() * 240;
-    bp.Q.value = 0.8;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass'; hp.frequency.value = 140;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + 0.014);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(bp); bp.connect(hp); hp.connect(g);
-    this._connectOut(g, 'fx', 0, 0);
-    src.start(t, Math.random() * 4.5, dur + 0.04);
-
-    const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(running ? 92 : 76, t);
-    o.frequency.exponentialRampToValueAtTime(46, t + dur);
-    const og = ctx.createGain();
-    og.gain.setValueAtTime(0.0001, t);
-    og.gain.exponentialRampToValueAtTime(peak * 1.1, t + 0.016);
-    og.gain.exponentialRampToValueAtTime(0.0001, t + dur * 1.1);
-    o.connect(og);
-    this._connectOut(og, 'fx', 0, 0);
-    o.start(t); o.stop(t + dur + 0.06);
-    setTimeout(() => { try { g.disconnect(); og.disconnect(); } catch (e) { /* gone */ } }, 500);
   }
 
   // =========================================================================

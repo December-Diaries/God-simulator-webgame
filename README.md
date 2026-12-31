@@ -294,8 +294,7 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   them. Logs stay where they land and are saved with the valley (owner included).
 - **Spawn Animals (5–10, 12 s, picker)** — Goat (tier I, 7 pts), Chicken (tier III, 5 pts),
   Cow (tier V, 10 pts), placed where you choose. Models are Mint's animated brown goat kid,
-  white leghorn chicken and dairy cow (Idle / LookAround / Walk / Eat / Call / Jump …), with
-  bleats, clucks and moos. Goats and cows give **milk** (1 and 2 per milking, ~36 s / 46 s);
+  white leghorn chicken and dairy cow (Idle / LookAround / Walk / Eat / Call / Jump …). Goats and cows give **milk** (1 and 2 per milking, ~36 s / 46 s);
   chickens lay **eggs** (~28 s). In rain or after dusk an animal with a shelter sleeps
   inside and wakes at dawn.
 - **Ownership** — whoever is within **sight range** (9 m) of the drop — the nearest of the
@@ -381,7 +380,7 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   06:21 (`DAWN_TOD`); the old golden-hour look is `?tod=16.81`.
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
   god view ↔ walking; `WASD` camera-relative, `Shift` run, `Space` hop, follow camera with
-  drag/zoom/auto-align, grass footsteps, HUD pill and cream flash. Collides with the idol's
+  drag/zoom/auto-align, HUD pill and cream flash. Collides with the idol's
   height field, rocks/trees, the hut, the follower and every goat.
   **The idol's hitbox is its own sculpture**: a 3.5 cm top-down height field (158×158)
   rasterised from the idol's triangles below 2.45 m (`src/heightfield.js`). The pilgrim can
@@ -391,18 +390,21 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   The pilgrim collides with the follower, cows-ignored stones and the finished hut, and the
   follower routes around the pilgrim.
 - **Audio** — rebuilt from scratch as a small explicit mixer in `src/audio.js`
-  (`Soundscape`), 100 % procedural WebAudio with no audio files. `master` (volume 0.8,
-  muteable) → gentle compressor → speakers, fed by one `GainNode` bus per layer:
-  **pad** (the only continuous sound — a very soft 4-voice chord drone at mix level 0.075,
-  ~−34 dBFS RMS, with a faint D6 shimmer that opens as prayer rises and a slow chord drift
-  every 11 s), **birds** (daytime only, sparse sine phrases), **crickets** (night only),
-  **chimes** (FM pentatonic bells), **voices** (goat bleat, chicken cluck, cow moo), **fx**
-  (log thunk, river splash one-shot, footstep, raindrop taps, thunder), **swell** (idol
-  waking) and **weather** (rain hiss + storm rumble). Rain/storm noise beds are created
-  and started **only while** that weather is active and stopped again when the sky clears —
-  in clear weather the only running sources are the pad oscillators. No river, wind or
-  leaf noise exists anywhere in the file. Fixed levels live in the exported `MIX` table;
-  `sound.describe()` returns a snapshot of every bus / weather-bed gain for debugging.
+  (`Soundscape`) and kept to just **ambience + bells / the god's voice**, 100 % procedural
+  WebAudio with no audio files. `master` (volume 0.8, muteable) → gentle compressor →
+  speakers, fed by one `GainNode` bus per layer:
+  - **Ambience:** **pad** (the only continuous sound — a very soft 4-voice chord drone at
+    mix level 0.075, ~−34 dBFS RMS, with a faint D6 shimmer that opens as prayer rises and
+    a slow chord drift every 11 s), **birds** (daytime only, sparse sine phrases),
+    **crickets** (night only), **weather** (rain hiss + storm rumble) and **weatherFx**
+    (raindrop taps + rolling thunder). Rain/storm beds are created and started **only
+    while** that weather is active and stopped again when the sky clears — in clear
+    weather the only running sources are the pad oscillators.
+  - **Bells / god's voice:** **chimes** (FM pentatonic bells) and **swell** (the idol waking).
+  - **Removed on purpose:** animal calls (bleat / cluck / moo), footsteps, log thunks and
+    the splash effect. No river, wind or leaf noise exists anywhere in the file.
+  Fixed levels live in the exported `MIX` table; `sound.describe()` returns a snapshot of
+  every bus / weather-bed gain for debugging.
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.
