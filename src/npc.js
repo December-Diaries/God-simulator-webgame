@@ -1828,6 +1828,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       const wx = env ? env.wx : null;
       if (wx && (wx.rain > 0.3 || wx.storm > 0.15) && !S.sheltered) out.push('Wants shelter from the rain');
       if (env && env.night > 0.5 && !(S.act && S.act.type === 'sleep')) out.push('Wants a warm bed');
+      if (S.isFollower && S.devotion < 0.45) {
+        out.push('Devotion is low — a sign of your favour would warm it (fulfil a whim, a miracle, or let them pray)');
+      }
       if (S.isFollower && S.devotion >= 0.45 && env && env.npcs && env.npcs.nonFollowerCount() > 0) {
         out.push(S.devotion >= PREACH_MIN_DEVOTION ? 'Someone to hear them preach' : 'More devotion before they can preach');
       }

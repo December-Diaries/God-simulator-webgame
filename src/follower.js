@@ -961,7 +961,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       }
       if (wet && home && home.built && !S.sheltered) wants.push('to stay dry under the roof');
       if (env.night > 0.5 && home && home.built && !(S.act && S.act.type === 'sleep')) wants.push('a warm bed');
-      if (S.devotion < 0.45) wants.push('a sign of your favour');
+      if (S.devotion < 0.45) wants.push('Devotion is low — a sign of your favour would warm it (fulfil a whim, a miracle, or let them pray)');
       if (S.isFollower && S.devotion >= 0.45 && envNpcs && envNpcs.nonFollowerCount() > 0) {
         wants.push(S.devotion >= PREACH_MIN_DEVOTION ? 'someone to hear them preach' : 'more devotion before they can preach');
       }
