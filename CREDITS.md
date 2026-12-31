@@ -84,3 +84,12 @@ The day/night cycle, constellation of stars, moon, fireflies and the idol's coll
 height field are likewise generated at runtime (no third-party textures or data), as are
 the river (carved terrain, ribbon mesh and its flowing-water shader), the enlarged valley,
 the forest, bushes, village buildings and all other environment geometry.
+
+## Music
+
+- **"turning pages" — golden guild arcade** (supplied file
+  `turning_pages-golden-guild-arcade-610695.mp3`) — background music, supplied by the
+  project owner. The game plays `public/audio/turning-pages-loop.mp3`, a loop edit made
+  from the first 10 seconds (0:00–0:10) and 1:55 to the end of the supplied track, joined
+  with a 0.8 s crossfade. Confirm the licence/redistribution terms with the original
+  source before publishing.

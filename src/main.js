@@ -160,23 +160,16 @@ async function boot() {
     asFollower: !WANT_CUTSCENE, start: PRAY_SPOT,
   });
   follower.group.visible = !WANT_CUTSCENE;
-  // Sound: bells / the god's voice only (ambience lives in audio.js)
+  // Sound is the background music only; follower events just notify the village
   follower.onEvent = (name, data) => {
-    if (name === 'deposit') {
-      if (data && data.complete) { sound.chime(4, 0.42, 0, 0.85); sound.chime(6, 0.36, 0.15, 0.9); }
-      else sound.chime(2, 0.28, 0, 0.7);
-    } else if (name === 'eat') { sound.chime(5, 0.26, 0, 0.8); }
-    else if (name === 'pray') sound.chime(6, 0.32, 0, 0.85);
-    else if (name === 'prayStart') {
-      sound.chime(3, 0.26, 0, 0.7);
+    if (name === 'prayStart') {
       npcs.witnessPrayer(follower.pos.x, follower.pos.z, 9, follower);
     } else if (name === 'sermon') {
       npcs.hearSermon(follower, data.x, data.z, undefined, data.pulse || 0);
-      sound.chime(3, 0.2, 0, 0.45);
     }
   };
 
-  // (Animal calls were removed from the soundscape — only ambience and bells/god voices remain.)
+  // (All sound effects were removed — only the background music plays.)
   const cattle = await loadCattle({
     world, scene,
     stayOutOf: [{ x: homestead.site.x, z: homestead.site.z, r: 1.6 }],
@@ -189,20 +182,17 @@ async function boot() {
   npcs.onEvent = (name, data) => {
     if (name === 'convert') {
       queueToast('A new follower', `${data.name} joins the faith`, `${data.role} · the halo finds them · Faith grows`);
-      sound.chime(7, 0.46, -0.1, 0.95); sound.chime(8, 0.4, 0.15, 0.95);
       updateGuidance();
     } else if (name === 'sermon') {
       npcs.hearSermon(data.preacher, data.x, data.z, undefined, data.pulse || 0);
-      sound.chime(6, 0.2, 0, 0.5);
     } else if (name === 'pray') {
       npcs.witnessPrayer(data.npc.pos.x, data.npc.pos.z, 7.5, data.npc);
     } else if (name === 'houseStep') {
       if (data.plot) follower.blockNavCircle(data.plot.x, data.plot.z, 2.55);
     } else if (name === 'houseBuilt') {
-      sound.chime(4, 0.38, 0, 0.8); sound.chime(6, 0.3, 0.15, 0.8);
+      // (no cue — music only)
     } else if (name === 'tenant') {
       queueToast('A newcomer arrives', `${data.npc.name}, a ${data.npc.role}, rents ${data.landlord ? data.landlord.name + "'s" : 'a'} new cottage`, 'A new home in the village — rent is paid each morning.');
-      sound.chime(5, 0.34, 0, 0.7);
     }
   };
 
@@ -235,7 +225,7 @@ async function boot() {
   let muted = false;
 
   // the player's golden pilgrim (the god's own avatar body; hidden during the story)
-  const avatar = await loadAvatar({ world, scene, camera, dom: stage, sound, idolField: idol.collision, others: () => [follower, ...npcs.blockers, ...cattle.blockerList] });
+  const avatar = await loadAvatar({ world, scene, camera, dom: stage, idolField: idol.collision, others: () => [follower, ...npcs.blockers, ...cattle.blockerList] });
   follower.setBlockers([avatar.blocker, ...npcs.blockers]);
   avatar.group.visible = !WANT_CUTSCENE;
 
@@ -262,19 +252,10 @@ async function boot() {
   // ---------------- the opening cutscene ----------------
   const cutscene = createCutscene({ camera, rig, follower, home: HOME });
   cutscene.onEvent = (name) => {
-    if (name === 'arrive') {
-      sound.chime(4, 0.26, 0, 0.6);
-    } else if (name === 'awaken') {
+    if (name === 'awaken') {
       if (flashEl) {
         flashEl.classList.remove('on'); void flashEl.offsetWidth; flashEl.classList.add('on');
       }
-      sound.swell();
-      sound.chime(0, 0.5, 0, 0.7);
-      sound.chime(2, 0.45, -0.2, 0.8);
-      sound.chime(4, 0.4, 0.2, 0.9);
-    } else if (name === 'mark') {
-      sound.chime(7, 0.48, -0.1, 1.0);
-      sound.chime(8, 0.42, 0.15, 1.0);
     } else if (name === 'end') {
       finishCutscene();
     }
@@ -362,7 +343,6 @@ async function boot() {
     const list = faith.takePending();
     for (const t of list) {
       queueToast(`Faith ${t.roman}`, t.name, t.unlocks.length ? `${t.line} — unlocked` : t.line);
-      t.unlocks.forEach((k, i) => setTimeout(() => sound.chime(3 + i, 0.42, 0, 0.9), 150 + i * 160));
     }
     return list.length;
   }
@@ -474,7 +454,6 @@ async function boot() {
     cattle.setOwner(g, owner.id, owner.name, yard);
     if (owner.claimAnimal) owner.claimAnimal(g, near);
     highlightKeeper(owner);
-    sound.chime(5, loud ? 0.28 : 0.15, 0, loud ? 0.6 : 0.45);
     return true;
   }
 
@@ -586,7 +565,6 @@ async function boot() {
     if (spot) { placing.x = spot.x; placing.z = spot.z; placing.ready = true; placeGhost(spot.x, spot.z, spot.groundY); }
     updatePlaceHint(true);
     updatePowersHud();
-    sound.chime(3, 0.16, 0, 0.4);
     return true;
   }
   function cancelPlacement() {
@@ -692,7 +670,6 @@ async function boot() {
     syncAnimalButton();
     closeAnimalMenu();
     updatePowersHud();
-    sound.chime(4, 0.2, 0, 0.45);
     flashPreach(`Spawn Animals will now bring a ${a.name.toLowerCase()} (${a.cost} pts)`, false);
     return true;
   }
@@ -775,21 +752,16 @@ async function boot() {
     }
     if (key === 'timber') {
       homestead.spawnLogs(3, [{ x: follower.pos.x, z: follower.pos.z, r: 0.9 }], at ? { x: at.x, z: at.z } : null);
-      sound.chime(2, 0.34, 0.1, 0.55);
     } else if (key === 'cattle') {
       spawnAnimalAt(chk.animalKey, at ? at.x : NaN, at ? at.z : NaN);
-      sound.chime(4, 0.34, 0.15, 0.7);
     } else if (key === 'rain') {
       weather.cast('rain');
       follower.devotion = clamp(follower.devotion + 0.01, 0, 1);
-      sound.chime(3, 0.42, 0, 0.7); sound.chime(4, 0.32, 0.15, 0.6);
     } else if (key === 'sunbeam') {
       weather.cast('sunbeam');
       follower.devotion = clamp(follower.devotion + 0.03, 0, 1);
-      sound.chime(5, 0.46, -0.15, 1.0); sound.chime(8, 0.4, 0.2, 1.0);
     } else if (key === 'storm') {
       weather.cast('storm');
-      sound.chime(0, 0.52, 0, 0.5); sound.chime(0, 0.36, -0.25, 0.4);
     }
     // the whole village sees (or feels) the miracle — hearts move toward you
     npcs.onMiracle(key);
@@ -839,7 +811,6 @@ async function boot() {
     rig.setFocus(agent.pos.x, agent.pos.z);
     // if the camera is very far out, come in a little so the follower is easy to see
     if (rig.state.tDist > 21) rig.setView(rig.state.tAz, Math.min(Math.max(rig.state.tEl, 0.3), 0.5), 18);
-    sound.chime(4, 0.22, 0, 0.55);
     return true;
   }
 
@@ -862,7 +833,6 @@ async function boot() {
     const next = list[(i + dir + list.length) % list.length];
     if (next && next !== cur) {
       selectAgent(next);
-      sound.chime(5, 0.16, 0, 0.4);
     }
     return true;
   }
@@ -887,7 +857,6 @@ async function boot() {
     if (bestP) {
       const r = bestP.greet ? bestP.greet(ax, az, sim.time) : { ok: false };
       if (r.ok) {
-        sound.chime(5, 0.2, 0, 0.5);
         flashPreach(bestP.isFollower ? `${bestP.name} smiles and waves back` : `${bestP.name} nods hello${bestP.home && bestP.home.id === 'shop' ? '' : ''}`, false);
       } else if (r.cooling) {
         flashPreach(`${bestP.name} already said hello — give them a moment`, false);
@@ -1133,10 +1102,6 @@ async function boot() {
     if (flash && flashEl) {
       flashEl.classList.remove('on'); void flashEl.offsetWidth; flashEl.classList.add('on');
     }
-    if (!silent) {
-      if (onFoot) { sound.chime(4, 0.42, 0, 0.8); sound.chime(7, 0.3, 0, 0.7); }
-      else sound.chime(2, 0.38, 0, 0.7);
-    }
   }
 
   window.addEventListener('keydown', (e) => {
@@ -1338,7 +1303,6 @@ async function boot() {
     selected = t;
     for (const k of ['name', 'role', 'mood', 'moodLine', 'pct', 'faithNote', 'desires', 'preachNote', 'purse', 'goods']) uiCache[k] = null;
     uiCache.fill = -1; uiCache.canPreach = null;
-    sound.chime(5, 0.2, 0, 0.5);
     updateSelectRing(); updateInspector(); updatePowersHud();
     return true;
   }
@@ -1399,7 +1363,6 @@ async function boot() {
       return false;
     }
     agent.commandPreach();
-    sound.chime(5, 0.26, 0, 0.6);
     if (!fromDrop) flashPreach(`${agent.name} goes to preach to ${ctx.listener.name}`, false);
     return true;
   }
@@ -1415,7 +1378,6 @@ async function boot() {
       return;
     }
     preachNudge = true;
-    sound.chime(3, 0.22, 0, 0.5);
     uiCache.preachHint = null;
     updatePreachHint();
   }
@@ -1428,7 +1390,7 @@ async function boot() {
     onHover: (t) => { ringState.hover = t || null; updateLiftRing(); },
     onGrab: (t) => {
       ringState.held = true; ringState.hover = null; preachNudge = false;
-      updateLiftRing(); sound.chime(5, 0.24, 0, 0.7);
+      updateLiftRing();
       uiCache.preachHint = null; updatePreachHint(); updateInspector();
     },
     onMove: (t, x, z, groundY) => { liftRing.position.set(x, groundY + 0.06, z); liftRing.scale.set(1, 1, 1); updatePreachHint(); },
@@ -1459,7 +1421,6 @@ async function boot() {
     const dim = wx ? wx.rain * 0.05 + wx.storm * 0.05 : 0;
     const glow = wx ? wx.beam * 0.05 : 0;
     renderer.toneMappingExposure = BASE_EXPOSURE * daytime.exposure * (1 - dim + glow);
-    sound.setNight(daytime.night);
     sim.night = daytime.night;
     if (todLabel && todLabel.textContent !== daytime.label) todLabel.textContent = daytime.label;
   }
@@ -1479,7 +1440,6 @@ async function boot() {
         follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle });
         world.update(dt, sim.time, camera);
         idol.update(dt, sim.time, camera, 0, daytime.night, sim.cutAwake);
-        sound.update(dt, sim.time);
         return 0;
       }
     }
@@ -1536,7 +1496,6 @@ async function boot() {
     const praying = follower.praying ? 1 : 0;
     sim.prayer += (praying - sim.prayer) * (1 - Math.exp(-2.2 * dt));
     idol.update(dt, sim.time, camera, sim.prayer, daytime.night, 1);
-    sound.update(dt, sim.time);
     return sim.prayer;
   }
 

@@ -389,21 +389,16 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   head height never cast phantom air. Offering bowls are real bumps. `?hitbox=1` overlays it.
   The pilgrim collides with the follower, cows-ignored stones and the finished hut, and the
   follower routes around the pilgrim.
-- **Audio** — one faint, cozy procedural soundtrack in `src/audio.js` (`Soundscape`),
-  100 % WebAudio with no audio files: a **Stardew-Valley / Pokémon-ish toy band** and
-  nothing else. `master` (volume 0.6, muteable) → gentle compressor → speakers, fed by
-  one bus per layer: **music** (16-bar D-major town/route tune at 96 BPM on an 8th-note
-  grid: triangle+square lead melody, plucked triangle arpeggio, round triangle/sine bass),
-  **drums** (very soft sine kick, brush snare, shaker — daytime only, they fade out as
-  night falls while the lead mellows to a music-box tone) and **bells** (two-note rising
-  plucked `chime()` blips for prayers/milestones and the ascending `swell()` jingle when
-  the idol wakes), all through one quiet convolver send. Measured offline: day music
-  ≈ −34 dBFS RMS (peak ≈ 0.13), night ≈ −35 dBFS RMS. **Removed on purpose:** the old
-  pad drone, birds, crickets, rain/storm beds, thunder, animal calls (bleat / cluck / moo),
-  footsteps, log thunks and the splash — no ambience beds, no weather noise, no river.
-  Fixed levels live in the exported `MIX` table (`music`, `drums`, `bells`,
-  `reverbReturn`); `sound.describe()` returns a snapshot of every bus + scheduler state
-  for debugging; `setNight(0..1)` blends the night arrangement.
+- **Audio (background music only)** — a single looping track, `src/audio.js`
+  (`Soundscape`): `public/audio/turning-pages-loop.mp3` (44.18 s, 48 kHz stereo, 256 kbps
+  MP3), pre-rendered from *turning_pages-golden-guild-arcade-610695.mp3* — the **first 10
+  seconds** (0:00–0:10) followed by **1:55 to the end**, spliced with a 0.8 s equal-power
+  crossfade (integrated ≈ −20.5 LUFS, true peak −5.7 dBFS). It plays through one
+  `HTMLAudioElement` with `loop = true`, starting on Begin / Load (user gesture) at a
+  gentle default volume of `0.5` (`MUSIC.volume` in `src/audio.js`; `sound.setVolume(0..1)`
+  or the mute button adjust it, `sound.describe()` reports status). **Every procedural
+  sound was removed:** no synth tune, bells, pad, birds, crickets, weather noise, thunder,
+  animal calls, footsteps, thunks or splash — the music is the only sound in the game.
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.
@@ -557,7 +552,7 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
 `select(id)` (`'first'`, `'bram'`, …) / `deselect()`, `selected` (the inspector's current
 info), `nudgeSelectedToPreach()`, `preachNudge`, `mode`, `faithValue`, `faithPoints`,
-`render()`, `sound.describe()` (audio mixer snapshot). `npcs.npcs` lists the five villagers (each with `isFollower`, `stance`,
+`render()`, `sound.describe()` (music player snapshot). `npcs.npcs` lists the five villagers (each with `isFollower`, `stance`,
 `devotion` setter, `getInfo()`, `debug`, …); `npcs.onMiracle(key)`,
 `npcs.nearestNonFollower(x, z, r)`, `npcs.nearestKeeper(x, z)`, `npcs.nudgePreach(agent)`,
 `npcs.loans`, `npcs.snapshotEconomy()` are handy for tests. Ability helpers:
@@ -597,7 +592,7 @@ src/village.js        village layout + keep-outs (pure data), procedural cottage
 src/avatar.js         the player's golden pilgrim: input, physics, height-field collision, soft others (skips a lifted follower)
 src/grab.js           the god's hand (god view): screen-space picking, click-vs-drag, carry & drop, hover/grab cursors
 src/villagers.js      the stored 12-villager cast & Anim helper (used for the follower's Anim)
-src/audio.js          procedural WebAudio soundscape
+src/audio.js          background music player (looped MP3: 0:00–0:10 + 1:55–end)
 src/cameraRig.js      god camera: free-flying orbit + pan (WASD/right-drag), zoom, recentre (no tree collision), yields pointer to the god's hand
 src/post.js           composer: bloom, ACES output, finishing grade (night/rain/flash)
 src/util.js           RNG, easing, GLSL noise/fog chunks
