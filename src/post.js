@@ -1,5 +1,7 @@
 // Post-processing chain: MSAA HDR render -> soft bloom -> ACES + sRGB output
-// -> painterly finishing pass (tilt-shift blur, grade, vignette, grain).
+// -> painterly finishing pass (warm/cool split-toning, grain, prayer glow, lightning).
+// No tilt-shift blur and no vignette: the whole frame stays as crisp and bright as the
+// centre — nothing darkens or blurs the top, bottom or corners of the screen.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -13,10 +15,6 @@ const FinishShader = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
-    uFocusY: { value: 0.55 },
-    uFocusBand: { value: 0.25 },
-    uBlur: { value: 1.0 },
-    uVignette: { value: 0.32 },
     uGrain: { value: 0.022 },
     uSat: { value: 1.06 },
     uContrast: { value: 1.045 },
@@ -36,10 +34,6 @@ const FinishShader = {
     uniform sampler2D tDiffuse;
     uniform float uTime;
     uniform vec2 uResolution;
-    uniform float uFocusY;
-    uniform float uFocusBand;
-    uniform float uBlur;
-    uniform float uVignette;
     uniform float uGrain;
     uniform float uSat;
     uniform float uContrast;
@@ -59,28 +53,8 @@ const FinishShader = {
       float aspect = uResolution.x / max(uResolution.y, 1.0);
       vec2 uv = vUv;
 
-      // ---- tilt-shift: blur everything outside a soft horizontal focus band ----
-      float dy = abs(uv.y - uFocusY);
-      // mild horizontal shaping: centre is sharp, outer edges soften a touch
-      float dx = abs(uv.x - 0.5) * 0.55;
-      float k = smoothstep(uFocusBand * 0.55, uFocusBand * 2.15, dy + dx * 0.22);
-      k = k * k * (3.0 - 2.0 * k);
-      float radius = k * uBlur * 0.0048; // in uv units (vertical)
-      radius *= (uResolution.y / 900.0);
-
+      // the whole frame stays sharp — no tilt-shift blur band
       vec3 col = texture2D(tDiffuse, uv).rgb;
-      if (radius > 0.0002) {
-        vec3 acc = col * 0.2;
-        // 12-tap golden-angle disc for a smooth, painterly bokeh
-        for (int i = 0; i < 12; i++) {
-          float fi = float(i);
-          float a = fi * 2.39996323 + 0.5;
-          float r = sqrt((fi + 0.5) / 12.0) * radius;
-          vec2 off = vec2(cos(a) / aspect, sin(a)) * r;
-          acc += texture2D(tDiffuse, uv + off).rgb;
-        }
-        col = acc / 13.0;
-      }
 
       // ---- warm/cool split toning ----
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -115,14 +89,7 @@ const FinishShader = {
         col += vec3(1.0, 0.76, 0.42) * glow * uPrayer * 0.055;
       }
 
-      // ---- vignette ----
-      vec2 vc = (uv - 0.5) * vec2(1.0, 0.92);
-      float vig = smoothstep(0.86, 0.24, length(vc));
-      float vigAmt = uVignette * (1.0 + 0.35 * uNight);
-      col *= mix(1.0 - vigAmt, 1.0, vig);
-      // warm the vignette edges slightly by day, cool them by night
-      vec3 edgeTint = mix(vec3(1.02, 0.97, 0.92), vec3(0.94, 0.97, 1.06), uNight);
-      col *= mix(vec3(1.0), edgeTint, (1.0 - vig) * 0.6);
+      // no vignette: edges keep the same brightness and colour as the centre
 
       // ---- film grain (animated, luminance-weighted) ----
       float g = hash12(uv * uResolution + vec2(fract(uTime * 13.7) * 91.0, fract(uTime * 7.3) * 57.0)) - 0.5;

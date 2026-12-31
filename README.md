@@ -534,9 +534,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   or the mute button adjust it, `sound.describe()` reports status). **Every procedural
   sound was removed:** no synth tune, bells, pad, birds, crickets, weather noise, thunder,
   animal calls, footsteps, thunks or splash — the music is the only sound in the game.
-- **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
-  toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
-  lightning wash.
+- **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: split toning, S-curve,
+  film grain, prayer veil, night grade, rain desaturation and a lightning wash. There is
+  **no tilt-shift blur and no vignette** — the whole frame stays as sharp and evenly lit as
+  the centre (no darkened/blurred top, bottom or corners).
 - **Intro & loading** — paper-textured title veil with the loading status and the three
   named keeper slots (see *Saves* above).
 
