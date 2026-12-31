@@ -863,6 +863,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         const plot = village.plots.find((p) => !p.claimedBy);
         if (plot) {
           plot.claimedBy = S.id;
+          plot.claimedName = S.name;   // painted on the plot's sign board while they build
           S.house = { plotId: plot.id, session: 0, wait: 0 };
           S.woodNeed = true;
           emit('housePlan', { npc: api.npc, plot });

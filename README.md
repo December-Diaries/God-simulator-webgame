@@ -754,9 +754,13 @@ no fish, dishes or bait — that is the next mechanic (see [IDEAS.md](./IDEAS.md
 
 **New cottages, tenants & rent.** Once a villager has put by **20 coins** and **6 logs**
 (their own pile, neighbours' loans, or logs you fell in the clearing) they plan a rental
-cottage on a free reserve plot. Building takes time: three work sessions of ~4 s, each
-followed by a ~20 s rest, only in dry daylight, with the frame, walls and roof rising stage
-by stage. When it is finished a **newcomer** (Rowan, Hazel, Finn, Ivy, Milo, Poppy…) arrives
+cottage on a free reserve plot. The moment they claim the plot, **their name is painted
+by hand on the plot's little sign board** (in ink, with a small underline flourish —
+*Bram*, *Elowen*, … on both faces of the board; empty plots keep a blank board), so you can
+see at a glance whose settlement is going up. Building takes time: three work sessions of
+~4 s, each followed by a ~20 s rest, only in dry daylight, with the frame, walls and roof
+rising stage by stage (the sign stays up until the finished cottage hides it). When it is
+finished a **newcomer** (Rowan, Hazel, Finn, Ivy, Milo, Poppy…) arrives
 to rent it, lives there like any other villager (own hut, fireside evenings, animals,
 conversion possible) and pays **3 coins rent** to the landlord each morning. A tenant never
 builds another cottage; a landlord with coins to spare can. New huts, tenants, plots and all

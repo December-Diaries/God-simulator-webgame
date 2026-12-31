@@ -2440,6 +2440,13 @@ async function boot() {
     village.restoreHuts(s.runtimeHuts || [], s.hutsMeta || null);
     if (s.plots) village.restorePlots(s.plots);
     npcs.restoreAll(s.npcs || []);
+    // older saves didn't store the builder's name on the plot — fill it in from the claim
+    for (const p of village.plots) {
+      if (p.claimedBy && !p.claimedName) {
+        const n = npcs.npcs.find((x) => x.id === p.claimedBy);
+        if (n) p.claimedName = n.name;
+      }
+    }
     for (const h of village.huts.slice(7)) { npcs.blockAllNav(h.x, h.z, 2.55); follower.blockNavCircle(h.x, h.z, 2.55); }
     for (const pl of village.plots) if (pl.sessions > 0 && !pl.built) { npcs.blockAllNav(pl.x, pl.z, 2.55); follower.blockNavCircle(pl.x, pl.z, 2.55); }
     if (s.sheds) village.restoreSheds(s.sheds);

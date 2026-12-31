@@ -128,7 +128,7 @@ VILLAGE.plots = [
   return {
     ...p, yaw, dx, dz, r: HUT_KEEPOUT,
     knock: { x: p.x + dx * (HUT_KEEPOUT + 0.75), z: p.z + dz * (HUT_KEEPOUT + 0.75) },
-    claimedBy: null, sessions: 0, built: false, hutId: null, solid: false,
+    claimedBy: null, claimedName: null, sessions: 0, built: false, hutId: null, solid: false,
   };
 });
 const ALL_SHEDS = [];
@@ -815,6 +815,40 @@ export function createVillage({ world, scene }) {
 
   const plotVis = {};
   const PLOT_STYLES = [['#e4c99e', '#c99b55'], ['#e6cea6', '#b98d50'], ['#e8d3ad', '#cfa45c']];
+  const PLOT_SIGN_W = 384, PLOT_SIGN_H = 192;
+  /** Hand-painted name on a plot's little board (blank while the plot is unclaimed). */
+  function drawPlotSign(v, name) {
+    const c = v.signCtx;
+    c.clearRect(0, 0, PLOT_SIGN_W, PLOT_SIGN_H);
+    const show = !!name;
+    if (v.signFront) v.signFront.visible = show;
+    if (v.signBack) v.signBack.visible = show;
+    if (!show) { v.signTex.needsUpdate = true; return; }
+    const txt = String(name);
+    let size = 96;
+    const font = (n) => `italic 600 ${n}px "Cormorant Garamond", Georgia, serif`;
+    c.font = font(size);
+    while (c.measureText(txt).width > PLOT_SIGN_W - 56 && size > 34) { size -= 4; c.font = font(size); }
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.save();
+    c.translate(PLOT_SIGN_W / 2, PLOT_SIGN_H / 2 - 6);
+    c.rotate(-0.035);
+    // dark ink with a soft dry-brush echo, plus a small hand-drawn flourish underneath
+    c.fillStyle = 'rgba(46, 31, 18, 0.9)';
+    c.fillText(txt, 0, 0);
+    c.globalAlpha = 0.3;
+    c.fillText(txt, 1.3, 1.5);
+    c.globalAlpha = 0.72;
+    const w = Math.max(40, c.measureText(txt).width);
+    c.strokeStyle = 'rgba(46, 31, 18, 0.78)';
+    c.lineWidth = 3.2; c.lineCap = 'round';
+    c.beginPath();
+    c.moveTo(-w * 0.34, size * 0.5);
+    c.quadraticCurveTo(-w * 0.05, size * 0.6, w * 0.34, size * 0.48);
+    c.stroke();
+    c.restore();
+    v.signTex.needsUpdate = true;
+  }
   VILLAGE.plots.forEach((p, i) => {
     const g = new THREE.Group();
     g.position.set(p.x, world.groundHeight(p.x, p.z) - 0.02, p.z);
@@ -828,6 +862,21 @@ export function createVillage({ world, scene }) {
     }
     box(stakes, 0.06, 0.72, 0.06, MAT.timber, 0, 0.36, 0.95);
     box(stakes, 0.42, 0.26, 0.05, wallMatFor(i), 0, 0.62, 0.98, 0, 0, 0.0);
+    // the board's painted name (readable from both sides) — drawn when someone claims the plot
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = PLOT_SIGN_W; signCanvas.height = PLOT_SIGN_H;
+    const signTex = new THREE.CanvasTexture(signCanvas);
+    signTex.colorSpace = THREE.SRGBColorSpace;
+    signTex.anisotropy = 4;
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, transparent: true, roughness: 0.95, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const signGeo = new THREE.PlaneGeometry(0.38, 0.23);
+    const signFront = new THREE.Mesh(signGeo, signMat);
+    signFront.position.set(0, 0.62, 0.98 + 0.028);
+    signFront.visible = false; stakes.add(signFront);
+    const signBack = new THREE.Mesh(signGeo, signMat);
+    signBack.position.set(0, 0.62, 0.98 - 0.028);
+    signBack.rotation.y = Math.PI;
+    signBack.visible = false; stakes.add(signBack);
     g.add(stakes);
     const g1 = new THREE.Group();
     for (const sx of [-0.72, 0.72]) for (const sz of [-0.56, 0.58]) box(g1, 0.1, 1.7, 0.1, MAT.wood, sx, 0.85, sz);
@@ -842,7 +891,7 @@ export function createVillage({ world, scene }) {
     const rf = shadow(new THREE.Mesh(new THREE.ConeGeometry(1.98, 1.25, 12), roofMatFor(i)));
     rf.position.y = 1.58; g3.add(rf);
     g3.visible = false; g.add(g3);
-    plotVis[p.id] = { stakes, g1, g2, g3 };
+    plotVis[p.id] = { stakes, g1, g2, g3, signCanvas, signCtx: signCanvas.getContext('2d'), signTex, signFront, signBack, signName: null };
   });
   function wallMatFor(i) { return mat(PLOT_STYLES[i % 3][0], 0.96); }
   function roofMatFor(i) { return mat(PLOT_STYLES[i % 3][1], 0.97); }
@@ -908,13 +957,14 @@ export function createVillage({ world, scene }) {
     }
   }
   function snapshotPlots() {
-    return VILLAGE.plots.map((p) => ({ id: p.id, claimedBy: p.claimedBy, sessions: p.sessions, built: p.built, solid: p.solid }));
+    return VILLAGE.plots.map((p) => ({ id: p.id, claimedBy: p.claimedBy, claimedName: p.claimedName || null, sessions: p.sessions, built: p.built, solid: p.solid }));
   }
   function restorePlots(saved = []) {
     for (const sv of saved || []) {
       const p = VILLAGE.plots.find((x) => x.id === sv.id);
       if (!p) continue;
       p.claimedBy = sv.claimedBy || null;
+      p.claimedName = sv.claimedName || null;
       if (!p.built && sv.sessions > 0) plotStage(p.id, Math.min(2, sv.sessions));
     }
   }
@@ -923,6 +973,14 @@ export function createVillage({ world, scene }) {
   /** Night glow: window panes, hearth light and the flickering flames. */
   function update(dt, night = 0) {
     time += dt;
+    // whoever has claimed a plot (or is raising a cottage on it) has their name painted
+    // on its little sign board; empty plots keep a blank board, built plots hide it
+    for (const p of VILLAGE.plots) {
+      const v = plotVis[p.id];
+      if (!v) continue;
+      const nm = p.claimedBy ? (p.claimedName || '') : '';
+      if (v.signName !== nm) { v.signName = nm; drawPlotSign(v, nm); }
+    }
     const glow = clamp01(night);
     const flick = 0.86 + 0.1 * Math.sin(time * 9.3) + 0.06 * Math.sin(time * 17.1 + 1.3);
     fireLight.intensity = (0.35 + 1.9 * glow + 0.15 * (1 - glow)) * flick;
