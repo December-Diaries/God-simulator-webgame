@@ -463,56 +463,220 @@ export function createVillage({ world, scene }) {
     pulpitSpots.push({ x: fp.x + Math.sin(a) * 2.75, z: fp.z + Math.cos(a) * 2.75 });
   }
 
-  // ---- the village shop: counter, awning, sign, shelves, crates, back lean-to ----
+  // ---- the village shop: a cozy timber market stall - slow stone footing, plank-front
+  //      counter with a dark warm top, striped terracotta/cream awning with scalloped
+  //      valance, hanging swing sign with a brass coin, shelves of jars/loaves/sacks
+  //      behind the seller, a warm lantern and a thatched stock lean-to at the back ----
   const shop = { ...SHOP, till: SHOP.till, built: true };
   {
     const g = new THREE.Group();
     g.name = 'VillageShop';
     g.position.set(SHOP.x, world.groundHeight(SHOP.x, SHOP.z) - 0.02, SHOP.z);
     g.rotation.y = SHOP.yaw;
-    const clothA = mat('#bf5f42', 0.95), clothB = mat('#f1dfbf', 0.95);
-    // counter + front board
-    box(g, 2.1, 0.92, 0.55, MAT.wood, 0, 0.46, 0.28);
-    box(g, 2.26, 0.09, 0.7, MAT.woodLight, 0, 0.96, 0.28);
-    box(g, 2.0, 0.5, 0.05, MAT.woodDark, 0, 0.5, 0.57);
-    // four posts
-    for (const [sx, sz, hgt] of [[-1.02, 0.52, 2.05], [1.02, 0.52, 2.05], [-1.02, -0.62, 2.02], [1.02, -0.62, 2.02]]) {
-      box(g, 0.1, hgt, 0.1, MAT.wood, sx, hgt / 2, sz);
+
+    // warm, matte palette — nothing bright/white (the old counter top & basket used an
+    // undefined MAT.woodLight and rendered as raw unlit white boxes)
+    const wood = mat('#7a5334', 0.94), woodMid = mat('#6b4a30', 0.95), woodDark = mat('#573a26', 0.95);
+    const woodWarm = mat('#8f6440', 0.94), woodPale = mat('#a3764e', 0.94);
+    const stone = mat('#8f8b7c', 0.98), stoneDark = mat('#726e62', 0.98);
+    const terra = mat('#b8593d', 0.95), cream = mat('#e0c496', 0.95);
+    const clothSide = { side: THREE.DoubleSide };
+    const cream2 = mat('#e0c496', 0.95, clothSide), terra2 = mat('#b8593d', 0.95, clothSide);
+    const thatch = mat('#c99b55', 0.97), thatchDark = mat('#b08648', 0.97);
+    const brass = mat('#c8963e', 0.5, { metalness: 0.35 });
+    const iron = mat('#3c3a38', 0.75, { metalness: 0.25 });
+    const rope = mat('#8a6f4a', 1);
+    const sack = mat('#c7ad7f', 0.98), sackDark = mat('#b09467', 0.98);
+    const loafMat = mat('#c58a45', 0.9), loafDark = mat('#ab7239', 0.9);
+    const eggMat = mat('#e6d3ae', 0.86);
+    const greenMat = mat('#7e9a55', 0.95), greenDark = mat('#688244', 0.95);
+    const redMat = mat('#bd5a3f', 0.9);
+    const jugA = mat('#b3a186', 0.82), jugB = mat('#7e8f97', 0.82);
+    const lanternGlow = new THREE.MeshStandardMaterial({ color: '#ffe0a0', emissive: '#ffb45a', emissiveIntensity: 0.8, roughness: 0.5, flatShading: true });
+
+    // ---- stone footing + little flagstone step ----
+    box(g, 2.6, 0.1, 1.9, stoneDark, 0, 0.05, -0.1);
+    box(g, 1.7, 0.07, 0.5, stone, 0, 0.035, 1.04, 0, 0.06, 0);
+    box(g, 2.3, 0.05, 0.13, stone, 0, 0.03, 0.72, 0, -0.04, 0);
+
+    // ---- counter: timber cabinet, plank front, cross-braced sides, dark plank top ----
+    box(g, 2.22, 0.84, 0.48, woodMid, 0, 0.52, 0.27);
+    for (let i = 0; i < 7; i++) {                        // 7 front boards, alternating tones
+      const px = -0.9 + i * 0.3;
+      const pm = i % 3 === 0 ? woodWarm : i % 3 === 1 ? wood : woodMid;
+      box(g, 0.282, 0.72, 0.045, pm, px, 0.545, 0.525 + (i % 2) * 0.008);
     }
-    // striped awning sloping toward the customer (+z)
+    box(g, 2.32, 0.075, 0.11, woodDark, 0, 0.155, 0.545);       // bottom rail
+    box(g, 2.34, 0.07, 0.1, woodDark, 0, 0.955, 0.535);         // top rail under the counter top
+    for (const sx of [-1, 1]) {                                 // side panels + diagonal braces
+      box(g, 0.045, 0.78, 0.46, woodMid, sx * 1.115, 0.54, 0.27);
+      box(g, 0.05, 0.055, 0.76, woodDark, sx * 1.145, 0.55, 0.27, 0.85, 0, 0);
+      box(g, 0.05, 0.055, 0.76, woodDark, sx * 1.145, 0.55, 0.27, -0.85, 0, 0);
+    }
+    for (let i = 0; i < 5; i++) {                        // counter top: 5 dark-warm boards
+      const px = -0.92 + i * 0.46;
+      box(g, 0.442, 0.06, 0.66, i % 2 ? wood : woodWarm, px, 1.0, 0.24);
+    }
+    box(g, 2.38, 0.075, 0.06, woodDark, 0, 0.985, 0.565);       // front lip rail
+
+    // ---- four timber posts on stone feet + top beams + knee braces ----
+    for (const sx of [-1.14, 1.14]) {
+      box(g, 0.2, 0.15, 0.2, stone, sx, 0.17, 0.52); box(g, 0.115, 2.0, 0.115, woodDark, sx, 1.13, 0.52);
+      box(g, 0.2, 0.15, 0.2, stone, sx, 0.17, -0.72); box(g, 0.115, 2.3, 0.115, woodDark, sx, 1.28, -0.72);
+    }
+    box(g, 2.5, 0.09, 0.09, woodDark, 0, 2.08, 0.52);           // front beam
+    box(g, 2.5, 0.09, 0.09, woodDark, 0, 2.36, -0.72);          // back beam
+    for (const sx of [-1, 1]) {
+      box(g, 0.075, 0.075, 1.32, woodMid, sx * 1.14, 2.215, -0.1, 0.2, 0, 0); // side beam along the awning slope
+      box(g, 0.06, 0.42, 0.06, woodDark, sx * 1.02, 1.86, 0.52, 0, 0, sx * -0.72);
+      box(g, 0.06, 0.42, 0.06, woodDark, sx * 1.02, 2.1, -0.72, 0, 0, sx * -0.72);
+    }
+
+    // ---- striped awning sloping to the customer side, scalloped valance, side drops ----
+    const awTilt = 0.16, awY = 2.27, awZ = 0.02;
     for (let i = 0; i < 8; i++) {
-      const x = -1.05 + i * 0.3;
-      box(g, 0.3, 0.07, 1.62, i % 2 ? clothB : clothA, x, 2.02, 0.02, 0.3, 0, 0);
+      const px = -1.05 + i * 0.3;
+      box(g, 0.305, 0.05, 1.72, i % 2 ? cream : terra, px, awY, awZ, awTilt, 0, 0);
     }
-    // little painted sign over the front
-    box(g, 1.2, 0.4, 0.07, MAT.woodDark, 0, 1.72, 0.8, 0.3, 0, 0);
-    const coin = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 12), mat('#e8b24a', 0.5, { metalness: 0.35 })));
-    coin.rotation.x = Math.PI / 2 - 0.3; coin.position.set(0, 1.72, 0.845); g.add(coin);
-    // shelves at the back with jars and loaves
-    box(g, 1.9, 0.07, 0.4, MAT.woodDark, 0, 1.1, -0.42);
-    box(g, 1.9, 0.07, 0.4, MAT.wood, 0, 1.5, -0.42);
-    const jarCols = ['#c96a4a', '#d9b25e', '#7f9d5a', '#b85c5c', '#e3cfa4', '#8a6b4a'];
-    for (let i = 0; i < 6; i++) {
-      const jar = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.2 + (i % 2) * 0.06, 8), mat(jarCols[i], 0.8)));
-      jar.position.set(-0.75 + i * 0.3, 1.24 + (i % 2) * 0.03, -0.42); g.add(jar);
+    box(g, 2.42, 0.065, 0.06, woodDark, 0, 2.14, 0.87);         // front beam under the scallops
+    const scallopGeo = new THREE.CircleGeometry(0.152, 9, Math.PI, Math.PI);
+    for (let i = 0; i < 8; i++) {
+      const sc = shadow(new THREE.Mesh(scallopGeo, i % 2 ? cream2 : terra2));
+      sc.position.set(-1.05 + i * 0.3, 2.11, 0.885);
+      sc.castShadow = false; // flat cloth card — no hard shadow edge
+      g.add(sc);
     }
+    for (const sx of [-1.205, 1.205]) box(g, 0.03, 0.26, 1.66, cream, sx, 2.13, awZ, awTilt, 0, 0);
+    box(g, 2.46, 0.06, 0.09, woodDark, 0, 2.4, -0.82);          // back ridge pole
+
+    // ---- hanging swing sign with a brass coin ----
+    for (const sx of [-0.32, 0.32]) box(g, 0.018, 0.17, 0.018, rope, sx, 2.02, 0.9, 0.08, 0, 0);
+    box(g, 1.08, 0.42, 0.05, woodDark, 0, 1.74, 0.9, 0.08, 0, 0);
+    box(g, 0.94, 0.3, 0.045, woodPale, 0, 1.74, 0.922, 0.08, 0, 0);
+    const coin = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.035, 14), brass));
+    coin.rotation.x = Math.PI / 2 - 0.08; coin.position.set(0, 1.74, 0.95); g.add(coin);
+    const coinIn = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.036, 12), mat('#e2b756', 0.45, { metalness: 0.4 })));
+    coinIn.rotation.x = Math.PI / 2 - 0.08; coinIn.position.set(0, 1.74, 0.955); g.add(coinIn);
+    for (const sx of [-0.4, 0.4]) {
+      const stud = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 4), brass));
+      stud.position.set(sx, 1.74, 0.948); g.add(stud);
+    }
+
+    // ---- helpers for wares ----
+    const jar = (gx, gy, gz, col, h) => {
+      cyl(g, 0.072, 0.082, h, 8, mat(col, 0.86), gx, gy + h / 2, gz);
+      cyl(g, 0.058, 0.068, 0.03, 8, mat('#c9a173', 0.95), gx, gy + h + 0.015, gz);
+    };
+    const loaf = (gx, gy, gz, s = 1) => {
+      const m = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 5), s < 1.12 ? loafDark : loafMat));
+      m.scale.set(1.35 * s, 0.75 * s, 0.95 * s); m.position.set(gx, gy + 0.07 * s, gz); g.add(m);
+    };
+    const sackAt = (gx, gy, gz, m, s = 1) => {
+      cyl(g, 0.11 * s, 0.14 * s, 0.24 * s, 8, m, gx, gy + 0.12 * s, gz);
+      cyl(g, 0.05 * s, 0.075 * s, 0.08 * s, 7, m, gx, gy + 0.27 * s, gz);
+      cyl(g, 0.07 * s, 0.07 * s, 0.025 * s, 7, rope, gx, gy + 0.235 * s, gz);
+    };
+
+    // ---- tall stock shelves against the back (behind the seller's spot) ----
+    for (const sx of [-1.06, 1.06]) box(g, 0.08, 1.66, 0.08, woodDark, sx, 0.93, -1.95);
+    for (let i = 0; i < 5; i++) box(g, 0.42, 1.55, 0.04, i % 2 ? woodMid : wood, -0.84 + i * 0.42, 0.95, -2.11);
+    box(g, 2.16, 0.05, 0.32, woodMid, 0, 0.95, -1.95);
+    box(g, 2.16, 0.05, 0.32, woodMid, 0, 1.3, -1.95);
+    box(g, 2.16, 0.05, 0.32, woodMid, 0, 1.63, -1.95);
+    // top shelf (surface y = 1.655)
+    jar(-0.82, 1.655, -1.93, '#d9a95c', 0.19); jar(-0.6, 1.655, -1.93, '#b85c4a', 0.16);
+    jar(-0.39, 1.655, -1.93, '#7f9a56', 0.2); jar(-0.17, 1.655, -1.93, '#b3a186', 0.18);
+    jar(0.05, 1.655, -1.93, '#7e8f97', 0.21); sackAt(0.36, 1.655, -1.93, sack, 0.72); sackAt(0.62, 1.655, -1.93, sackDark, 0.64);
+    jar(0.85, 1.655, -1.93, '#d9a95c', 0.17);
+    // middle shelf (surface y = 1.325)
+    loaf(-0.82, 1.325, -1.93, 1.25); loaf(-0.47, 1.325, -1.93, 1.15); loaf(-0.13, 1.325, -1.93, 1.3);
+    cyl(g, 0.13, 0.13, 0.09, 10, mat('#d8ab5c', 0.85), 0.24, 1.37, -1.93);        // cheese wheel
+    jar(0.54, 1.325, -1.93, '#b3a186', 0.17);
+    jar(0.83, 1.325, -1.93, '#7f9a56', 0.19);
+    // bottom shelf (surface y = 0.975)
+    sackAt(-0.78, 0.975, -1.93, sack, 0.95); sackAt(-0.42, 0.975, -1.93, sackDark, 0.85);
+    box(g, 0.46, 0.34, 0.3, woodWarm, 0.08, 1.145, -1.93, 0, 0.05, 0); loaf(0.08, 1.31, -1.93, 1.1);
+    jar(0.52, 0.975, -1.93, '#b85c4a', 0.2); jar(0.78, 0.975, -1.93, '#b3a186', 0.18);
+
+    // ---- wares on the counter top (surface y ≈ 1.03) ----
+    // woven egg basket (kept named 'egg-basket')
+    const basket = new THREE.Group(); basket.name = 'egg-basket'; basket.position.set(-0.66, 1.03, 0.24); g.add(basket);
+    cyl(basket, 0.195, 0.15, 0.15, 10, mat('#b98a55', 0.95), 0, 0.075, 0);
+    const rim = shadow(new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.022, 6, 12), mat('#9a7040', 0.95)));
+    rim.rotation.x = Math.PI / 2; rim.position.y = 0.15; basket.add(rim);
+    cyl(basket, 0.15, 0.15, 0.035, 10, mat('#d2ad6b', 0.97), 0, 0.145, 0);
+    for (const [ex, ey, ez] of [[-0.075, 0.185, 0.03], [0, 0.195, 0.055], [0.075, 0.185, 0.025], [-0.035, 0.185, -0.045], [0.04, 0.185, -0.04]]) {
+      const egg = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.05, 7, 5), eggMat));
+      egg.scale.set(0.78, 1.05, 0.78); egg.position.set(ex, ey, ez); basket.add(egg);
+    }
+    // stoneware milk jugs with cloth caps
+    const jug = (gx, gy, gz, m, cap) => {
+      cyl(g, 0.075, 0.11, 0.24, 10, m, gx, gy + 0.12, gz);
+      cyl(g, 0.05, 0.066, 0.075, 8, m, gx, gy + 0.275, gz);
+      cyl(g, 0.062, 0.055, 0.03, 8, cap, gx, gy + 0.322, gz);
+      const hd = shadow(new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.016, 6, 8, Math.PI), m));
+      hd.position.set(gx + 0.095, gy + 0.2, gz); hd.rotation.z = -Math.PI / 2; g.add(hd);
+    };
+    jug(-0.16, 1.03, 0.2, jugA, mat('#e0c496', 0.95));
+    jug(0.02, 1.03, 0.13, jugB, mat('#c9b58f', 0.95));
+    // brass balance scale
+    box(g, 0.17, 0.035, 0.11, woodDark, 0.24, 1.048, 0.33, 0, 0.08, 0);
+    cyl(g, 0.012, 0.012, 0.25, 6, brass, 0.24, 1.185, 0.33);
+    box(g, 0.27, 0.018, 0.018, brass, 0.24, 1.305, 0.33, 0, 0.08, 0);
+    for (const sx of [-0.12, 0.12]) {
+      box(g, 0.008, 0.11, 0.008, rope, 0.24 + sx, 1.25, 0.33);
+      cyl(g, 0.058, 0.036, 0.03, 9, brass, 0.24 + sx, 1.185, 0.33);
+    }
+    // produce crate: cabbages and apples
+    const crate = new THREE.Group(); crate.position.set(0.68, 1.03, 0.24); crate.rotation.y = -0.06; g.add(crate);
+    box(crate, 0.5, 0.032, 0.34, woodDark, 0, 0.016, 0);
+    box(crate, 0.5, 0.1, 0.03, woodMid, 0, 0.07, 0.155); box(crate, 0.5, 0.1, 0.03, woodMid, 0, 0.07, -0.155);
+    box(crate, 0.03, 0.1, 0.34, woodMid, -0.235, 0.07, 0); box(crate, 0.03, 0.1, 0.34, woodMid, 0.235, 0.07, 0);
+    for (const [cx, cy, cz, r, m] of [[-0.13, 0.115, 0.02, 0.075, greenMat], [0.01, 0.125, 0.04, 0.08, greenDark], [0.14, 0.11, -0.02, 0.068, greenMat], [-0.06, 0.085, -0.09, 0.045, redMat], [0.1, 0.085, -0.095, 0.045, redMat], [0.02, 0.085, 0.095, 0.043, redMat]]) {
+      const p = shadow(new THREE.Mesh(new THREE.SphereGeometry(r, 7, 5), m)); p.position.set(cx, cy, cz); crate.add(p);
+    }
+
+    // ---- hanging lantern + warm night glow ----
+    box(g, 0.02, 0.12, 0.02, iron, 0.95, 2.11, 0.74);
+    cyl(g, 0.06, 0.085, 0.045, 6, iron, 0.95, 2.035, 0.74);
+    cyl(g, 0.055, 0.065, 0.14, 6, lanternGlow, 0.95, 1.94, 0.74);
+    cyl(g, 0.065, 0.05, 0.035, 6, iron, 0.95, 1.855, 0.74);
     for (let i = 0; i < 4; i++) {
-      const loaf = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.1, 7, 5), mat('#d7a35a', 0.9)));
-      loaf.scale.set(1.3, 0.8, 1); loaf.position.set(-0.6 + i * 0.4, 1.62, -0.42); g.add(loaf);
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      box(g, 0.012, 0.145, 0.012, iron, 0.95 + Math.cos(a) * 0.068, 1.94, 0.74 + Math.sin(a) * 0.068);
     }
-    // crates by the counter, a barrel, and a basket of eggs
-    box(g, 0.55, 0.4, 0.45, MAT.wood, -1.45, 0.2, 0.75, 0, 0.3, 0);
-    box(g, 0.45, 0.34, 0.4, MAT.woodDark, -1.5, 0.56, 0.72, 0, -0.2, 0);
-    cyl(g, 0.27, 0.24, 0.55, 9, MAT.woodDark, 1.42, 0.28, 0.55);
-    const basket = cyl(g, 0.22, 0.18, 0.13, 9, MAT.woodLight, 0.55, 1.07, 0.3);
-    for (let i = 0; i < 4; i++) {
-      const egg = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), mat('#f6efdf', 0.8)));
-      egg.scale.set(0.85, 1.1, 0.85); egg.position.set(0.46 + (i % 2) * 0.13, 1.15, 0.24 + Math.floor(i / 2) * 0.12); g.add(egg);
+    const lanternLight = new THREE.PointLight('#ffb45e', 0.15, 5.5, 2);
+    lanternLight.position.set(0.95, 1.95, 0.74);
+    g.add(lanternLight);
+    shop.lanternMat = lanternGlow; shop.lanternLight = lanternLight;
+
+    // ---- outside: hooped barrel, stacked produce crates, a sack ----
+    cyl(g, 0.26, 0.24, 0.56, 10, woodMid, 1.56, 0.38, 0.5);
+    cyl(g, 0.275, 0.275, 0.04, 10, iron, 1.56, 0.22, 0.5);
+    cyl(g, 0.268, 0.268, 0.04, 10, iron, 1.56, 0.5, 0.5);
+    cyl(g, 0.235, 0.235, 0.03, 10, woodWarm, 1.56, 0.665, 0.5);
+    box(g, 0.58, 0.36, 0.46, woodMid, -1.62, 0.28, 0.48, 0, 0.28, 0);
+    box(g, 0.6, 0.045, 0.48, woodDark, -1.62, 0.47, 0.48, 0, 0.28, 0);
+    box(g, 0.46, 0.3, 0.38, woodWarm, -1.6, 0.62, 0.42, 0, -0.16, 0);
+    box(g, 0.48, 0.04, 0.4, woodDark, -1.6, 0.78, 0.42, 0, -0.16, 0);
+    for (const [cx, cz, m] of [[-1.75, 0.45, greenMat], [-1.55, 0.38, greenDark], [-1.45, 0.5, redMat]]) {
+      const p = shadow(new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 5), m)); p.position.set(cx, 0.84, cz); g.add(p);
     }
-    basket.name = 'egg-basket';
-    // the keepers' little back lean-to roof
-    for (const sx of [-0.9, 0.9]) box(g, 0.1, 1.7, 0.1, MAT.woodDark, sx, 0.85, -1.55);
-    box(g, 2.2, 0.08, 1.25, mat('#c99b55'), 0, 1.74, -1.1, -0.22, 0, 0);
+    sackAt(-1.62, 0.0, 0.9, sack, 1.15);
+
+    // ---- thatched stock lean-to behind the seller, with a crate and sack at the sides ----
+    for (const sx of [-1.06, 1.06]) {
+      box(g, 0.1, 1.95, 0.1, woodDark, sx, 1.07, -1.68);
+      box(g, 0.07, 0.07, 0.9, woodMid, sx, 1.86, -1.18, 0.35, 0, 0);
+    }
+    box(g, 2.44, 0.1, 1.72, thatch, 0, 2.16, -1.36, -0.2, 0, 0);
+    box(g, 2.52, 0.07, 0.12, thatchDark, 0, 2.33, -0.53);       // front eave trim
+    box(g, 2.5, 0.08, 0.1, woodDark, 0, 2.0, -2.16);            // back wall plate
+    box(g, 0.44, 0.38, 0.4, woodMid, -0.82, 0.29, -1.1, 0, 0.12, 0);
+    loaf(-0.82, 0.48, -1.1, 1.15);
+    sackAt(0.86, 0.0, -1.1, sackDark, 1.05);
+    cyl(g, 0.15, 0.17, 0.3, 8, woodMid, 0.66, 0.25, -1.42);
+
     g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     root.add(g);
     shop.group = g;
@@ -750,6 +914,10 @@ export function createVillage({ world, scene }) {
     for (const h of huts) {
       // a little hearth-warmth pulse in each cottage window once the sun is down
       h.winMat.emissiveIntensity = 0.22 + glow * 1.45 + 0.05 * Math.sin(time * 2.1 + h.index);
+    }
+    if (shop.lanternMat) {
+      shop.lanternMat.emissiveIntensity = 0.3 + glow * 1.9 * flick;
+      shop.lanternLight.intensity = (0.1 + glow * 0.95) * flick;
     }
   }
   const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
