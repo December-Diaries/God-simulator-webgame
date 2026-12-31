@@ -124,6 +124,7 @@ const preachHintEl = document.getElementById('preach-hint');
 const placeHintEl = document.getElementById('place-hint');
 const animalMenuEl = document.getElementById('animal-menu');
 const animalPickBtn = document.getElementById('animal-pick');
+const cattleCostEl = document.getElementById('cattle-cost');
 
 // clock: `?tod=` starting hour (0..24), `?day=` seconds per full day (0 freezes time)
 const DAY_LEN = params.has('day') ? Math.max(0, Number(params.get('day'))) : DAY_LENGTH;
@@ -755,6 +756,13 @@ async function boot() {
     const a = ANIMALS[selectedAnimal] || ANIMALS.goat;
     const b = abilityBtns.cattle;
     if (b) b.dataset.animal = a.key;
+    // the little cost icon on the Spawn Animals button always shows the selected animal's cost
+    if (cattleCostEl) {
+      const txt = String(a.cost);
+      if (cattleCostEl.textContent !== txt) cattleCostEl.textContent = txt;
+      cattleCostEl.title = `${a.name} costs ${a.cost} Faith Points`;
+    }
+    if (b) b.setAttribute('data-cost', String(a.cost));
     if (animalPickBtn) {
       animalPickBtn.title = `Choose which animal to spawn — now ${a.name}`;
       animalPickBtn.setAttribute('aria-label', `Choose which animal to spawn — now ${a.name}`);
@@ -796,8 +804,13 @@ async function boot() {
   }
   function toggleAnimalMenu() { animalMenuOpen = !animalMenuOpen; updateAnimalMenu(); syncAnimalButton(); }
   function closeAnimalMenu() { if (animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); syncAnimalButton(); } }
-  /** Pick which animal Spawn Animals drops (only animals whose tier is unlocked). */
-  function chooseAnimal(k) {
+  /**
+   * Pick which animal Spawn Animals drops (only animals whose tier is unlocked).
+   * Picking from the dropdown (autoStart, the default) also counts as pressing the
+   * Spawn Animals button: placement starts straight away — one click fewer.
+   * `autoStart: false` only changes the selection (used by the setAnimal test helper).
+   */
+  function chooseAnimal(k, { autoStart = true } = {}) {
     const a = ANIMALS[k];
     if (!a) return false;
     if (!faith.isUnlocked('cattle') || !faith.isUnlocked(a.unlock)) {
@@ -810,7 +823,13 @@ async function boot() {
     syncAnimalButton();
     closeAnimalMenu();
     updatePowersHud();
-    flashPreach(`Spawn Animals will now bring a ${a.name.toLowerCase()} (${a.cost} pts)`, false);
+    if (autoStart) {
+      // same flow as pressing the Spawn Animals button (checks cost/cooldown, then the
+      // golden placement ring appears; if it cannot be cast the reason is flashed)
+      uiAbilityClick('cattle');
+    } else {
+      flashPreach(`Spawn Animals will now bring a ${a.name.toLowerCase()} (${a.cost} pts)`, false);
+    }
     return true;
   }
   if (animalMenuEl) {
@@ -866,6 +885,10 @@ async function boot() {
         powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny');
       }
       if (chk.reason === 'cooldown') flashPreach(`${ab.name} is resting — ready in ${Math.ceil(chk.left)}s`, true);
+      else if (chk.reason === 'points') {
+        const what = key === 'cattle' ? `Spawn Animals: ${(ANIMALS[opts.animal || selectedAnimal] || ANIMALS.goat).name}` : ab.name;
+        flashPreach(`${what} needs ${chk.cost} Faith Points — you have ${Math.floor(faith.state.points)}`, true);
+      }
       else if (chk.reason === 'locked') {
         const selA = ANIMALS[opts.animal || selectedAnimal] || ANIMALS.goat;
         const lt = key === 'cattle' ? TIERS.find((t) => t.unlocks.includes(selA.unlock)) : lockTierFor(key);
@@ -1288,6 +1311,11 @@ async function boot() {
         const cdEl = b.querySelector('.ab-cd');
         if (cdEl) cdEl.textContent = cooling ? `${cdSec}s` : '';
         if (key === 'cattle' && animalPickBtn) animalPickBtn.hidden = !unlocked;
+      }
+      if (key === 'cattle' && animalPickBtn) {
+        // the chevron goes faint along with the button when the selected animal is unaffordable
+        animalPickBtn.classList.toggle('poor', unlocked && poor);
+        animalPickBtn.classList.toggle('cooling', cooling);
       }
       if (cooling) {
         const sweep = b.querySelector('.ab-sweep');
@@ -2676,7 +2704,7 @@ async function boot() {
     toggleAnimalMenu,
     chooseAnimal,
     get selectedAnimal() { return selectedAnimal; },
-    setAnimal(k) { return chooseAnimal(k); },
+    setAnimal(k) { return chooseAnimal(k, { autoStart: false }); },
     get abilityCooldowns() { return { ...abilityCd }; },
     claimSight: CLAIM_SIGHT,
     nearestClaimant,

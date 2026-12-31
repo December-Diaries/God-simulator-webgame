@@ -44,7 +44,8 @@ export function createCameraRig(camera, dom, opts = {}) {
     pointers: new Map(),
     pinchDist: 0,
     autoDrift: opts.autoDrift ?? true,
-    follow: null,        // agent the focus is locked to (locate): cleared by WASD / mouse drag
+    follow: null,        // agent the focus is locked to (locate)
+    followBreak: false,  // set by panning (left-drag / panning keys); orbit & zoom don't break follow
   };
 
   const LIMITS = { elMin: 0.07, elMax: 1.12, dMin: 7.5, dMax: 34 };
@@ -116,6 +117,7 @@ export function createCameraRig(camera, dom, opts = {}) {
   // Drag the ground under the cursor: the focus point moves opposite to the
   // screen-space drag, along the camera's ground right/forward axes.
   function panByPixels(dx, dy) {
+    state.followBreak = true; // dragging the view (pan) takes the camera back from follow
     const h = Math.max(1, dom.clientHeight || 720);
     const mpp = (2 * state.tDist * Math.tan((camera.fov * Math.PI) / 360)) / h;
     // at low elevation the ground is foreshortened: a pixel of drag covers more ground
@@ -184,10 +186,11 @@ export function createCameraRig(camera, dom, opts = {}) {
     }
 
     // ---- camera follow (after Locate): keep the focus on that agent until the player
-    //      takes the camera back with WASD/arrows or a mouse/touch drag ----
+    //      takes the camera back. Only panning breaks it: WASD/arrow keys or a left/touch
+    //      drag of the view. Right-drag orbit and zooming (wheel / pinch) keep following. ----
     if (state.follow) {
-      if (active || state.dragging) {
-        state.follow = null; // manual camera input releases the lock
+      if (f || r || state.followBreak) {
+        state.follow = null; // panning input takes the camera back
       } else if (!followValid(state.follow)) {
         state.follow = null;
       } else {
@@ -197,6 +200,7 @@ export function createCameraRig(camera, dom, opts = {}) {
         state.idle = 0;
       }
     }
+    state.followBreak = false;
 
     if (f || r) {
       const l = Math.hypot(f, r) || 1;

@@ -102,7 +102,7 @@ move between devices) or a cloud backend without changing the slot model.
 | --- | --- | --- |
 | `Tab` / mode pill | Walk the meadow | Return to the sky |
 | `P` / pause button (top-right) | Pause / resume the valley — the pause screen also has **Resume**, **Save now** and **Return to menu** (`Esc` resumes) | same |
-| Locate (`F`, card / inspector crosshair) | Fly the god's eye to the follower / favourite / selected agent — the camera then **follows them** as they move until you press `WASD`/arrows or drag the mouse/touch | — |
+| Locate (`F`, card / inspector crosshair) | Fly the god's eye to the follower / favourite / selected agent — the camera then **follows them** as they move until you press `WASD`/arrows or **left-drag** to pan the view (right-drag orbit and scroll/pinch zoom keep following) | — |
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop — clears low boulders (their hit box is only as tall as the stone, never more) |
@@ -179,14 +179,21 @@ until it is ready; a line under the ability row spells it out — *Resting · Re
 Animals 4s* — and the tooltip says "resting, ready in Ns". The timer stays visible from the
 first second until the button can be used again.
 
-**Spawn Animals dropdown:** the Spawn Animals button carries a small dark arrow button where
-its cost badge used to sit. Click the arrow to open a compact dropdown (Goat / Dog / Cat /
-Duck / Chicken / Cow, with cost, produce/role, shelter needed and lock tier). It is kept
-**short and scrollable** — at most `min(26vh, 172px)` tall (less on short screens), so about
-three or four entries show at once with the rest a scroll away; it never reaches down over
-the bottom bar or the guidance text. The chosen animal becomes the button's icon and
-clicking the big button drops *that* animal (the picker no longer opens from the main
-button). The choice is saved with the valley (`state.animal`).
+**Spawn Animals dropdown & cost icon:** the Spawn Animals button carries two small badges:
+the bottom-right **cost badge** shows the **Faith Points needed for whichever animal is
+currently selected** (14 goat / 12 dog / 10 cat / 8 duck / 10 chicken / 20 cow — updating
+live as you switch), and the bottom-left chevron opens a compact dropdown (Goat / Dog /
+Cat / Duck / Chicken / Cow, with cost, produce/role, shelter needed and lock tier). The
+dropdown is kept **short and scrollable** — at most `min(26vh, 172px)` tall (less on short
+screens), so about three or four entries show at once with the rest a scroll away; it never
+reaches down over the bottom bar or the guidance text. **Picking an animal from the
+dropdown also counts as pressing the Spawn Animals button**: placement starts straight away
+for that animal (one click fewer) — or, if you cannot afford it / it is resting, the same
+deny shake and a message like *Spawn Animals: Dog needs 12 Faith Points — you have 2*
+explain why. The chosen animal becomes the button's icon, the cost badge follows it, and
+the choice is saved with the valley (`state.animal`). When the selected animal is
+unaffordable (or cooling down) the **chevron also goes faint** along with the button —
+but it **stays clickable**, so you can still open the list and browse/switch creatures.
 
 **The inspector (any villager):** click anyone to open the card on the right (a pale ring
 marks them on the grass; the top-left card mirrors followers). It shows their **mood** (a
@@ -217,10 +224,13 @@ mode there is no reload; the title overlay simply returns in place.)
 **Camera follow on Locate.** Pressing **Locate** (the crosshair on the follower/favourites
 card or the inspector, or `F`) selects that follower / favourite / selected villager or pet
 and locks the god-view camera's focus onto them in real time — it keeps tracking them as
-they walk, even across the valley. The follow ends the moment you take the camera back:
-any `WASD`/arrow key press, a mouse/touch drag on the world (pan or orbit), or when the
-followed agent becomes invalid (e.g. goes indoors to sleep, a pet slips into its shelter
-or leaves, or the opening story starts). `C`/`Home` recenter also releases it.
+they walk, even across the valley. **Only panning takes the camera back**: any
+`WASD`/arrow key press, or a **left-mouse / touch drag** that pans the view. **Right-mouse
+drag (orbit) and zooming (wheel or pinch) do not break the follow** — you can rotate around
+the followed character or zoom in on them while they keep walking. The follow also ends
+when the followed agent becomes invalid (goes indoors to sleep, a pet slips into its
+shelter or leaves, the opening story starts) or on `C`/`Home` recenter. A plain left click
+without dragging does not break it either.
 
 **The creature card (any animal):** click a goat, chicken, cow, dog, cat or duck in the
 world to open a slim inspector card for it. It shows the nameplate name (*Nessa's cat*,

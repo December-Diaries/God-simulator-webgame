@@ -738,8 +738,8 @@ html, body {
 }
 .ability.locked .ab-lock { display: grid; }
 .ability.locked > svg:first-child, .ability.locked > .ab-ico { opacity: 0.25; }
-/* Spawn Animals: a small dropdown arrow sits where the cost badge used to be; the button's
-   icon shows whichever animal is currently selected. */
+/* Spawn Animals: the cost badge (bottom-right) shows the Faith Points needed for whichever
+   animal is selected; the small dropdown chevron sits at the bottom-left of the button. */
 .ability-wrap { position: relative; width: 36px; height: 36px; flex: 0 0 36px; }
 .ability-wrap > .ability { width: 36px; height: 36px; flex: 0 0 36px; }
 .ab-ico { display: none; }
@@ -750,7 +750,7 @@ html, body {
 #ab-cattle[data-animal="chicken"] .ico-chicken,
 #ab-cattle[data-animal="cow"] .ico-cow { display: block; }
 .ab-pick {
-  position: absolute; right: -5px; bottom: -5px; z-index: 3;
+  position: absolute; left: -5px; bottom: -5px; right: auto; z-index: 3;
   width: 19px; height: 17px; padding: 0; display: grid; place-items: center;
   border-radius: 99px; border: 1px solid rgba(255, 236, 208, 0.4);
   background: rgba(40, 28, 16, 0.94); color: #ffe9c4; cursor: pointer;
@@ -764,6 +764,10 @@ html, body {
 .ab-pick.open { background: #ffcf86; color: #3b2c20; border-color: #ffcf86; }
 .ab-pick[hidden] { display: none; }
 .hud:not(.visible) .ab-pick { pointer-events: none; }
+/* the dropdown chevron fades with the Spawn Animals button when its selected animal
+   is unaffordable (or the ability is cooling down) */
+.ab-pick.poor { opacity: 0.38; filter: saturate(0.5); background: rgba(40, 28, 16, 0.72); border-color: rgba(255, 236, 208, 0.22); }
+.ab-pick.cooling { opacity: 0.72; }
 
 /* ability cooldown: the button turns dark, its seconds count down in bright cream and an
    amber fill rises from the bottom until the ability is ready again */
@@ -1188,7 +1192,7 @@ html, body {
   .ability { width: 28px; height: 28px; flex: 0 0 28px; }
   .ability-wrap { width: 28px; height: 28px; flex: 0 0 28px; }
   .ability-wrap > .ability { width: 28px; height: 28px; flex: 0 0 28px; }
-  .ab-pick { width: 15px; height: 13px; right: -4px; bottom: -4px; }
+  .ab-pick { width: 15px; height: 13px; left: -4px; right: auto; bottom: -4px; }
   .ab-pick svg { width: 9px; height: 9px; }
   .ability svg { width: 15px; height: 15px; }
   .ab-cd { font-size: 9px; }
