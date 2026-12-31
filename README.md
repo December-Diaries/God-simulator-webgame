@@ -335,7 +335,7 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   With a single, fully devoted follower Faith tops out at 60 (Tier IV); a whole village of
   six followers can carry Faith to ~360 and Tier IX.
 - **Faith Points** are the spendable currency — and deliberately scarce, so each point
-  counts. Every new journey **starts with 20 Faith Points** (`START_POINTS`; `?points=`
+  counts. Every new journey **starts with 40 Faith Points** (`START_POINTS`; `?points=`
   overrides it for tests). They are produced **passively and continuously** at
   `0.035 + 0.0025 × F` points per second — this is not prayer: any Faith above zero simply
   ticks points up while the world runs, whether or not you do anything. `F`

@@ -76,7 +76,7 @@ export const ANIMAL_ORDER = ['goat', 'dog', 'cat', 'duck', 'chicken', 'cow'];
 // as the game goes on and more things get costlier there is room to put points by.
 export const MAX_POINTS = 60;            // base capacity (before any tier is reached)
 export const MAX_POINTS_PER_TIER = 20;   // +20 capacity for every tier reached (max 240)
-export const START_POINTS = 20;
+export const START_POINTS = 40;
 // Faith Points are meant to be scarce — each one should be earned and spent with care.
 // (History: 0.25 + 0.11×F → 0.06 + 0.008×F → now 0.035 + 0.0025×F, and the cost of
 // resources / animals was raised to match.)

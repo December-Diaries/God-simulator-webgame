@@ -75,7 +75,7 @@ doubt, ask before building; **repeat these back when asked what is still pending
 - **Faith Points** generation was cut again (`0.035 + 0.0025 × Faith`), the hard 60 cap was
   replaced by `60 + 20 × tiers reached`, resource & animal costs were raised, and Nudge to
   preach (4 FP) / Nudge to steal (6 FP) now cost Faith Points. A theft wish is consumed by
-  its single attempt. New journeys start with **20 Faith Points**. **Bless (buying +15%
+  its single attempt. New journeys start with **40 Faith Points**. **Bless (buying +15%
   devotion for 6 FP) was removed on request** — devotion must now come only from organic
   play (wishes, prayers, pilgrimages, sermons, miracles, needs); do not reintroduce a
   Faith-Point shortcut for devotion. If pacing still feels off, tune the constants at the
