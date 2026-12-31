@@ -390,12 +390,19 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   head height never cast phantom air. Offering bowls are real bumps. `?hitbox=1` overlays it.
   The pilgrim collides with the follower, cows-ignored stones and the finished hut, and the
   follower routes around the pilgrim.
-- **Audio** — 100 % procedural WebAudio: a six-chord pad, songbirds, night crickets, rain
-  hiss + drops and storm rumble (only while a weather power is active), rolling thunder,
-  FM pentatonic chimes, footsteps, animal calls, a splash when someone lands in the river,
-  a log thunk, the idol's awakening swell and the mode chime, all through a generated
-  reverb. There are **no continuous noise beds** in clear weather: no river, no wind, no
-  leaf rustle.
+- **Audio** — rebuilt from scratch as a small explicit mixer in `src/audio.js`
+  (`Soundscape`), 100 % procedural WebAudio with no audio files. `master` (volume 0.8,
+  muteable) → gentle compressor → speakers, fed by one `GainNode` bus per layer:
+  **pad** (the only continuous sound — a very soft 4-voice chord drone at mix level 0.075,
+  ~−34 dBFS RMS, with a faint D6 shimmer that opens as prayer rises and a slow chord drift
+  every 11 s), **birds** (daytime only, sparse sine phrases), **crickets** (night only),
+  **chimes** (FM pentatonic bells), **voices** (goat bleat, chicken cluck, cow moo), **fx**
+  (log thunk, river splash one-shot, footstep, raindrop taps, thunder), **swell** (idol
+  waking) and **weather** (rain hiss + storm rumble). Rain/storm noise beds are created
+  and started **only while** that weather is active and stopped again when the sky clears —
+  in clear weather the only running sources are the pad oscillators. No river, wind or
+  leaf noise exists anywhere in the file. Fixed levels live in the exported `MIX` table;
+  `sound.describe()` returns a snapshot of every bus / weather-bed gain for debugging.
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.
@@ -549,7 +556,7 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
 `select(id)` (`'first'`, `'bram'`, …) / `deselect()`, `selected` (the inspector's current
 info), `nudgeSelectedToPreach()`, `preachNudge`, `mode`, `faithValue`, `faithPoints`,
-`render()`. `npcs.npcs` lists the five villagers (each with `isFollower`, `stance`,
+`render()`, `sound.describe()` (audio mixer snapshot). `npcs.npcs` lists the five villagers (each with `isFollower`, `stance`,
 `devotion` setter, `getInfo()`, `debug`, …); `npcs.onMiracle(key)`,
 `npcs.nearestNonFollower(x, z, r)`, `npcs.nearestKeeper(x, z)`, `npcs.nudgePreach(agent)`,
 `npcs.loans`, `npcs.snapshotEconomy()` are handy for tests. Ability helpers:
