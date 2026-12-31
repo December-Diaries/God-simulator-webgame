@@ -13,7 +13,8 @@ import { Anim, STRIP } from './villagers.js';
 import { clamp, damp, dampAngle, rng, TAU } from './util.js';
 import { createNav } from './nav.js';
 import { makeLogMesh } from './homestead.js';
-import { FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
+import { FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION, PREACH_TALK_FOR } from './faith.js';
+import { makeStarSprite, animateFavouriteStar } from './star.js';
 
 const MODEL_URL = './models/villagers/Rogue_Hooded.glb';
 const HEIGHT = 1.23;
@@ -30,7 +31,6 @@ const PRAY_FOR = 5.6;
 const NO_PROGRESS = 0.5;
 const BLOCK_CONFIRM = 0.6;
 const PREACH_FOR = 8.0;
-const SERMON_PULSES = [2.4, 4.8, 7.2];
 
 export async function loadFollower({ world, scene, idolField = null, asFollower = true, start = PRAY_SPOT }) {
   const gltf = await new GLTFLoader().loadAsync(MODEL_URL);
@@ -115,6 +115,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   nameTag.renderOrder = 5;
   nameTag.visible = false;
   group.add(nameTag);
+  const favStar = makeStarSprite(0.32);
+  favStar.userData.baseY = 2.34;
+  favStar.position.set(0, 2.34, 0);
+  group.add(favStar);
   {
     const c = tagCanvas.getContext('2d');
     const txt = 'Mira \u2726';
@@ -167,6 +171,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     devotion: asFollower ? 0.08 : 0,
     hunger: 0.22,
     isFollower: asFollower,
+    favourite: false,
+    // standing among the villagers: kind acts raise it, pestering listeners / being
+    // caught stealing lower it. Poor reputation → listeners brush past the sermons.
+    reputation: 0.7,
     carrying: false,
     praying: false,
     sheltered: false,
@@ -362,12 +370,27 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       emit('prayStart');
       beginAct('pray', PRAY_FOR, 'Spellcast_Raise', { loop: true, clampEnd: false, timeScale: 0.92 });
     } else if (t.type === 'preach') {
+      // walk up and start a conversation — the listener decides whether to stop and listen
       S.preaching = true;
       S.preachPending = false;
       S.preachTrip = false;
-      if (t.listener) faceTowards(t.listener.pos.x, t.listener.pos.z);
-      beginAct('preach', PREACH_FOR, 'Spellcast_Long', { loop: true, clampEnd: false, timeScale: 0.95 });
-      emit('preachStart');
+      const l = t.listener;
+      const now = env && Number.isFinite(env.elapsed) ? env.elapsed : 0;
+      const self = { id: 'first', name: 'Mira', debug: S, pos };
+      let res = { listen: false, reason: 'gone' };
+      if (l && l.beginListen && l.group && l.group.visible !== false) res = l.beginListen(self, now);
+      if (l && l.pos) faceTowards(l.pos.x, l.pos.z);
+      const listened = !!res.listen;
+      S.talkTarget = l || null;
+      beginAct('preach', listened ? PREACH_TALK_FOR + 0.3 : 2.2, 'Spellcast_Long', { loop: true, clampEnd: false, timeScale: 0.95 });
+      emit('preachStart', { preacher: self, listener: l || null, accepted: listened, reason: res.reason });
+      if (!listened) emit('preachIgnored', { preacher: self, listener: l || null, reason: res.reason });
+      // pestering the same listener, or being brushed off, dents Mira's reputation
+      if (l && l.debug) {
+        const rec = (l.debug.preachLog || []).length;
+        if (rec >= 2) S.reputation = clamp(S.reputation - 0.035, 0, 1);
+      }
+      if (!listened) S.reputation = clamp(S.reputation - 0.015, 0, 1);
     } else if (t.type === 'shelter') {
       S.targetYaw = env.homestead.site.yaw; // face out of the hut, toward the idol
       beginAct('shelter', 0.2, 'Idle', { loop: true });
@@ -396,6 +419,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.carrying = false;
       const res = env.homestead.deliverLog();
       S.devotion = clamp(S.devotion + (res.complete ? 0.11 : 0.035), 0, 1);
+      if (res.complete) S.reputation = clamp(S.reputation + 0.05, 0, 1); // raising her own roof is a hopeful, helpful sight
       if (res.complete && !S.hutBlocked) { S.hutBlocked = true; blockHutInNav(env.homestead.site); }
       emit('deposit', res);
       if (res.complete) emit('built');
@@ -420,8 +444,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.preaching = false;
       S.preachCooldown = 8;
       S.sincePreach = 0;
-      S.devotion = clamp(S.devotion + 0.02, 0, 1);
-      emit('preachEnd');
+      if (a.listened !== false) S.devotion = clamp(S.devotion + 0.02, 0, 1);
+      S.talkTarget = null;
+      emit('preachEnd', { listened: a.listened });
       enterThink(0.4);
     } else {
       if (a.type === 'sleep' || a.type === 'shelter') { S.praying = false; }
@@ -581,14 +606,11 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     if (a.type === 'pray' || a.type === 'shelter' || a.type === 'sleep' || a.type === 'preach') {
       // hold facing (prayer faces the idol, shelter faces out, preaching faces the listener)
       if (a.type === 'pray') S.targetYaw = Math.atan2(-pos.x, -pos.z);
-      if (a.type === 'preach' && S.task && S.task.listener) {
-        S.targetYaw = Math.atan2(S.task.listener.pos.x - pos.x, S.task.listener.pos.z - pos.z);
-      }
-    }
-    if (a.type === 'preach') {
-      while ((a.pulses || 0) < SERMON_PULSES.length && a.t >= SERMON_PULSES[a.pulses || 0]) {
-        emit('sermon', { x: pos.x, z: pos.z, pulse: a.pulses || 0 });
-        a.pulses = (a.pulses || 0) + 1;
+      const tl = S.talkTarget || (S.task && S.task.listener);
+      if (a.type === 'preach' && tl && tl.pos) {
+        S.targetYaw = Math.atan2(tl.pos.x - pos.x, tl.pos.z - pos.z);
+        // a one-to-one chat ends early once the listener is no longer listening
+        if (a.t > 0.6 && (!tl.debug || !(tl.debug.act && tl.debug.act.type === 'listen'))) { finishAct(env); return; }
       }
     }
     if (a.type !== 'shelter' && a.type !== 'sleep' && a.t >= a.dur) {
@@ -619,12 +641,17 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     if (!(dt > 0)) dt = 0.0001;
     S.env = env;
     const wx = env.wx;
+    // asleep or sheltering, Mira is indoors: hide her whole figure (like the villagers)
+    // so she is never left sitting in a doorway as a nameless, un-pickable shape.
+    const resting = S.act && (S.act.type === 'sleep' || S.act.type === 'shelter');
+    root.visible = !resting;
     // the name label floats above the halo whenever Mira is out and about as a follower
-    nameTag.visible = S.isFollower && !S.script && !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter'));
+    nameTag.visible = S.isFollower && !S.script && !resting;
+    favStar.visible = !!S.favourite && S.isFollower && !S.script && !resting;
+    if (favStar.visible) animateFavouriteStar(favStar, time, 0.9);
 
     // needs (always ticking, even during scripted moments)
     S.emitT = Math.max(0, S.emitT - dt);
-    const resting = S.act && (S.act.type === 'sleep' || S.act.type === 'shelter');
     S.hunger = Math.min(1, S.hunger + dt * HUNGER_RATE * (resting ? 0.45 : 1));
     S.sheltered = !!(S.act && (S.act.type === 'shelter' || S.act.type === 'sleep'));
     let dDev = -0.0012;
@@ -670,8 +697,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.activity = 'lifted by the god';
       mark.position.y = 1.5 + Math.sin(time * 1.9 + 0.5) * 0.035;
       mark.rotation.y = time * 0.85;
-      mark.visible = S.isFollower;
-      carryMesh.visible = S.carrying;
+      mark.visible = S.isFollower && !resting;
+      carryMesh.visible = S.carrying && !resting;
       anim.update(dt);
       return;
     }
@@ -700,8 +727,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       }
       mark.position.y = 1.5 + Math.sin(time * 1.9 + 0.5) * 0.035;
       mark.rotation.y = time * 0.85;
-      mark.visible = S.isFollower;
-      carryMesh.visible = S.carrying;
+      mark.visible = S.isFollower && !resting;
+      carryMesh.visible = S.carrying && !resting;
       anim.update(dt);
       return;
     }
@@ -739,10 +766,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     // the halo mark floats and turns above a follower's head
     mark.position.y = 1.5 + Math.sin(time * 1.9 + 0.5) * 0.035;
     mark.rotation.y = time * 0.85;
-    mark.visible = S.isFollower;
+    mark.visible = S.isFollower && !resting;
 
     // carried log
-    carryMesh.visible = S.carrying;
+    carryMesh.visible = S.carrying && !resting;
     if (S.carrying) carryMesh.rotation.y = Math.PI / 2 + 0.2 + Math.sin(time * 5.5) * 0.04;
 
     anim.update(dt);
@@ -774,6 +801,11 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     get hunger() { return S.hunger; },
     set hunger(v) { S.hunger = clamp(v, 0, 1); },
     get isFollower() { return S.isFollower; },
+    get favourite() { return !!S.favourite; },
+    setFavourite(v) { S.favourite = !!v; return S.favourite; },
+    toggleFavourite() { S.favourite = !S.favourite; return S.favourite; },
+    get reputation() { return Number.isFinite(S.reputation) ? S.reputation : 0.7; },
+    set reputation(v) { S.reputation = clamp(Number(v) || 0, 0, 1); },
     get carrying() { return S.carrying; },
     get praying() { return S.praying || !!(S.script && S.script.type === 'pray'); },
     get sheltered() { return S.sheltered; },
@@ -886,8 +918,11 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.devotion = clamp(Number(d.devotion) || 0, 0, 1);
       S.hunger = clamp(Number(d.hunger) || 0, 0, 1);
       S.isFollower = !!d.isFollower;
+      S.favourite = !!d.favourite;
+      S.reputation = clamp(Number.isFinite(Number(d.reputation)) ? Number(d.reputation) : 0.7, 0, 1);
       mark.visible = S.isFollower;
       carryMesh.visible = false;
+      root.visible = true;
       let x = Number.isFinite(d.x) ? d.x : start.x, z = Number.isFinite(d.z) ? d.z : start.z;
       if (d.site && d.door && d.hutBuilt && Math.hypot(x - d.site.x, z - d.site.z) < 1.5) { x = d.door.x; z = d.door.z; } // never wake up inside a wall
       pos.set(x, world.groundHeight(x, z) - 0.015, z);
@@ -935,6 +970,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         S.preachCooldown <= 0 && !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter'));
       return {
         id: 'first', name: 'Mira', role: 'the first follower', isFollower: S.isFollower, index: 0,
+        favourite: !!S.favourite,
         trust: 100, revealed: true, trait: null, traitLabel: '',
         devotion: S.devotion,
         faith: FOLLOWERS_BASE + FOLLOWERS_DEVOTION * S.devotion,

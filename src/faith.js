@@ -34,6 +34,9 @@ export const TIERS = [
 export const PREACH_MIN_DEVOTION = 0.5; // a follower needs this much devotion to preach
 export const CONVERT_DEVOTION = 0.7;    // a villager this devoted becomes a follower
 export const SERMON_RADIUS = 6.5;       // metres a sermon carries
+export const PREACH_TALK_FOR = 5.2;     // seconds a one-to-one preaching conversation lasts
+export const PREACH_MEMORY = 900;       // seconds (~2 game days) a listener remembers being preached to
+export const PREACH_IGNORE_AFTER = 2;   // this many sermons inside PREACH_MEMORY and they brush past
 export const STANCES = [
   { key: 'fanatic', at: 0.0, word: 'fanatic', line: 'thinks your follower is a fanatic' },
   { key: 'curious', at: 0.2, word: 'curious', line: 'cannot stop wondering about you' },
@@ -71,8 +74,12 @@ export const ANIMAL_ORDER = ['goat', 'dog', 'cat', 'duck', 'chicken', 'cow'];
 
 export const MAX_POINTS = 60;
 export const START_POINTS = 4;
-export const POINT_BASE_RATE = 0.25;      // faith points per second before any Faith
-export const POINT_RATE_PER_FAITH = 0.11; // extra points per second per point of Faith
+// Faith Points are meant to be scarce: a quiet world with no believers gives only
+// a trickle, and even a devoted village earns a point every second or two at most.
+// (These were 0.25 and 0.11 — roughly twelve times faster — until the economy was
+// tightened so each point matters before a miracle is cast.)
+export const POINT_BASE_RATE = 0.06;      // faith points per second before any Faith
+export const POINT_RATE_PER_FAITH = 0.008; // extra points per second per point of Faith
 
 /** Faith produced by a list of followers ({ devotion: 0..1 }). */
 export function faithFromFollowers(followers) {

@@ -41,8 +41,22 @@ Small Gods' first slice stands on generous open work. Thank you to everyone belo
   — treat them as the owner's assets and confirm redistribution terms with the source
   before publishing. Earlier/extra downloads (`white-goat.glb`, `brown-goat-kid.glb`,
   `brown-goat-kid-low-poly.glb`, `mint-animated-draft-horse.glb`) are not used.
+- **Mint (mint.gg) animated pets — dog & cat models** — files supplied by the project owner
+  (downloaded Dec 31). Originals are in the asset library at
+  `free-3d-assets/creatures/mint/pets/`:
+  `mint-animated-golden-retriever-dog.glb`, `mint-animated-bengal-cat.glb`,
+  `mint-animated-dachshund-dog.glb`, `mint-animated-chihuahua-dog.glb`.
+  **Used in the game (one dog breed, one cat species):**
+  `public/models/animals/golden-retriever-dog.glb` (the dog) and
+  `public/models/animals/bengal-cat.glb` (the cat). Each contains the skinned mesh, embedded
+  colour/ORM/normal textures and clips (Idle, LookAround, Walk, Trot, Run, Eat, Attack, Hit,
+  Call, Jump, Die); loaded in `src/cattle.js`. The dachshund and chihuahua are kept for
+  possible future breeds and are not used yet. As with the farm animals, the files carry no
+  licence text — treat them as the owner's assets and confirm redistribution terms with the
+  source before publishing. The duck is still an original procedural three.js model.
 - The shelter, logs, halo mark and the earlier procedural cows were original three.js shapes;
-  the cows have been replaced by the goat asset above.
+  the cows have been replaced by the goat asset above. The favourite stars are original
+  canvas-drawn sprites (`src/star.js`).
 
 ## Textures
 
@@ -75,10 +89,9 @@ Small Gods' first slice stands on generous open work. Thank you to everyone belo
 
 ## Audio
 
-All sound is synthesised live with the Web Audio API in `src/audio.js` — no recordings or
-sample libraries. That includes the pad, birds, night crickets, rain/storm beds, prayer
-chimes, footfalls, animal calls and the mode-switch chime. Clear-weather ambience is
-tonal only (no continuous noise beds).
+The only sound in the game is the background music track below. All procedural sound
+effects and the earlier Web Audio soundscape were removed; `src/audio.js` is a single
+looping `HTMLAudioElement` with mute/volume control, and no other sounds are played.
 
 The day/night cycle, constellation of stars, moon, fireflies and the idol's collision
 height field are likewise generated at runtime (no third-party textures or data), as are

@@ -43,8 +43,9 @@ npm run preview    # serve the built bundle
 Built with **Vite 8** and **three.js 0.188**. No physics or game engine — just three.js.
 
 A full day takes 8 minutes; the first morning starts at 06:21. Everything is procedural
-except the KayKit character rigs, the Mint goat kid and the Poly Haven stone textures (see
-[CREDITS.md](./CREDITS.md)).
+except the KayKit character rigs, the Mint animals (goat, chicken, cow and the golden
+retriever dog & bengal cat — see [CREDITS.md](./CREDITS.md)) and the Poly Haven stone
+textures.
 
 ### Saves, keepers and static hosting (`src/save.js`)
 
@@ -287,11 +288,14 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 
   With a single, fully devoted follower Faith tops out at 60 (Tier IV); a whole village of
   six followers can carry Faith to ~360 and Tier IX.
-- **Faith Points** are the spendable currency. They are produced steadily at
-  `0.25 + 0.11 × F` points per second, where `F` is Faith up to 60 and then grows
-  logarithmically (`60 + 18 × log2(Faith / 60)`) so a large village never makes powers
-  free: about 2/s at the start, ~6.8/s at Faith 60, ~12/s at Faith 320. Capped at 60.
-  Spending them never reduces Faith.
+- **Faith Points** are the spendable currency — and deliberately scarce, so each point
+  counts. They are produced steadily at `0.06 + 0.008 × F` points per second, where `F`
+  is Faith up to 60 and then grows logarithmically (`60 + 18 × log2(Faith / 60)`) so a
+  large village never makes powers free: about **0.19/s** with Mira at the start, ~0.43/s
+  with one devoted follower, ~0.89/s at Faith 320. (These rates were 0.25 and 0.11 —
+  roughly twelve times faster — before the economy was tightened.) Capped at 60.
+  Spending them never reduces Faith; a follower's fulfilled whim still returns a small
+  +4 Faith Points bonus.
 - **Abilities** (buttons + keys `1`–`5`): **Spawn Resources** 5 · **Spawn Animals** 4–10
   (Goat 7, Chicken 5, Cow 10) · Rain 14 · Sunbeam 11 · Storm 24. Every ability has a
   **cooldown** (Resources 14 s, Animals 12 s, Rain 48 s, Sunbeam 38 s, Storm 75 s) shown as a
@@ -306,9 +310,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   find the right spot without losing the ghost ring; choosing another ability also cancels.
   Spawn Animals uses the animal chosen in the dropdown arrow on its button.
 - **HUD (top-left)** — the Faith card (tier name, big Faith number, progress to the next
-  tier), the Faith Points bar with its live rate, the follower card (activity + devotion
-  bar), the five ability buttons and the current weather. First-time tier crossings raise a
-  centred banner (“Faith II · Kindled Flame — Rain unlocked”).
+  tier), the Faith Points bar with its live rate, the **Followers / ★ Favourites card**
+  (tabs to browse either list with ‹ › and locate; a wish line under the bar), the five
+  ability buttons and the current weather. First-time tier crossings raise a centred
+  banner (“Faith II · Kindled Flame — Rain unlocked”).
 - **Guidance** — a soft line under the title nudges the first steps (raise a shelter → send
   cattle → watch Faith grow → try rain/sunbeam).
 
@@ -476,8 +481,12 @@ pilgrim, the herd, the villagers' nav grids and the god's drop resolver.
 
 **Name labels:** every villager (and Mira) carries a small floating name pill above their
 head in the same style as the animals' nameplates — villagers and newcomers in cream,
-followers with a gold-edged pill and a ✦ after their name (Mira ✦, Bram ✦). Labels hide
-while someone is asleep or sheltering inside their hut and come back when they step out.
+followers with a gold-edged pill and a ✦ after their name (Mira ✦, Bram ✦). A villager on
+screen is always named and always clickable: villagers (and Mira) who are asleep or
+sheltering are now hidden indoors completely (the same way animals disappear into their
+sheds), instead of sitting visibly in a doorway with their label hidden and pick blocked.
+All visible villagers — including someone kneeling in conversion, or being carried — can
+be clicked and lifted.
 
 **Their day:** villagers potter around the green, take an occasional stroll out into the meadow / forest edge (which is how dropped things far from the village get discovered), sit by the fire at dusk, sleep inside
 their cottage at night (in through the doorway, out again at dawn), hurry home when it
@@ -502,33 +511,52 @@ become a follower — and gain a **trait** shaped by how they were won over.
 | 100 | **ready** | *A heart is opening* notice — they walk off to kneel and become a follower |
 
 **Desires** (one active at a time; a fresh one rolls 16–30 s after fulfilment, or ~28–42 s
-for followers who get wholesome whims):
+for followers who get whims):
 
-- **A pet** — wants a specific **dog**, **cat** or **duck** as their own. Exact pet:
-  **+28–37 trust**. About 62% of pet wishes also accept one or two other pets as a
-  substitute — settling for one gives only **32%** of the reward (min +4). A pet they did
-  not want and will not accept stays with them but earns nothing and the wish remains.
+- **A pet** — wants a specific **dog**, **cat** or **duck** as their own. Dog is one breed
+  (a golden retriever) and cat one species (a bengal), both Mint's animated models; the
+  duck is still a little procedural bird. Exact pet: **+28–37 trust**. About 62% of pet
+  wishes also accept one or two other pets as a substitute — settling for one gives only
+  **32%** of the reward (min +4). A pet they did not want and will not accept stays with
+  them but earns nothing and the wish remains.
 - **A dish** — craves **milk pudding** (from milk) or **egg pie** (from eggs; only rolls once
   chickens are unlocked at Faith 38): **+22–31 trust**. Satisfied when *they* cook that dish
   (the cook tastes it) or a neighbour shares that dish with them.
-- **A theft** (unkind wish, strangers only, ~30% of rolls) — *X coins from the shop till*
-  (8–14, **+34–43 trust**). Grab the shopkeeper(s) and carry them away from the stall so
-  nobody is within 7 m of the till, then **Nudge to steal** (inspector button, or press `E`
-  while carrying the thief) — they sneak to the counter and lift the coins. If a shopkeeper
-  is back near the stall or the till is empty the nudge is refused / the theft fails. (At
-  night the stall is unattended, so a night nudge also works.)
-- **An item** — reserved in the desire data for the future item system; not generated yet.
+- **A weather wish** (temporary, ~30% of a stranger's rolls when the matching power is
+  unlocked) — a passing longing for **rain** (+36–45 trust), a **storm** (+44–54),
+  **sunlight** (+38–47) or, only after dark, **sunlight at night** (**+74–88 trust** — the
+  richest wish, and hard to notice because most villagers are indoors after dusk). Each
+  fades after 45–85 s of game time (the inspector and the Favourites card count it down).
+  Cast the matching power *while the wish is live* (Storm answers only storm, Rain answers
+  only rain, Sunbeam answers sunlight; the night wish needs a sunbeam cast after dark) and
+  the villager's trust leaps at once — often straight to ready-to-believe. A wish already
+  in the sky is not offered again. Expired wishes slip away quietly unless the heart is open.
+- **A theft** (unkind wish, strangers only, ~30% of rolls, never shopkeepers) — *X coins
+  from the shop till* (8–14, **+34–43 trust**). Nudge a revealed thief to steal (inspector
+  button, or `E` while carrying them): they slip to the counter and take **2.4 s** to lift
+  the coins. The attempt can **succeed or fail** — if **Orrin or Mara** (the shopkeeper on
+  shift *or* the shopkeeper's spouse) is within sight (~5 m) of the thief at any moment
+  during the lift, they **catch the thief**: no coins leave the till, the thief loses
+  6 trust and **0.4 reputation**, and the wish stays. Otherwise the coins move from the
+  till to the thief's purse and the wish is fulfilled. Ordinary villagers never suspect
+  anything. The inspector says whether anyone is watching the stall (`Nudge to steal` is
+  still allowed — it is just risky). At night the shopkeepers are indoors, so the stall is
+  usually unwatched.
+- **An item** — a fisher's dearest wish is **a fishing rod** (Tuck asks for one first;
+  **+30–36 trust**). With their heart read, the inspector offers **Give a fishing rod**
+  (5 Faith Points). Once they own one they can take up fishing at the riverbank.
 
 **Reading hearts:** a stranger's trust & desires are hidden. Click them and spend **8 Faith
 Points** (*Read their heart*) to open their inspector permanently — the reveal shows trust,
 desire, purse, goods, keeps and needs. Followers are always open.
 
 **Small kindnesses** (secondary trust sources — never a conversion on their own): witnessing
-a miracle (+1.8–3 trust, halved if asleep/sheltering), a sermon's first pulse (+2.6 fanatic
-/ +2.0 curious / +1.3 drawn; later pulses ×0.35), a nearby prayer (+0.7–1.6), a greeting
-(+0.8–1.5 per 25 s), claiming an animal for them (+2–3), fetching wood (+3), eating with
-them (+4), collecting produce (+1.5), a sale (+1), sharing a meal (+1–1.5) or a shed (+2).
-Neglect (hunger, rain without shelter, a cold hearth) erodes trust slightly once curious.
+a miracle (+1.8–3 trust, halved if asleep/sheltering), **listening to a follower's sermon**
+(+4.2 fanatic / +3.0 curious / +1.8 drawn, plus up to +1.1), a nearby prayer (+0.7–1.6), a
+greeting (+0.8–1.5 per 25 s), claiming an animal for them (+2–3), fetching wood (+3), eating
+with them (+4), collecting produce (+1.5), a sale (+1), sharing a meal (+1–1.5) or a shed
+(+2). Neglect (hunger, rain without shelter, a cold hearth) erodes trust slightly once
+curious.
 
 **What kind of followers you get — traits:** at conversion the follower's trait comes from
 the desires that won them: **Beast-friend** (more pet wishes fulfilled), **Feast-friend**
@@ -537,22 +565,65 @@ is shown after their role in the inspector (e.g. *woodcutter · Shadow-touched*)
 *A new follower* notice.
 
 **Followers' own lives after conversion:** their trust is spent — they run on **devotion**
-again, starting at 70%. They keep living in their cottages, get **whims** (pet/meal wishes;
-fulfilling one gives **+10% devotion and +4 Faith Points**), can be **Blessed** (6 Faith
-Points → +15% devotion, 45 s rest), nudged to preach, lifted, and can keep pets. Devotion
-drifts down slowly and is topped up by praying by their own door (~every minute, +0.075),
-pilgrimages to the idol (+0.11), sermons (+0.026 first pulse), miracles (+0.018–0.03),
-blessings (+0.0012/s for 60 s) and having needs met (+0.09 eating, +0.07 firewood). Their
-devotion is what feeds Faith — a neglected follower adds less (down to the base 12).
+again, starting at 70%. They keep living in their cottages, get **whims** (pet / meal / a
+fisher's fishing-rod wish; fulfilling one gives **+10% devotion and +4 Faith Points**), can
+be **Blessed** (6 Faith Points → +15% devotion, 45 s rest), nudged to preach, lifted, and
+can keep pets. Devotion drifts down slowly and is topped up by praying by their own door
+(~every minute, +0.075), pilgrimages to the idol (+0.11), a sermon someone listened to
+(+0.03), miracles (+0.018–0.03), blessings (+0.0012/s for 60 s) and having needs met (+0.09
+eating, +0.07 firewood). Their devotion is what feeds Faith — a neglected follower adds
+less (down to the base 12).
 
-**Preaching.** A follower with devotion ≥ 50% can preach. The god nudges them in two ways:
-the inspector's **Nudge to preach** button (works when a non-believer is within 12 m), or
-`E` while carrying them and about to set them down within earshot. Either way they walk to
-within ~2.5 m of the nearest non-believer and preach for 8 s. Three pulses (2.4 / 4.8 /
-7.2 s) reach everyone within 6.5 m; listeners freeze in place, face the preacher and show
-*listening to <name>* in their activity. Listeners only gain a little trust from a sermon —
-conversion still takes fulfilled desires. Followers also decide to preach **on their own**
-(every ~42–88 s when a non-believer is within 16 m), so kindnesses and whims spread slowly.
+**Preaching is a conversation, not a pulpit.** A follower with devotion ≥ 50% can preach.
+The god nudges them with the inspector's **Nudge to preach** button (a non-believer within
+12 m) or `E` while carrying them and about to set them down nearby. Either way the follower
+**physically walks to one available listener** (2.4 m away — not someone asleep indoors or
+busy) and **starts a one-to-one conversation** (5.2 s, both facing each other; the listener
+shows *listening to a follower*). The listener then either **accepts** and listens (trust
+as above; only that listener hears it — there is no area effect) or **ignores** them and
+walks past (a short 2.2 s attempt, no trust). Whether they listen depends on:
+
+- **Repetition:** each villager remembers sermons for **2 game days** (`PREACH_MEMORY = 900
+  s`). The first gets a fair hearing; the second is harder and dents the preacher's
+  reputation; on the **second or later** recent sermon (`PREACH_IGNORE_AFTER = 2`) the
+  listener has heard enough and **will ignore and walk past** the preacher.
+- **Reputation (0–1, starts 0.70 each):** the chance to listen is
+  `0.86 + (reputation − 0.70) × 0.62`, clamped 10–95%. **Kind acts raise it**: sharing a
+  meal (+0.05), giving firewood (+0.03), cooking (+0.015), greetings (+0.01), gifting a
+  fishing rod (+0.03), raising a shelter (+0.05). **Pestering and theft lower it**: a second
+  sermon to the same listener in the memory window (−0.035), being brushed off (−0.015),
+  and being **caught stealing (−0.40)**. A follower with a bad reputation (e.g. one who was
+  caught stealing, or who keeps preaching at the same people) is brushed off far more often.
+  The inspector's nudge note warns when the nearest listener has *heard enough* or was
+  *recently preached to*.
+
+Followers also decide to preach **on their own** (every ~42–88 s when a non-believer is
+within 16 m), so kindnesses and whims still spread slowly — but the same patience and
+reputation rules apply. Villagers who have converted start with their own reputation
+(0.70, or less if they were caught stealing).
+
+**Favourites.** The star button at the top of the inspector marks **any** villager, Mira,
+or **any creature** (goat, chicken, cow, dog, cat, duck) as a **favourite** — it is
+always manual, for followers and non-followers alike (nobody is starred automatically). A
+favourite floats a **small golden star** above their name plate. Creatures can be clicked
+directly in the world (they open a slim creature card with the same star button; they
+cannot be lifted). The top-left card has two tabs — **Followers** and **★ Favourites** —
+and the ‹ › arrows and locate button work in both: in Favourites mode they cycle everyone
+you have starred (followers, strangers and animals) and locate flies the camera to them.
+Under the bar the card shows the current **wish** of a starred villager whose heart is
+open (revealed by paying for it, or a follower) — including a temporary weather wish with
+its countdown — *even while they are asleep indoors at night when you cannot see them in
+the world*. A favourite whose heart is still locked shows *Wish hidden — read their heart*.
+Favourites, animal favourites, Mira's favourite flag, reputation and sermon memory all
+persist in saves.
+
+**Tuck's fishing rod (placeholder for the fishing mechanic).** Tuck the fisher's first wish
+is always **a fishing rod** (+30–36 trust; followers can also get it as a whim). Open his
+heart and the inspector offers **Give a fishing rod** — 5 Faith Points, a small whittling
+miracle. Once he owns one, a carried fishing rod appears in his hands whenever he slips
+off to a free spot on the riverbank near the village (daytime, dry weather, every ~80–130
+s) and he stands there *fishing by the river* for 20 s. There is no fishing *catch* yet —
+no fish, dishes or bait — that is the next mechanic (see [IDEAS.md](./IDEAS.md)).
 
 **New cottages, tenants & rent.** Once a villager has put by **20 coins** and **6 logs**
 (their own pile, neighbours' loans, or logs you fell in the clearing) they plan a rental
@@ -578,12 +649,16 @@ colour, sky sheen and glint follow the time of day through `applyLook()`.
 
 ### Not in this chapter (on purpose)
 
-Growing the village (followers building their own settlement around the idol — deferred
-for later, children, trade), a wider item system (the **item** desire type is reserved for
-it), overworld stone/iron tools, idol evolution, save-file export/import and cloud sync, and
-weather that changes long-term plans. There is no pathfinding between different settlements
-because there is only one village. The old stored 12-villager system in `src/villagers.js`
-(wander ring, prayer waves, sitters) is kept for later use.
+These are logged with details in [IDEAS.md](./IDEAS.md) so nothing is forgotten: the full
+**fishing mechanic** (catches, fish dishes, fishing spots/bait — only the rod, the wish and
+a placeholder fishing-at-the-riverbank behaviour exist now); **more pet breeds / cat
+species** (one dog breed — golden retriever — and one cat species — bengal — are in the
+game; dachshund and chihuahua models wait in `free-3d-assets/creatures/mint/pets/`); a wider
+**item/trinket/tool system** (axe, pickaxe, sword, …; the `item` desire type currently only
+produces the fishing-rod wish); followers building their own **settlement around the idol**;
+children & trade; overworld stone/iron mining; idol evolution; save-file export/import and
+cloud sync. There is no pathfinding between different settlements because there is only one
+village. The old stored 12-villager system in `src/villagers.js` is kept for later use.
 
 ## Debugging & URL flags
 
@@ -614,14 +689,21 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering),
 `castAbility(key)` / `castWeather(key)`, `setFaithPoints(n)`, `setDevotion(v)`,
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
-`select(id)` (`'first'`, `'bram'`, …) — any villager now — / `deselect()`, `selected` (the
-inspector's current info: `trust`, `revealed`, `desire`, `desireInfo`, `traitLabel`,
-`desires`, …), `nudgeSelectedToPreach()` (preach for followers, steal for a revealed thief),
+`select(id)` (`'first'`, `'bram'`, `'animal:Dog_0'`, …) — any villager or creature —
+`/ deselect()`, `selected` (the inspector's current info: `trust`, `revealed`, `desire`,
+`desireInfo`, `traitLabel`, `favourite`, `hasRod`, `desires`, …),
+`nudgeSelectedToPreach()` (preach for followers, steal for a revealed thief),
 `revealSelected()` (spend 8 Faith Points), `blessSelected()` (spend 6 Faith Points on a
-follower), `canStealNow()`, `preachNudge`, `mode`, `faithValue`, `faithPoints`,
-`render()`, `sound.describe()` (music player snapshot). `npcs.npcs` lists the five villagers (each with `isFollower`, `stance`,
-`devotion` setter, `getInfo()`, `debug`, …); `npcs.onMiracle(key)`,
-`npcs.nearestNonFollower(x, z, r)`, `npcs.nearestKeeper(x, z)`, `npcs.nudgePreach(agent)`,
+follower), `giveRodSelected()` (spend 5 Faith Points on a fisher's fishing-rod wish),
+`canStealNow()` (returns `{ ok, till, watchers, risky }`), `toggleFavourite(agent)` /
+`favouriteSelected()`, `favourites`, `cardMode`, `setCardMode('followers' | 'favourites')`,
+`cardAgent`, `cycleCard(dir)`, `cycleFavourite(dir)`, `pickAnimalAt(clientX, clientY)`,
+`preachNudge`, `mode`, `faithValue`, `faithPoints`, `render()`, `sound.describe()`.
+`npcs.npcs` lists the villagers (each with `isFollower`, `stance`, `devotion` setter,
+`favourite`, `reputation`, `preachOutlook()`, `beginListen()`, `giveFishingRod()`,
+`getInfo()`, `debug`, …); `npcs.onMiracle(key)`, `npcs.onWeather(key, isNight)`,
+`npcs.nearestNonFollower(x, z, r)` (only listeners who are awake and free),
+`npcs.listenerReady(n)`, `npcs.nearestKeeper(x, z)`, `npcs.nudgePreach(agent)`,
 `npcs.loans`, `npcs.snapshotEconomy()` are handy for tests. Ability helpers:
 `castAbility(key, { at: { x, z }, animal: 'goat' | 'chicken' | 'cow' })`,
 `beginPlacement({ kind: 'logs' } | { kind: 'animal', animal })`, `placeAt(x, z)`,
@@ -630,6 +712,7 @@ Claiming helpers: `claimSight` (9 m), `nearestClaimant(x, z, r, forLogs)` (villa
 Mira, skipping sleepers / held / scripted folk); logs carry `ownerId`/`ownerName` and
 stray animals have no `ownerId` (their nameplate reads *“stray goat”*). Animal helpers:
 `cattle.spawnAnimal(kind, x, z)`, `cattle.snapshot()`, `cattle.setOwner(...)`,
+`cattle.setFavourite(animal, bool)`, `cattle.animalInfo(animal)`, `cattle.displayName(animal)`,
 `cattle.pet(animal)`, `cattle.nearestAny(x, z, r)`.
 
 Dev helpers (need Playwright + Chromium; set `PLAYWRIGHT_MODULE` if not resolvable from
@@ -645,11 +728,12 @@ src/main.js           boot, loop, cutscene wiring, faith/abilities, save slots &
 src/save.js           three named save slots in the browser profile (localStorage), safe read/write/rename/delete
 src/cutscene.js       the opening story: hard-cut shots (wide → close-up Mira → two-shot → idol ember → dawn two-shot), scripted walk, dusk→dawn, idol waking
 src/follower.js       Mira, the first follower: model, halo mark, needs, task AI, nav, preaching, lifted/dropped states, inspector info, cutscene hooks
-src/npc.js            five villagers + Orrin & Mara (shopkeepers): needs, conversion, preaching, sheds/coops, loans, produce, cooking & sharing, shop shifts, coins
+src/npc.js            villagers + Orrin & Mara (tenants too): trust/desires/weather wishes, conversion, conversation preaching & reputation, theft & watchers, fishing-rod wish + placeholder fishing, sheds/coops, loans, produce, cooking & sharing, shop shifts, coins, favourites
 src/faith.js          Faith from followers' devotion, tiers & permanent unlocks, Faith Points, spawnable animals (goat, dog, cat, duck, chicken, cow)
-src/desires.js        trust & desire definitions: pets/dish/theft wishes, rewards, substitutes, follower traits
+src/desires.js        trust & desire definitions: pets/dish/theft/weather/item wishes, rewards, substitutes, temporary-wish timers, traits
+src/star.js           shared golden favourite-star sprite (canvas texture) + bob/twinkle helper
 src/homestead.js      felled logs, the shelter site and its three build stages
-src/cattle.js         farm animals + pets: Mint goat/chicken/cow GLBs and procedural dog/cat/duck, roaming AI, hit boxes, produce timers, ownership tags, shed sleeping
+src/cattle.js         animals & pets: Mint goat/chicken/cow + golden-retriever dog & bengal cat GLBs, procedural duck, roaming AI, hit boxes, produce timers, ownership tags, favourite stars, shed sleeping, animal info for inspector/card
 src/weather.js        rain / storm / sunbeam channels, timers and lightning
 src/heightfield.js    top-down solid height field rasterised from the idol's triangles
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
@@ -684,9 +768,13 @@ tools/blender/        build_idol.py — source of truth for the idol mesh
    and weather that matters to more of their decisions.
 7. ~~Save slots in the browser profile (three named keepers), autosave + manual save,
    load from the title screen~~ — done.
-8. **Atmosphere & feel polish** — palette tuning per time of day and weather, faith-point
-   pacing, camera framing, sound balance; optional save export/import for moving a valley
-   between devices.
+8. **Atmosphere & feel polish** — palette tuning per time of day and weather, camera
+   framing, sound balance; optional save export/import for moving a valley between devices.
+9. ~~Trust-based conversion, desires (pets / dishes / theft / weather wishes / fishing-rod
+   item), reading hearts, Bless, favourites & Favourites card, one-to-one preaching with
+   reputation, catchable shop theft, real dog/cat models, tighter Faith-Point economy~~ —
+   done. See [IDEAS.md](./IDEAS.md) for what is queued next (fishing mechanic, more pet
+   breeds, followers' settlement around the idol, wider item/tool system, …).
 
 ## Credits & licences
 

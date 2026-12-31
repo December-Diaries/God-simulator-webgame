@@ -1,4 +1,6 @@
-// The farm animals: Mint's animated goat kid, white leghorn chicken and dairy cow.
+// The animals: Mint's animated goat kid, white leghorn chicken, dairy cow, golden
+// retriever (the one dog breed) and bengal cat (the one cat species), plus a little
+// procedural duck.
 // The god spawns them anywhere in the valley. Whoever is within sight range of the
 // drop claims the animal (villagers and Mira); dropped far from everyone it stays a
 // stray — shown with a plain label — until someone wanders close enough to find and
@@ -16,22 +18,25 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { Anim } from './villagers.js';
 import { clamp, dampAngle, TAU } from './util.js';
+import { makeStarSprite, animateFavouriteStar } from './star.js';
 
 export const HERD_MAX = 9;
 
 // height = metres at the top of the model; radius = hit-box circle
 export const SPECIES = {
-  // Pets: little procedural companions that live in their owner's yard and satisfy
-  // "pet" desires. They give no produce and need no shed.
+  // Pets: companions that live in their owner's yard and satisfy "pet" desires.
+  // The dog is a single breed (golden retriever) and the cat a single species
+  // (bengal) — Mint's animated models; the duck is still a little procedural bird.
+  // They give no produce and need no shed.
   dog: {
-    key: 'dog', label: 'Dog', proc: true,
-    height: 0.74, radius: 0.32, walk: 0.82, run: 1.55, readyAfter: 0,
+    key: 'dog', label: 'Dog', url: './models/animals/golden-retriever-dog.glb', breed: 'Golden Retriever',
+    height: 0.82, radius: 0.32, walk: 0.82, run: 1.55, readyAfter: 0,
     produce: null, produces: null, noun: '', amount: 0, shed: null, callEvery: [7, 16], roam: 2.2, dropH: 2.1,
     graze: 0.35, call: 0.14, sound: null, pet: true,
   },
   cat: {
-    key: 'cat', label: 'Cat', proc: true,
-    height: 0.66, radius: 0.27, walk: 0.7, run: 1.45, readyAfter: 0,
+    key: 'cat', label: 'Cat', url: './models/animals/bengal-cat.glb', breed: 'Bengal',
+    height: 0.58, radius: 0.27, walk: 0.72, run: 1.45, readyAfter: 0,
     produce: null, produces: null, noun: '', amount: 0, shed: null, callEvery: [8, 18], roam: 2.1, dropH: 1.9,
     graze: 0.45, call: 0.16, sound: null, pet: true,
   },
@@ -107,7 +112,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   const gy = (x, z) => world.groundHeight(x, z) - 0.015;
   const kindOf = (g) => g.cfg;
 
-  /** Low-poly companion models (dog / cat / duck) in the same flat-shaded style as the valley. */
+  /** Low-poly little duck (the dog and cat are Mint's animated models now). */
   function buildPetModel(kind) {
     const root = new THREE.Group();
     const body = new THREE.Group(); // bobs while walking
@@ -120,42 +125,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       parent.add(mesh); return mesh;
     };
     let tail = null;
-    if (kind === 'dog') {
-      const tan = '#b98152', light = '#e6cda4', dark = '#7b5434', nose = '#2e2520';
-      add(body, new THREE.SphereGeometry(0.2, 7, 5), tan, 0, 0.36, -0.04, 0, 0, 0, 1.05, 0.9, 1.65);
-      add(body, new THREE.SphereGeometry(0.14, 7, 5), light, 0, 0.33, 0.19, 0, 0, 0, 0.95, 0.95, 0.75);
-      add(body, new THREE.SphereGeometry(0.145, 7, 5), tan, 0, 0.51, 0.3, 0, 0, 0, 1, 0.95, 1.05);
-      add(body, new THREE.SphereGeometry(0.085, 7, 5), light, 0, 0.455, 0.42, 0, 0, 0, 0.95, 0.72, 1.05);
-      add(body, new THREE.SphereGeometry(0.032, 6, 4), nose, 0, 0.475, 0.5);
-      for (const sx of [-1, 1]) {
-        add(body, new THREE.SphereGeometry(0.07, 6, 4), dark, sx * 0.115, 0.585, 0.27, 0, 0, sx * 0.35, 0.55, 1.05, 0.55);
-        add(body, new THREE.SphereGeometry(0.02, 6, 4), nose, sx * 0.062, 0.535, 0.405);
-        add(body, new THREE.CylinderGeometry(0.05, 0.055, 0.25, 6), tan, sx * 0.115, 0.125, 0.19);
-        add(body, new THREE.CylinderGeometry(0.055, 0.06, 0.25, 6), tan, sx * 0.115, 0.125, -0.24);
-      }
-      add(body, new THREE.CylinderGeometry(0.102, 0.11, 0.045, 8), '#a34530', 0, 0.43, 0.235, 1.15, 0, 0);
-      tail = new THREE.Group(); tail.position.set(0, 0.44, -0.33); body.add(tail);
-      add(tail, new THREE.CylinderGeometry(0.032, 0.05, 0.28, 6), tan, 0, 0.1, -0.1, -0.85, 0, 0);
-      add(tail, new THREE.SphereGeometry(0.045, 6, 4), light, 0, 0.215, -0.185);
-    } else if (kind === 'cat') {
-      const fur = '#cf8a52', cream = '#f0dfc0', earIn = '#d79a8c', nose = '#3a2b25';
-      add(body, new THREE.SphereGeometry(0.16, 7, 5), fur, 0, 0.27, -0.03, 0, 0, 0, 0.95, 0.92, 1.75);
-      add(body, new THREE.SphereGeometry(0.11, 7, 5), cream, 0, 0.255, 0.17, 0, 0, 0, 0.95, 0.95, 0.7);
-      add(body, new THREE.SphereGeometry(0.12, 7, 5), fur, 0, 0.42, 0.25, 0, 0, 0, 1.06, 1, 1.02);
-      add(body, new THREE.SphereGeometry(0.06, 6, 4), cream, 0, 0.385, 0.345, 0, 0, 0, 1.05, 0.7, 0.7);
-      add(body, new THREE.SphereGeometry(0.018, 5, 4), earIn, 0, 0.402, 0.392);
-      for (const sx of [-1, 1]) {
-        add(body, new THREE.ConeGeometry(0.06, 0.12, 4), fur, sx * 0.075, 0.535, 0.235, 0, 0.78, sx * -0.16);
-        add(body, new THREE.ConeGeometry(0.032, 0.07, 4), earIn, sx * 0.075, 0.54, 0.262, 0, 0.78, sx * -0.16);
-        add(body, new THREE.SphereGeometry(0.018, 6, 4), nose, sx * 0.05, 0.44, 0.345);
-        add(body, new THREE.CylinderGeometry(0.036, 0.04, 0.19, 6), fur, sx * 0.075, 0.095, 0.165);
-        add(body, new THREE.CylinderGeometry(0.04, 0.044, 0.19, 6), fur, sx * 0.075, 0.095, -0.19);
-        add(body, new THREE.SphereGeometry(0.045, 6, 4), cream, sx * 0.075, 0.03, 0.2, 0, 0, 0, 1, 0.6, 1.2);
-      }
-      tail = new THREE.Group(); tail.position.set(0, 0.33, -0.3); body.add(tail);
-      add(tail, new THREE.CylinderGeometry(0.024, 0.036, 0.36, 6), fur, 0, 0.16, -0.1, -0.62, 0, 0);
-      add(tail, new THREE.SphereGeometry(0.035, 6, 4), cream, 0, 0.34, -0.21);
-    } else { // duck
+    {
       const feather = '#f0e7d4', featherD = '#dccfb5', beak = '#e3913a', dark = '#2e2520';
       add(body, new THREE.SphereGeometry(0.17, 7, 5), feather, 0, 0.24, -0.02, 0, 0, 0, 0.95, 0.86, 1.55);
       add(body, new THREE.SphereGeometry(0.12, 7, 5), feather, 0, 0.35, 0.14, 0, 0, 0, 0.85, 1.1, 0.85);
@@ -253,6 +223,27 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   }
 
   // ---------------- ownership nameplate (canvas sprite) ----------------
+  function displayName(g) {
+    return g.ownerName ? `${g.ownerName}'s ${g.kindName}` : `stray ${g.kindName}`;
+  }
+  /** Everything the inspector / favourites card needs to know about one animal. */
+  function animalInfo(g) {
+    const cfg = g.cfg;
+    let status;
+    if (g.sleeping) status = 'Asleep in its shelter';
+    else if (g.state === 'arrive') status = 'Just arriving';
+    else if (cfg.pet) status = 'A content little companion';
+    else if (g.ready) status = `${cfg.noun} ready to collect`;
+    else if (cfg.shed && !g.hasShed) status = 'No shelter built yet';
+    else status = 'Content';
+    return {
+      isAnimal: true, id: g.name, name: displayName(g),
+      role: `${cfg.label}${cfg.pet ? ' · pet' : ' · farm animal'}${cfg.breed ? ` · ${cfg.breed}` : ''}`,
+      favourite: !!g.favourite, ownerId: g.ownerId || null, ownerName: g.ownerName || null,
+      kind: g.kind, kindName: g.kindName, breed: cfg.breed || '',
+      status, sleeping: !!g.sleeping, ready: !!g.ready, pet: !!cfg.pet, produces: cfg.noun || '',
+    };
+  }
   function makeTag(g) {
     if (g.tag) return;
     const cv = document.createElement('canvas');
@@ -267,9 +258,22 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     g.root.add(spr);
     g.tag = spr;
     g.tagKey = '';
+    // favourite star floating above the nameplate (scale-compensated for the model's own scale)
+    if (g.favourite !== undefined) {
+      const rs = g.root.scale.x || 1;
+      const star = makeStarSprite(0.3 / rs);
+      star.userData.baseY = (g.cfg.height + 0.42) + 0.34 / rs;
+      star.position.set(0, star.userData.baseY, 0);
+      g.root.add(star);
+      g.favStar = star;
+    }
   }
-  function drawTag(g) {
+  function drawTag(g, time = 0) {
     if (!g.tag) return;
+    if (g.favStar) {
+      g.favStar.visible = !!g.favourite && !g.sleeping;
+      if (g.favStar.visible) animateFavouriteStar(g.favStar, time, g.phase || 0);
+    }
     // owned: "Garrick's goat [· milk ready]"; unclaimed: a plain "stray goat" pill
     const owned = !!g.ownerName;
     const txt = owned
@@ -339,8 +343,13 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       speed: 0, spawnT: 0, landed: false,
       ready: cfg.produces ? true : false, readyT: 0, callIn: 4 + Math.random() * 8,
       phase: Math.random() * 10, startle: 0, tag: null,
+      favourite: false, favStar: null,
       proc: !!cfg.proc, petBody: petModel ? petModel.body : null, petTail: petModel ? petModel.tail : null,
     };
+    g.isAnimal = true;
+    g.getInfo = () => animalInfo(g);
+    g.setFavourite = (v) => { g.favourite = !!v; return g.favourite; };
+    g.toggleFavourite = () => { g.favourite = !g.favourite; return g.favourite; };
     goats.push(g);
     makeTag(g);      // every animal carries a label: "stray goat" until someone claims it
     drawTag(g);
@@ -468,6 +477,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       setState(g, 'idle');
       g.blocker.x = x; g.blocker.z = z;
       if (s.ownerId && s.ownerName) setOwner(g, s.ownerId, s.ownerName, null);
+      g.favourite = !!s.favourite;
     }
   }
 
@@ -497,14 +507,14 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
           g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
           setState(g, 'idle');
         }
-        drawTag(g);
+        drawTag(g, time);
         continue;
       }
       if (g.hasShed && sleepTime && g.state !== 'arrive') {
         g.sleeping = true;
         g.root.visible = false;
         g.blocker.x = g.home.x; g.blocker.z = g.home.z;
-        drawTag(g);
+        drawTag(g, time);
         continue;
       }
 
@@ -522,7 +532,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
         g.anim.update(dt);
         if (g.proc) animatePet(g, time, true);
         g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
-        drawTag(g);
+        drawTag(g, time);
         continue;
       }
 
@@ -634,7 +644,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       g.anim.update(dt);
       if (g.proc) animatePet(g, time, false);
       g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
-      drawTag(g);
+      drawTag(g, time);
     }
   }
 
@@ -655,12 +665,16 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       ready: !!g.ready, readyT: Math.max(0, g.readyT),
       ownerId: g.ownerId, ownerName: g.ownerName,
       hx: +g.home.x.toFixed(2), hz: +g.home.z.toFixed(2), roam: g.roam, hasShed: !!g.hasShed,
+      favourite: !!g.favourite,
     }));
   }
+
+  function setFavourite(g, v) { if (!g) return false; g.favourite = !!v; return g.favourite; }
 
   return {
     group, goats, blockerList, species: SPECIES, spawn, spawnAnimal, restore, snapshot, update,
     nearestReady, nearestReadyFor, nearestAny, pet, anyCow, tend, removeCow, setOwner, refreshShelter,
+    setFavourite, displayName, animalInfo,
     get count() { return goats.length; },
   };
 }

@@ -66,18 +66,26 @@
             <div class="points-bar" id="points-bar" role="progressbar" aria-label="Faith Points" aria-valuemin="0" aria-valuemax="60" aria-valuenow="4"><span id="points-fill" class="points-fill"></span></div>
           </div>
           <div class="follower-card" id="follower-card">
+            <div class="card-tabs" role="tablist" aria-label="Who to show">
+              <button id="card-tab-followers" class="card-tab on" type="button" role="tab" aria-selected="true" title="Browse your followers">Followers</button>
+              <button id="card-tab-favourites" class="card-tab" type="button" role="tab" aria-selected="false" title="Browse everyone and every creature you starred as a favourite">
+                <svg class="tab-star" viewBox="0 0 24 24" width="9" height="9" aria-hidden="true"><path d="M12 2.6l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17l-5.7 3.1 1.2-6.4L2.8 9.3l6.4-.8z" fill="currentColor"/></svg>
+                Favourites<span id="fav-count" class="fav-count"></span>
+              </button>
+            </div>
             <div class="follower-row">
               <button id="follower-prev" class="follower-nav" type="button" aria-label="Previous follower" title="Previous follower">&#8249;</button>
               <span class="follower-name" id="follower-name">First follower</span>
               <span class="follower-act" id="follower-act">looking around</span>
               <button id="follower-next" class="follower-nav" type="button" aria-label="Next follower" title="Next follower">&#8250;</button>
-            </div>
-            <div class="dev-row">
-              <span class="dev-label">Devotion</span><div class="dev-bar"><span id="dev-fill"></span></div><span class="dev-num" id="dev-num">8%</span>
-              <button id="follower-locate" class="follower-locate" type="button" aria-label="Move the god's eye to this follower" title="Locate — fly the god's camera to them (F)">
+              <button id="follower-locate" class="follower-locate" type="button" aria-label="Move the god's eye to them" title="Locate — fly the god's camera to them (F)">
                 <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2.6v4M12 17.4v4M2.6 12h4M17.4 12h4"/></svg>
               </button>
             </div>
+            <div class="dev-row" id="follower-dev-row">
+              <span class="dev-label" id="dev-label">Devotion</span><div class="dev-bar"><span id="dev-fill"></span></div><span class="dev-num" id="dev-num">8%</span>
+            </div>
+            <div class="follower-wish" id="follower-wish" hidden></div>
           </div>
           <div class="abilities" role="group" aria-label="Powers">
             <button class="ability" id="ab-timber" data-ability="timber" type="button" aria-pressed="false" title="Spawn Resources — 5 faith points (1): choose where three logs fall">
@@ -144,6 +152,9 @@
           <button id="insp-locate" class="insp-close insp-locate" type="button" aria-label="Move the god's eye to them" title="Locate — fly the god's camera to them (F)">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2.6v4M12 17.4v4M2.6 12h4M17.4 12h4"/></svg>
           </button>
+          <button id="insp-fav" class="insp-close insp-fav" type="button" aria-label="Mark as favourite" aria-pressed="false" title="Mark as favourite — stars appear above their head and in the Favourites card">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.9l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.7l-5.5 2.9 1.2-6.1-4.5-4.2 6.1-.8z"/></svg>
+          </button>
           <button id="inspector-close" class="insp-close" type="button" aria-label="Close">
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
           </button>
@@ -159,21 +170,21 @@
               <div class="insp-role" id="insp-role">the first follower</div>
             </div>
           </div>
-          <div class="insp-block">
-            <div class="insp-row"><span class="insp-label">Mood</span><span class="insp-mood" id="insp-mood">hopeful</span></div>
+          <div class="insp-block" id="insp-mood-block">
+            <div class="insp-row"><span class="insp-label" id="insp-mood-label">Mood</span><span class="insp-mood" id="insp-mood">hopeful</span></div>
             <p class="insp-line" id="insp-mood-line"></p>
           </div>
-          <div class="insp-block">
+          <div class="insp-block" id="insp-bar-block">
             <div class="insp-row"><span class="insp-label" id="insp-bar-label">Faith</span><span class="insp-pct" id="insp-pct">8%</span></div>
             <div class="insp-bar"><span id="insp-fill"></span></div>
             <p class="insp-line insp-faith" id="insp-faith-note"></p>
           </div>
           <div class="insp-block" id="insp-purse-block">
-            <div class="insp-row"><span class="insp-label">Purse</span><span class="insp-purse" id="insp-purse">0 coins</span></div>
+            <div class="insp-row"><span class="insp-label" id="insp-purse-label">Purse</span><span class="insp-purse" id="insp-purse">0 coins</span></div>
             <p class="insp-line insp-goods" id="insp-goods"></p>
           </div>
-          <div class="insp-block">
-            <span class="insp-label">Desires</span>
+          <div class="insp-block" id="insp-desires-block">
+            <span class="insp-label" id="insp-desires-label">Desires</span>
             <ul class="insp-desires" id="insp-desires"></ul>
             <p class="insp-line insp-desire-note" id="insp-desires-note" hidden></p>
             <button class="insp-reveal" id="insp-reveal" type="button" hidden>Read their heart · 8 Faith Points</button>
@@ -187,6 +198,11 @@
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8c1.1 3.1 3.1 4.8 5.5 6.7-2.1 2.1-3.7 4.4-5.5 8.7-1.8-4.3-3.4-6.6-5.5-8.7C8.9 7.6 10.9 5.9 12 2.8z"/><path d="M5.2 20.8h13.6"/></svg>
             <span class="insp-preach-label">Bless</span>
             <em id="insp-bless-note">deepen their faith · 6 Faith Points</em>
+          </button>
+          <button class="insp-preach insp-give" id="insp-give-rod" type="button" hidden disabled>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20.5L19 4.5"/><path d="M19 4.5c-1 3.4-.4 6.2 1.6 8.4"/><path d="M16.6 7.2l3.4 1.4"/><path d="M19.6 13.2c0 1.2-.7 2.1-1.6 2.6"/></svg>
+            <span class="insp-preach-label">Give a fishing rod</span>
+            <em id="insp-give-rod-note">whittle a fishing rod for them · 5 Faith Points</em>
           </button>
         </aside>
         <button id="save-chip" class="save-chip" type="button" title="Save now" aria-label="Save now">

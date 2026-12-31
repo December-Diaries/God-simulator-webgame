@@ -20,7 +20,7 @@ import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
 import { readStore, saveSlot, deleteSlot, renameSlot, setActiveSlot, cleanName, storageAvailable, SLOT_COUNT } from './save.js';
 import { Soundscape } from './audio.js';
-import { INSIGHT_COST, BLESS_COST, traitLabel } from './desires.js';
+import { INSIGHT_COST, BLESS_COST, ROD_COST, traitLabel, describeDesire } from './desires.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
 import { DAY_LENGTH, makeDaylightSample, sampleDaylight } from './daylight.js';
@@ -71,6 +71,12 @@ const inspLocateEl = document.getElementById('insp-locate');
 const followerActEl = document.getElementById('follower-act');
 const devFillEl = document.getElementById('dev-fill');
 const devNumEl = document.getElementById('dev-num');
+const devLabelEl = document.getElementById('dev-label');
+const followerDevRowEl = document.getElementById('follower-dev-row');
+const followerWishEl = document.getElementById('follower-wish');
+const cardTabFollowersEl = document.getElementById('card-tab-followers');
+const cardTabFavouritesEl = document.getElementById('card-tab-favourites');
+const favCountEl = document.getElementById('fav-count');
 const weatherStateEl = document.getElementById('weather-state');
 const guidanceEl = document.getElementById('guidance');
 const noticeListEl = document.getElementById('notice-list');
@@ -94,10 +100,19 @@ const inspPreachLabelEl = document.getElementById('insp-preach-label');
 const inspPreachNoteEl = document.getElementById('insp-preach-note');
 const inspBlessBtn = document.getElementById('insp-bless');
 const inspBlessNoteEl = document.getElementById('insp-bless-note');
+const inspGiveRodBtn = document.getElementById('insp-give-rod');
+const inspGiveRodNoteEl = document.getElementById('insp-give-rod-note');
 const inspPurseBlockEl = document.getElementById('insp-purse-block');
 const inspPurseEl = document.getElementById('insp-purse');
 const inspGoodsEl = document.getElementById('insp-goods');
 const inspHaloEl = document.getElementById('insp-halo');
+const inspFavEl = document.getElementById('insp-fav');
+const inspMoodBlockEl = document.getElementById('insp-mood-block');
+const inspBarBlockEl = document.getElementById('insp-bar-block');
+const inspDesiresBlockEl = document.getElementById('insp-desires-block');
+const inspMoodLabelEl = document.getElementById('insp-mood-label');
+const inspDesiresLabelEl = document.getElementById('insp-desires-label');
+const inspPurseLabelEl = document.getElementById('insp-purse-label');
 const preachHintEl = document.getElementById('preach-hint');
 const placeHintEl = document.getElementById('place-hint');
 const animalMenuEl = document.getElementById('animal-menu');
@@ -170,11 +185,28 @@ async function boot() {
   });
   follower.group.visible = !WANT_CUTSCENE;
   // Sound is the background music only; follower events just notify the village
+  // small feedback for preaching conversations (shared by Mira and the village followers)
+  function onPreachEvent(name, data) {
+    if (!data) return;
+    if (name === 'preachIgnored') {
+      const pr = data.preacher, li = data.listener;
+      if (!pr) return;
+      const msg = !li ? `${pr.name} finds nobody to listen`
+        : (data.reason === 'tired' || data.reason === 'repeat')
+          ? `${li.name} has heard enough lately and walks past ${pr.name}`
+          : data.reason === 'busy' || data.reason === 'gone' ? `${li.name} is too busy to listen`
+          : `${li.name} brushes off ${pr.name} and walks on`;
+      flashPreach(msg, false);
+    } else if (name === 'listenDone') {
+      const pr = data.preacher;
+      if (data.npc && pr) flashPreach(`${data.npc.name} stops to listen to ${pr.name} — trust deepens`, false);
+    }
+  }
   follower.onEvent = (name, data) => {
     if (name === 'prayStart') {
       npcs.witnessPrayer(follower.pos.x, follower.pos.z, 9, follower);
-    } else if (name === 'sermon') {
-      npcs.hearSermon(follower, data.x, data.z, undefined, data.pulse || 0);
+    } else if (name === 'preachIgnored' || name === 'listenDone') {
+      onPreachEvent(name, data);
     }
   };
 
@@ -199,11 +231,22 @@ async function boot() {
     } else if (name === 'desireDone') {
       flashPreach(`${data.npc.name} ${data.text}${data.faithBonus ? ` (+${data.faithBonus} Faith Points)` : ''}`, false);
       if (data.faithBonus) { faith.state.points = Math.min(faith.state.maxPoints, faith.state.points + data.faithBonus); updatePowersHud(); }
+    } else if (name === 'desireExpired') {
+      // passing wishes fade quietly; only a heart you have already read tells you about it
+      if (data.npc && data.npc.revealed) flashPreach(`${data.npc.name}'s passing wish fades like a cloud — too late`, false);
     } else if (name === 'theft') {
       flashPreach(`${data.npc.name} pockets ${data.coins} coin${data.coins === 1 ? '' : 's'} from the shop till`, false);
     } else if (name === 'theftFail') {
-      const msg = data.reason === 'watched' ? `${data.npc.name} backs away — a shopkeeper is watching the till` : `${data.npc.name} finds the till empty`;
+      const msg = data.reason === 'caught'
+        ? `${data.npc.name} is caught red-handed by ${data.catcher || 'the shopkeeper'}! The coins stay in the till`
+        : data.reason === 'watched' ? `${data.npc.name} backs away — a shopkeeper is watching the till`
+        : data.reason === 'changed' ? `${data.npc.name} thinks better of it`
+        : `${data.npc.name} finds the till empty`;
       flashPreach(msg, true);
+    } else if (name === 'fishFirst') {
+      flashPreach(`${data.npc.name} takes the new fishing rod to the river and casts a line — fishing has begun (catches come later)`, false);
+    } else if (name === 'preachIgnored' || name === 'listenDone') {
+      onPreachEvent(name, data);
     } else if (name === 'sermon') {
       npcs.hearSermon(data.preacher, data.x, data.z, undefined, data.pulse || 0);
     } else if (name === 'pray') {
@@ -797,6 +840,8 @@ async function boot() {
     }
     // the whole village sees (or feels) the miracle — hearts move toward you
     npcs.onMiracle(key);
+    // …and anyone who was wishing for exactly this sky right now gets their wish at once
+    if (key === 'rain' || key === 'sunbeam' || key === 'storm') npcs.onWeather(key, (sim.night || 0) > 0.45);
     if (powersEl) {
       powersEl.classList.remove('spent'); void powersEl.offsetWidth; powersEl.classList.add('spent');
       setTimeout(() => powersEl.classList.remove('spent'), 650);
@@ -829,7 +874,7 @@ async function boot() {
     castAbility(key);
   }
 
-  // ---------------- follower switcher (‹ ›), locate, and on-foot greetings ----------------
+  // ---------------- follower switcher (‹ ›), favourites, locate, and on-foot greetings ----------------
   /** Every follower, Mira first — the list the ‹ › arrows cycle through. */
   function followerList() { return believers(); }
 
@@ -838,18 +883,58 @@ async function boot() {
     return selected && selected.isFollower ? selected : follower;
   }
 
+  // ---- favourites: villagers, Mira and every creature can be starred ----
+  // Starred folk float a small golden star over their name, show up in the card's
+  // "Favourites" tab, and — if their heart has been read — their current wish is
+  // shown there even while they sleep inside a hut at night.
+  let cardMode = 'followers';        // 'followers' | 'favourites'
+  let favCursor = 0;
+
+  function favouriteList() {
+    const list = [];
+    if (follower && follower.isFollower && follower.favourite) list.push(follower);
+    for (const n of npcs.npcs) if (n.favourite) list.push(n);
+    for (const g of cattle.goats) if (g.favourite) list.push(g);
+    return list;
+  }
+
+  function currentFavourite(list = favouriteList()) {
+    if (!list.length) return null;
+    if (selected && list.includes(selected)) return selected;
+    if (favCursor >= list.length || favCursor < 0) favCursor = 0;
+    return list[favCursor];
+  }
+
+  /** The agent the top-left card is describing (follower / selected follower, or a favourite). */
+  function cardAgent() {
+    return cardMode === 'favourites' ? currentFavourite() : currentFollower();
+  }
+
+  /** One-line wish for the card — only when the heart is open (or revealed by paying for it). */
+  function wishLineFor(agent) {
+    if (!agent || agent.isAnimal || agent === follower) return '';
+    const info = agent.getInfo ? agent.getInfo() : null;
+    if (!info) return '';
+    if (!info.revealed) return `Wish hidden — read their heart (${INSIGHT_COST} Faith Points).`;
+    if (!info.desire) return info.isFollower ? '' : 'No wish right now.';
+    const di = info.desireInfo || describeDesire(info.desire);
+    if (!di) return '';
+    const ttl = di.timed ? ` · fades in ${Math.max(0, Math.ceil(info.desire.ttl || 0))}s` : '';
+    return `Wishes: ${di.title}${ttl}`;
+  }
+
   function focusOn(agent) {
-    if (!agent || !agent.isFollower || mode !== 'god' || sim.cutsceneActive || sim.hold) return false;
+    if (!agent || !agent.pos || mode !== 'god' || sim.cutsceneActive || sim.hold) return false;
     rig.setFocus(agent.pos.x, agent.pos.z);
-    // if the camera is very far out, come in a little so the follower is easy to see
+    // if the camera is very far out, come in a little so the figure is easy to see
     if (rig.state.tDist > 21) rig.setView(rig.state.tAz, Math.min(Math.max(rig.state.tEl, 0.3), 0.5), 18);
     return true;
   }
 
   /** Move the god's eye to whoever the card is showing (F key / Locate button). */
   function locateCurrent() {
-    const t = currentFollower();
-    if (!t || !t.isFollower) return false;
+    const t = cardAgent();
+    if (!t) return false;
     if (selected !== t) selectAgent(t);
     return focusOn(t);
   }
@@ -869,10 +954,65 @@ async function boot() {
     return true;
   }
 
-  if (followerPrevEl) followerPrevEl.addEventListener('click', () => { cycleFollower(-1); followerPrevEl.blur(); });
-  if (followerNextEl) followerNextEl.addEventListener('click', () => { cycleFollower(1); followerNextEl.blur(); });
+  /** ‹ › in Favourites mode: step through starred villagers, Mira and creatures. */
+  function cycleFavourite(dir = 1) {
+    if (mode !== 'god' || sim.cutsceneActive) return false;
+    const list = favouriteList();
+    if (!list.length) return false;
+    const cur = currentFavourite(list);
+    let i = list.indexOf(cur);
+    if (i < 0) i = 0;
+    const next = list[(i + dir + list.length) % list.length];
+    favCursor = list.indexOf(next);
+    if (next && next !== selected) selectAgent(next);
+    else updatePowersHud();
+    return true;
+  }
+
+  function cycleCard(dir = 1) {
+    return cardMode === 'favourites' ? cycleFavourite(dir) : cycleFollower(dir);
+  }
+
+  /** Switch the top-left card between Followers and Favourites. */
+  function setCardMode(next) {
+    next = next === 'favourites' ? 'favourites' : 'followers';
+    if (next === cardMode) return cardMode;
+    cardMode = next;
+    favCursor = 0;
+    if (cardMode === 'favourites') {
+      const list = favouriteList();
+      const i = selected ? list.indexOf(selected) : -1;
+      favCursor = i >= 0 ? i : 0;
+    }
+    updatePowersHud(); updateInspector();
+    return cardMode;
+  }
+
+  /** Star or unstar anyone on screen: villagers, Mira and every creature. */
+  function toggleFavourite(agent) {
+    if (!agent || typeof agent.setFavourite !== 'function') return false;
+    const info = agent.getInfo ? agent.getInfo() : null;
+    const nm = info ? info.name : (agent.name || 'They');
+    const on = agent.setFavourite(!agent.favourite);
+    if (on) {
+      const list = favouriteList();
+      favCursor = Math.max(0, list.indexOf(agent));
+      flashPreach(`${nm} is now a favourite — look for the star above their head`, false);
+    } else {
+      flashPreach(`${nm} is no longer a favourite`, false);
+    }
+    uiCache.fav = null;
+    updateInspector(); updatePowersHud();
+    return on;
+  }
+
+  if (followerPrevEl) followerPrevEl.addEventListener('click', () => { cycleCard(-1); followerPrevEl.blur(); });
+  if (followerNextEl) followerNextEl.addEventListener('click', () => { cycleCard(1); followerNextEl.blur(); });
   if (followerLocateEl) followerLocateEl.addEventListener('click', () => { locateCurrent(); followerLocateEl.blur(); });
   if (inspLocateEl) inspLocateEl.addEventListener('click', () => { if (selected) focusOn(selected); inspLocateEl.blur(); });
+  if (cardTabFollowersEl) cardTabFollowersEl.addEventListener('click', () => { setCardMode('followers'); cardTabFollowersEl.blur(); });
+  if (cardTabFavouritesEl) cardTabFavouritesEl.addEventListener('click', () => { setCardMode('favourites'); cardTabFavouritesEl.blur(); });
+  if (inspFavEl) inspFavEl.addEventListener('click', () => { if (selected) toggleFavourite(selected); inspFavEl.blur(); });
 
   /** On foot: E greets the nearest person (they cheer back) or pets the nearest animal. */
   let greetHintAt = 0;
@@ -911,6 +1051,91 @@ async function boot() {
   // ---------------- HUD: powers panel, guidance, prayer caption ----------------
   const powerCache = { tier: -1, faith: -1, next: '', fill: -1, points: -1, rate: '', pfill: -1, name: '', act: '', dev: -1, wx: '', cd: '', btn: {} };
   const CD_NAME = { timber: 'Resources', cattle: 'Animals', rain: 'Rain', sunbeam: 'Sunbeam', storm: 'Storm' };
+  // ---- top-left switcher card: Followers  /  Favourites (‹ › steps through it) ----
+  const cardCache = { tabs: '', name: '', act: '', nav: -1, dev: -1, devLbl: '', wish: '', wishShown: null, devHidden: null };
+  function updateFollowCard() {
+    if (NO_HUD) return;
+    const favs = favouriteList();
+    const inFav = cardMode === 'favourites';
+    const tabsKey = (inFav ? 'f' : 'o') + favs.length;
+    if (cardCache.tabs !== tabsKey) {
+      cardCache.tabs = tabsKey;
+      if (cardTabFollowersEl) {
+        cardTabFollowersEl.classList.toggle('on', !inFav);
+        cardTabFollowersEl.setAttribute('aria-selected', !inFav ? 'true' : 'false');
+      }
+      if (cardTabFavouritesEl) {
+        cardTabFavouritesEl.classList.toggle('on', inFav);
+        cardTabFavouritesEl.setAttribute('aria-selected', inFav ? 'true' : 'false');
+      }
+      if (favCountEl) favCountEl.textContent = favs.length ? ` ${favs.length}` : '';
+    }
+    let nm = '', act = '', nav = 0, navTitle = 'follower';
+    let devPct = 0, devTxt = '8%', devLabel = 'Devotion', devHidden = false, wish = '';
+    if (!inFav) {
+      const shown = currentFollower();
+      const totalBelievers = (follower.isFollower ? 1 : 0) + npcs.npcs.filter((n) => n.isFollower).length;
+      nm = (selected && selected.isFollower) || totalBelievers > 1
+        ? `${shown.name}${totalBelievers > 1 ? ` +${totalBelievers - 1}` : ''}`
+        : 'First follower';
+      act = shown.isFollower ? shown.activity : 'not yet a believer';
+      nav = totalBelievers; navTitle = 'follower';
+      devPct = Math.round((shown.isFollower ? shown.devotion : follower.devotion) * 100);
+      devTxt = devPct + '%'; devLabel = 'Devotion';
+      wish = wishLineFor(shown);
+    } else {
+      const shown = currentFavourite(favs);
+      nav = favs.length; navTitle = 'favourite';
+      if (!shown) {
+        nm = 'No favourites yet'; act = 'star a villager or creature'; devHidden = true;
+      } else {
+        const info = shown.getInfo ? shown.getInfo() : null;
+        nm = info ? info.name : (shown.name || 'Favourite');
+        if (shown.isAnimal) {
+          act = info ? info.status : '';
+          devHidden = true;
+        } else {
+          act = shown.activity || (info && info.activity) || '';
+          if (shown.isFollower) {
+            devPct = Math.round((shown.devotion || 0) * 100); devTxt = devPct + '%'; devLabel = 'Devotion';
+          } else if (info && info.revealed) {
+            devPct = Math.max(0, Math.min(100, Math.round(info.trust || 0)));
+            devTxt = `${devPct} / 100`; devLabel = 'Trust';
+          } else {
+            devPct = 0; devTxt = '—'; devLabel = 'Trust';
+          }
+          wish = wishLineFor(shown);
+        }
+      }
+    }
+    if (nm !== cardCache.name) { cardCache.name = nm; if (followerNameEl) followerNameEl.textContent = nm; }
+    if (act !== cardCache.act) { cardCache.act = act; if (followerActEl) followerActEl.textContent = act; }
+    if (nav !== cardCache.nav) {
+      cardCache.nav = nav;
+      const multi = nav > 1;
+      if (followerPrevEl) { followerPrevEl.disabled = !multi; followerPrevEl.title = `Previous ${navTitle}`; followerPrevEl.setAttribute('aria-label', `Previous ${navTitle}`); }
+      if (followerNextEl) { followerNextEl.disabled = !multi; followerNextEl.title = `Next ${navTitle}`; followerNextEl.setAttribute('aria-label', `Next ${navTitle}`); }
+    }
+    if (devHidden !== cardCache.devHidden) {
+      cardCache.devHidden = devHidden;
+      if (followerDevRowEl) followerDevRowEl.hidden = devHidden;
+    }
+    if (devLabel !== cardCache.devLbl) { cardCache.devLbl = devLabel; if (devLabelEl) devLabelEl.textContent = devLabel; }
+    const devKey = `${devPct}|${devTxt}`;
+    if (devKey !== cardCache.dev) {
+      cardCache.dev = devKey;
+      if (devFillEl) devFillEl.style.width = devPct + '%';
+      if (devNumEl) devNumEl.textContent = devTxt;
+    }
+    if (wish !== cardCache.wish) {
+      cardCache.wish = wish;
+      if (followerWishEl) {
+        followerWishEl.hidden = !wish;
+        followerWishEl.textContent = wish;
+      }
+    }
+  }
+
   function updatePowersHud() {
     if (NO_HUD || !powersEl) return;
     const st = faith.state;
@@ -952,33 +1177,7 @@ async function boot() {
       powerCache.rate = rateTxt;
       if (pointsRateEl) pointsRateEl.textContent = rateTxt;
     }
-    // the card mirrors the selected follower, or Mira; ‹ › step through every follower
-    const shown = currentFollower();
-    const totalBelievers = (follower.isFollower ? 1 : 0) + npcs.npcs.filter((n) => n.isFollower).length;
-    const nm = (selected && selected.isFollower) || totalBelievers > 1
-      ? `${shown.name}${totalBelievers > 1 ? ` +${totalBelievers - 1}` : ''}`
-      : 'First follower';
-    if (nm !== powerCache.name) {
-      powerCache.name = nm;
-      if (followerNameEl) followerNameEl.textContent = nm;
-    }
-    if (powerCache.nav !== totalBelievers) {
-      powerCache.nav = totalBelievers;
-      const multi = totalBelievers > 1;
-      if (followerPrevEl) followerPrevEl.disabled = !multi;
-      if (followerNextEl) followerNextEl.disabled = !multi;
-    }
-    const act = shown.isFollower ? shown.activity : 'not yet a believer';
-    if (act !== powerCache.act) {
-      powerCache.act = act;
-      if (followerActEl) followerActEl.textContent = act;
-    }
-    const devPct = Math.round((shown.isFollower ? shown.devotion : follower.devotion) * 100);
-    if (devPct !== powerCache.dev) {
-      powerCache.dev = devPct;
-      if (devFillEl) devFillEl.style.width = devPct + '%';
-      if (devNumEl) devNumEl.textContent = devPct + '%';
-    }
+    updateFollowCard();
     const wx = weather.state;
     for (let i = 0; i < ABILITY_ORDER.length; i++) {
       const key = ABILITY_ORDER[i];
@@ -1251,11 +1450,14 @@ async function boot() {
   }
 
   function updateSelectRing() {
-    const show = !!selected && selected.isFollower && selected.group && selected.group.visible !== false &&
-      mode === 'god' && !sim.cutsceneActive && !sim.hold;
+    const a = selected;
+    const alive = !!a && (a.isAnimal
+      ? (!a.sleeping && a.root && a.root.visible !== false && a.state !== 'arrive')
+      : (a.group && a.group.visible !== false));
+    const show = alive && mode === 'god' && !sim.cutsceneActive && !sim.hold;
     selectRing.visible = show;
     if (!show) return;
-    selectRing.position.set(selected.pos.x, world.groundHeight(selected.pos.x, selected.pos.z) + 0.05, selected.pos.z);
+    selectRing.position.set(a.pos.x, world.groundHeight(a.pos.x, a.pos.z) + 0.05, a.pos.z);
   }
 
   /** Can this follower preach right now from where they are (or would be set down)? */
@@ -1269,7 +1471,7 @@ async function boot() {
     if (S.act && S.act.type === 'shelter') return { ok: false, reason: 'sheltering', listener: near };
     if (S.preachCooldown > 0) return { ok: false, reason: 'resting', listener: near };
     if (!near) return { ok: false, reason: 'alone', listener: null };
-    return { ok: true, reason: 'ok', listener: near };
+    return { ok: true, reason: 'ok', listener: near, outlook: near.preachOutlook ? near.preachOutlook() : 'fresh' };
   }
   const PREACH_WHY = {
     devotion: `needs ${Math.round(PREACH_MIN_DEVOTION * 100)}% devotion`,
@@ -1290,8 +1492,8 @@ async function boot() {
     if (S.act && S.act.type === 'shelter') return { ok: false, reason: 'sheltering', kind: 'steal' };
     if (S.act && S.act.type === 'convert') return { ok: false, reason: 'busy', kind: 'steal' };
     const st = npcs.canStealNow();
-    if (!st.ok) return { ok: false, reason: st.reason, kind: 'steal', till: st.till, keeper: st.keeper };
-    return { ok: true, reason: 'ok', kind: 'steal', till: st.till };
+    if (!st.ok) return { ok: false, reason: st.reason, kind: 'steal', till: st.till, watchers: st.watchers || [], risky: false };
+    return { ok: true, reason: 'ok', kind: 'steal', till: st.till, watchers: st.watchers || [], risky: !!st.risky };
   }
   /** Unified nudge: followers → preach; strangers with a steal desire → slip into the shop. */
   function nudgeContext(agent) {
@@ -1309,6 +1511,39 @@ async function boot() {
   };
   const blessReadyAt = new Map(); // agent id → performance.now() when Bless is ready again
 
+  /** A creature (goat, chicken, cow, dog, cat, duck) is selected: a slim card with a star toggle. */
+  function updateAnimalInspector() {
+    const info = selected.getInfo();
+    inspectorEl.classList.remove('stranger');
+    if (inspHaloEl) inspHaloEl.style.display = 'none';
+    setText(inspNameEl, 'name', info.name);
+    setText(inspRoleEl, 'role', `${info.role}${info.ownerName ? '' : ' · stray'}`);
+    if (inspMoodBlockEl) inspMoodBlockEl.hidden = false;
+    setText(inspMoodLabelEl, 'moodLabel', 'Doing');
+    const doing = info.status ? info.status.charAt(0).toLowerCase() + info.status.slice(1) : 'content';
+    setText(inspMoodEl, 'mood', doing);
+    setText(inspMoodLineEl, 'moodLine', info.ownerName
+      ? `Lives with ${info.ownerName}.${info.pet ? ' A beloved companion.' : ''}`
+      : 'No one has taken them in yet — bring them near a villager or Mira.');
+    if (inspBarBlockEl) inspBarBlockEl.hidden = true;
+    if (inspPurseBlockEl) inspPurseBlockEl.hidden = true;
+    if (inspDesiresBlockEl) inspDesiresBlockEl.hidden = true;
+    if (inspPreachBtn) inspPreachBtn.hidden = true;
+    if (inspBlessBtn) inspBlessBtn.hidden = true;
+    if (inspGiveRodBtn) inspGiveRodBtn.hidden = true;
+    if (inspRevealBtn) inspRevealBtn.hidden = true;
+    if (inspFavEl) {
+      const on = !!info.favourite;
+      if (uiCache.fav !== on) {
+        uiCache.fav = on;
+        inspFavEl.classList.toggle('on', on);
+        inspFavEl.setAttribute('aria-pressed', on ? 'true' : 'false');
+        inspFavEl.setAttribute('aria-label', on ? 'Remove from favourites' : 'Mark as favourite');
+        inspFavEl.title = on ? 'Favourite — click to remove the star' : 'Mark as favourite — stars appear above their head and in the Favourites card';
+      }
+    }
+  }
+
   function updateInspector() {
     if (!inspectorEl) return;
     const show = !!selected && mode === 'god' && !sim.cutsceneActive && !sim.hold;
@@ -1317,11 +1552,29 @@ async function boot() {
       inspectorEl.setAttribute('aria-hidden', show ? 'false' : 'true');
     }
     if (!show) return;
+    if (selected.isAnimal) { updateAnimalInspector(); return; }
     const info = selected.getInfo();
     const isF = !!info.isFollower;
     const open = isF || !!info.revealed;
     inspectorEl.classList.toggle('stranger', !isF);
     if (inspHaloEl) inspHaloEl.style.display = isF ? '' : 'none';
+    // (coming back from a creature) restore the villager blocks and their labels
+    if (inspMoodBlockEl) inspMoodBlockEl.hidden = false;
+    if (inspBarBlockEl) inspBarBlockEl.hidden = false;
+    if (inspDesiresBlockEl) inspDesiresBlockEl.hidden = false;
+    setText(inspMoodLabelEl, 'moodLabel', 'Mood');
+    setText(inspDesiresLabelEl, 'desiresLabel', 'Desires');
+    setText(inspPurseLabelEl, 'purseLabel', 'Purse');
+    if (inspFavEl) {
+      const on = !!info.favourite;
+      if (uiCache.fav !== on) {
+        uiCache.fav = on;
+        inspFavEl.classList.toggle('on', on);
+        inspFavEl.setAttribute('aria-pressed', on ? 'true' : 'false');
+        inspFavEl.setAttribute('aria-label', on ? 'Remove from favourites' : 'Mark as favourite');
+        inspFavEl.title = on ? 'Favourite — click to remove the star' : 'Mark as favourite — stars appear above their head and in the Favourites card';
+      }
+    }
     const isHeld = grab.dragging && grab.active === selected;
     setText(inspNameEl, 'name', info.name);
     setText(inspRoleEl, 'role', `${info.role}${isF && info.traitLabel ? ` · ${info.traitLabel}` : ''}${!isF && !open ? ' · stranger' : ''}`);
@@ -1408,17 +1661,36 @@ async function boot() {
     const ctx = nudgeContext(selected);
     if (inspPreachLabelEl) inspPreachLabelEl.textContent = isF ? 'Nudge to preach' : 'Nudge to steal';
     let note;
-    if (isF) note = ctx.ok ? `near ${ctx.listener.name}` : (NUDGE_WHY[ctx.reason] || '');
+    if (isF) note = ctx.ok
+      ? `near ${ctx.listener.name}${ctx.outlook === 'tired' ? ' — has heard enough, will brush past' : ctx.outlook === 'repeat' ? ' — recently preached to' : ''}`
+      : (NUDGE_WHY[ctx.reason] || '');
     else if (!open) note = 'their heart is still closed';
-    else if (ctx.ok) note = `the till holds ${ctx.till} coins — nobody is watching`;
-    else if (ctx.reason === 'watched') note = `draw ${ctx.keeper || 'the shopkeeper'} away from the till first`;
+    else if (ctx.ok) note = ctx.risky
+      ? `${ctx.watchers.join(' & ')} ${ctx.watchers.length > 1 ? 'are' : 'is'} watching the till — the thief would be caught`
+      : `the till holds ${ctx.till} coins — nobody is watching`;
     else note = NUDGE_WHY[ctx.reason] || '';
     setText(inspPreachNoteEl, 'preachNote', note);
     if (uiCache.canPreach !== ctx.ok) {
       uiCache.canPreach = ctx.ok;
       if (inspPreachBtn) {
         inspPreachBtn.disabled = !ctx.ok;
-        inspPreachBtn.title = ctx.ok ? (isF ? `Nudge ${info.name} to preach to ${ctx.listener.name}` : `Nudge ${info.name} to slip in and steal from the till`) : note;
+        inspPreachBtn.title = ctx.ok ? (isF ? `Nudge ${info.name} to preach to ${ctx.listener.name}` : (ctx.risky ? `Nudge ${info.name} to steal from the till — risky, ${ctx.watchers.join(' & ')} nearby` : `Nudge ${info.name} to slip in and steal from the till`)) : note;
+      }
+    }
+
+    // a fisher's wish for a rod: hand one over for a few Faith Points and they can fish the river
+    if (inspGiveRodBtn) {
+      const wantsRod = open && info.desire && info.desire.type === 'item' && info.desire.want === 'rod' && !info.hasRod;
+      if (inspGiveRodBtn.hidden === wantsRod) inspGiveRodBtn.hidden = !wantsRod;
+      if (wantsRod) {
+        const can = faith.state.points >= ROD_COST;
+        if (inspGiveRodBtn.disabled !== !can) inspGiveRodBtn.disabled = !can;
+        if (inspGiveRodNoteEl) inspGiveRodNoteEl.textContent = can
+          ? `whittle a fishing rod for them · ${ROD_COST} Faith Points`
+          : `needs ${ROD_COST} Faith Points (you have ${Math.floor(faith.state.points)})`;
+        inspGiveRodBtn.title = can
+          ? (info.isFollower ? `Give ${info.name} a fishing rod — a follower's whim (+10% devotion, +4 Faith Points)` : `Give ${info.name} a fishing rod — Trust +${info.desire.reward}`)
+          : `A fishing rod costs ${ROD_COST} Faith Points`;
       }
     }
 
@@ -1441,7 +1713,7 @@ async function boot() {
   function selectAgent(t) {
     if (!t || !t.getInfo || mode !== 'god' || sim.cutsceneActive) return false;
     selected = t;
-    for (const k of ['name', 'role', 'mood', 'moodLine', 'barLabel', 'pct', 'faithNote', 'desires', 'preachNote', 'purse', 'goods']) uiCache[k] = null;
+    for (const k of ['name', 'role', 'mood', 'moodLine', 'barLabel', 'pct', 'faithNote', 'desires', 'preachNote', 'purse', 'goods', 'moodLabel', 'desiresLabel', 'purseLabel', 'fav']) uiCache[k] = null;
     uiCache.fill = -1; uiCache.canPreach = null;
     updateSelectRing(); updateInspector(); updatePowersHud();
     return true;
@@ -1454,6 +1726,11 @@ async function boot() {
   function selectById(id) {
     if (!id) { deselect(); return false; }
     if (id === 'first' || id === 'mira') return selectAgent(follower);
+    if (typeof id === 'string' && id.startsWith('animal:')) {
+      const key = id.slice(7);
+      const g = cattle.goats.find((x) => x.name === key);
+      return g ? selectAgent(g) : false;
+    }
     const n = npcs.npcs.find((x) => x.id === id);
     return n ? selectAgent(n) : false;
   }
@@ -1461,6 +1738,7 @@ async function boot() {
   if (inspPreachBtn) inspPreachBtn.addEventListener('click', () => { if (selected) tryNudge(selected, false); inspPreachBtn.blur(); });
   if (inspRevealBtn) inspRevealBtn.addEventListener('click', () => { revealSelected(); inspRevealBtn.blur(); });
   if (inspBlessBtn) inspBlessBtn.addEventListener('click', () => { blessSelected(); inspBlessBtn.blur(); });
+  if (inspGiveRodBtn) inspGiveRodBtn.addEventListener('click', () => { giveRodSelected(); inspGiveRodBtn.blur(); });
 
   /** Spend Faith Points to read a stranger's heart — their trust & desires open for good. */
   function revealSelected() {
@@ -1497,6 +1775,26 @@ async function boot() {
     blessReadyAt.set(selected.id, now + 45000);
     flashPreach(`You bless ${selected.name} — their devotion deepens`, false);
     updatePowersHud(); uiCache.faithNote = null; uiCache.pct = null; updateInspector();
+    return true;
+  }
+
+  /** Give a fisher their wished-for rod: sculpt it out of Faith Points and hand it over. */
+  function giveRodSelected() {
+    if (!selected || selected.isAnimal) return false;
+    const info = selected.getInfo();
+    if (!info || !info.desire || info.desire.type !== 'item' || info.desire.want !== 'rod' || info.hasRod) return false;
+    if (faith.state.points < ROD_COST) {
+      flashPreach(`A fishing rod costs ${ROD_COST} Faith Points — you have ${Math.floor(faith.state.points)}`, true);
+      updatePowersHud();
+      return false;
+    }
+    faith.state.points -= ROD_COST;
+    faith.state.lastSpend = 0.9;
+    const r = selected.giveFishingRod ? selected.giveFishingRod() : null;
+    if (!r || !r.ok) return false;
+    uiCache.desires = null; uiCache.faithNote = null; uiCache.pct = null;
+    flashPreach(`${info.name} receives a fishing rod — the river calls again`, false);
+    updatePowersHud(); updateInspector();
     return true;
   }
 
@@ -1552,10 +1850,13 @@ async function boot() {
     if (ctx.kind === 'steal') {
       const r = agent.nudgeDesire ? agent.nudgeDesire() : { ok: false, reason: 'busy' };
       if (!r || !r.ok) { flashPreach(NUDGE_WHY[r && r.reason] || 'They will not do it', true); return false; }
-      if (!fromDrop) flashPreach(`${agent.name} slips toward the shop — the till is unwatched`, false);
+      if (!fromDrop) flashPreach(ctx.risky
+        ? `${agent.name} slips toward the till — ${ctx.watchers.join(' & ')} ${ctx.watchers.length > 1 ? 'are' : 'is'} watching; they may be caught!`
+        : `${agent.name} slips toward the shop — the till is unwatched`, false);
       return true;
     }
     agent.commandPreach();
+    if (agent.wakeForPreach) agent.wakeForPreach();
     if (!fromDrop) flashPreach(`${agent.name} goes to preach to ${ctx.listener.name}`, false);
     return true;
   }
@@ -1611,6 +1912,49 @@ async function boot() {
     deselect();
   });
 
+  // ---- creatures are clickable too (they are not lifted, just inspected) ----
+  const _av = new THREE.Vector3();
+  function pickAnimalAt(clientX, clientY) {
+    if (mode !== 'god' || sim.cutsceneActive || sim.hold || placing) return null;
+    const r = stage.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const px = clientX - r.left, py = clientY - r.top;
+    let best = null, bestScore = 1;
+    for (const g of cattle.goats) {
+      if (g.sleeping || g.state === 'arrive') continue;
+      if (!g.root || g.root.visible === false) continue;
+      _av.set(g.pos.x, g.pos.y + g.cfg.height * 0.55, g.pos.z);
+      const dist = camera.position.distanceTo(_av);
+      if (dist < 0.5) continue;
+      _av.project(camera);
+      if (_av.z > 1 || _av.z < -1) continue;
+      const sx = (_av.x * 0.5 + 0.5) * r.width, sy = (-_av.y * 0.5 + 0.5) * r.height;
+      const pxPerM = r.height / (2 * Math.tan((camera.fov * Math.PI) / 360) * dist);
+      const rad = Math.max(28, 0.95 * pxPerM);
+      const d = Math.hypot(px - sx, py - sy);
+      const score = d / rad;
+      if (score < bestScore) { bestScore = score; best = g; }
+    }
+    return best;
+  }
+  const animalClick = { x: 0, y: 0, t: 0, ok: false };
+  stage.addEventListener('pointerdown', (e) => {
+    animalClick.ok = false;
+    if (mode !== 'god' || sim.cutsceneActive || sim.hold || placing) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (grab.busy || grab.wouldGrab(e)) return;
+    if (veil && !veil.classList.contains('hidden')) return;
+    animalClick.x = e.clientX; animalClick.y = e.clientY; animalClick.t = performance.now(); animalClick.ok = true;
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (!animalClick.ok) return;
+    animalClick.ok = false;
+    if (Math.hypot(e.clientX - animalClick.x, e.clientY - animalClick.y) > 6) return;
+    if (performance.now() - animalClick.t > 750) return;
+    const a = pickAnimalAt(e.clientX, e.clientY);
+    if (a) selectAgent(a);
+  });
+
   // ---------------- time of day + weather → world, grade, sound, HUD ----------------
   function applyTime(wx) {
     sampleDaylight(sim.tod, daytime);
@@ -1661,7 +2005,7 @@ async function boot() {
       hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
       people: [...npcs.blockers, aBlock, ...(followerBlock ? [followerBlock] : [])],
     };
-    follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw, npcs });
+    follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw, npcs, elapsed: sim.time });
     npcs.update(dt, sim.time, npcEnv);
     homestead.update(dt);
     village.update(dt, daytime.night);
@@ -1921,7 +2265,7 @@ async function boot() {
       tod: sim.tod,
       weather: { weather: weather.state.weather, timeLeft: weather.state.timeLeft },
       faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
-      follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower },
+      follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower, favourite: follower.favourite, reputation: follower.reputation },
       homestead: { delivered: homestead.delivered, built: homestead.built },
       goats: cattle.snapshot(),
       logs: homestead.snapshotLogs(),
@@ -2137,8 +2481,17 @@ async function boot() {
     get selectedAgent() { return selected; },
     select: selectById,
     deselect,
+    pickAnimalAt,
+    toggleFavourite,
+    favouriteSelected() { return selected ? toggleFavourite(selected) : false; },
+    get favourites() { return favouriteList().map((a) => (a.getInfo ? a.getInfo() : null)).filter(Boolean); },
+    get cardMode() { return cardMode; },
+    setCardMode,
+    cycleCard,
+    cycleFavourite,
+    get cardAgent() { return cardAgent(); },
     nudgeSelectedToPreach() { return selected ? tryNudge(selected, false) : false; },
-    revealSelected, blessSelected, canStealNow: () => npcs.canStealNow(),
+    revealSelected, blessSelected, giveRodSelected, canStealNow: () => npcs.canStealNow(),
     get preachNudge() { return preachNudge; },
     setView(az, el, dist) { rig.setView(az, el, dist); },
     /** Jump the clock to a given hour (0..24) and apply it immediately. */
