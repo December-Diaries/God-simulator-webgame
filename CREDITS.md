@@ -32,10 +32,11 @@ Small Gods' first slice stands on generous open work. Thank you to everyone belo
 - **Mint (mint.gg) farm animals (animated)** — files supplied by the project owner. The
   originals now live in the asset library at
   `free-3d-assets/creatures/mint/farm-animals/` (`mint-animated-brown-goat-kid.glb`,
-  `mint-animated-white-leghorn-chicken.glb`, `mint-animated-dairy-cow.glb`,
-  `mint-animated-farm-duck.glb`); copies used by the game are
-  `public/models/animals/brown-goat-kid.glb`, `white-leghorn-chicken.glb` and
-  `dairy-cow.glb` (the duck is kept for later). Each contains the skinned mesh, embedded
+  `mint-animated-white-leghorn-chicken.glb`, `mint-animated-dairy-cow.glb`); the farm duck
+  (`mint-animated-farm-duck.glb`) was re-supplied and now lives with the other pets in
+  `free-3d-assets/creatures/mint/pets/`. Copies used by the game are
+  `public/models/animals/brown-goat-kid.glb`, `white-leghorn-chicken.glb`,
+  `dairy-cow.glb` and `farm-duck.glb`. Each contains the skinned mesh, embedded
   colour/ORM/normal textures and clips (Idle, LookAround, Walk, Run/Eat/Call/Jump/Hit/Die,
   plus Trot on the goat and cow). Used in `src/cattle.js`. The files carry no licence text
   — treat them as the owner's assets and confirm redistribution terms with the source
@@ -45,15 +46,17 @@ Small Gods' first slice stands on generous open work. Thank you to everyone belo
   (downloaded Dec 31). Originals are in the asset library at
   `free-3d-assets/creatures/mint/pets/`:
   `mint-animated-golden-retriever-dog.glb`, `mint-animated-bengal-cat.glb`,
-  `mint-animated-dachshund-dog.glb`, `mint-animated-chihuahua-dog.glb`.
-  **Used in the game (one dog breed, one cat species):**
-  `public/models/animals/golden-retriever-dog.glb` (the dog) and
-  `public/models/animals/bengal-cat.glb` (the cat). Each contains the skinned mesh, embedded
-  colour/ORM/normal textures and clips (Idle, LookAround, Walk, Trot, Run, Eat, Attack, Hit,
-  Call, Jump, Die); loaded in `src/cattle.js`. The dachshund and chihuahua are kept for
-  possible future breeds and are not used yet. As with the farm animals, the files carry no
-  licence text — treat them as the owner's assets and confirm redistribution terms with the
-  source before publishing. The duck is still an original procedural three.js model.
+  `mint-animated-dachshund-dog.glb`, `mint-animated-chihuahua-dog.glb`, and (re-supplied
+  Dec 31) `mint-animated-farm-duck.glb`.
+  **Used in the game (one dog breed, one cat species, plus the duck):**
+  `public/models/animals/golden-retriever-dog.glb` (the dog),
+  `public/models/animals/bengal-cat.glb` (the cat) and
+  `public/models/animals/farm-duck.glb` (the duck). Each contains the skinned mesh, embedded
+  colour/ORM/normal textures and clips (Idle, LookAround, Walk, Run, Eat, Attack, Hit, Call,
+  Jump, Die, plus Trot on the dog and cat); loaded in `src/cattle.js`. The dachshund and
+  chihuahua are kept for possible future breeds and are not used yet. As with the farm
+  animals, the files carry no licence text — treat them as the owner's assets and confirm
+  redistribution terms with the source before publishing.
 - The shelter, logs, halo mark and the earlier procedural cows were original three.js shapes;
   the cows have been replaced by the goat asset above. The favourite stars are original
   canvas-drawn sprites (`src/star.js`).

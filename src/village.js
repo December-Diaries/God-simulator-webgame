@@ -725,6 +725,7 @@ export function createVillage({ world, scene }) {
     return g;
   }
   const sheds = {};
+  const shedObstacles = {}; // built sheds/coops only get a solid hit box once they are visibly standing
   for (const id of Object.keys(VILLAGE.sheds)) {
     sheds[id] = {};
     for (const kind of ['shed', 'coop']) {
@@ -740,13 +741,20 @@ export function createVillage({ world, scene }) {
   function buildShed(ownerId, kind) {
     const sh = sheds[ownerId] && sheds[ownerId][kind];
     if (!sh || sh.built) return false;
-    sh.built = true; sh.group.visible = true;
+    setShedBuilt(ownerId, kind, true);
     return sh;
   }
   function setShedBuilt(ownerId, kind, built) {
     const sh = sheds[ownerId] && sheds[ownerId][kind];
     if (!sh) return;
     sh.built = !!built; sh.group.visible = !!built;
+    // only a standing shed/coop is solid for the pilgrim, the herd and drops
+    const o = shedObstacles[ownerId + ':' + kind];
+    if (o && world.walkObstacles) {
+      const i = world.walkObstacles.indexOf(o);
+      if (sh.built && i < 0) world.walkObstacles.push(o);
+      else if (!sh.built && i >= 0) world.walkObstacles.splice(i, 1);
+    }
   }
   function snapshotSheds() {
     const out = {};
@@ -765,10 +773,17 @@ export function createVillage({ world, scene }) {
   for (const a of benchAngles) obstacles.push({ x: fp.x + Math.sin(a) * 1.42, z: fp.z + Math.cos(a) * 1.42, r: 0.36, prop: true, village: true });
   obstacles.push({ x: wl.x, z: wl.z, r: 0.74, prop: true, village: true });
   obstacles.push({ x: SHOP.x, z: SHOP.z, r: SHOP.r, prop: true, village: true, shop: true });
+  // Reserved shed/coop plots are kept out of villagers' nav routes (world.obstacles),
+  // but they are NOT solid for the pilgrim, the herd or drops until a shed is actually
+  // built there (setShedBuilt adds them to world.walkObstacles) — no invisible hitboxes.
+  const shedReservedObstacles = [];
   for (const id of Object.keys(sheds)) for (const kind of ['shed', 'coop']) {
-    const sp = sheds[id][kind]; obstacles.push({ x: sp.x, z: sp.z, r: sp.r, prop: true, village: true, shedReserved: true });
+    const sp = sheds[id][kind];
+    const o = { x: sp.x, z: sp.z, r: sp.r, prop: true, village: true, shedReserved: true };
+    shedObstacles[id + ':' + kind] = o;
+    shedReservedObstacles.push(o);
   }
-  world.obstacles.push(...obstacles);
+  world.obstacles.push(...obstacles, ...shedReservedObstacles);
   if (world.walkObstacles) world.walkObstacles.push(...obstacles);
 
   // ---- new cottages (built by villagers) & their reserved plots ----

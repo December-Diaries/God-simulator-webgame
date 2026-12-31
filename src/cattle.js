@@ -1,6 +1,6 @@
-// The animals: Mint's animated goat kid, white leghorn chicken, dairy cow, golden
-// retriever (the one dog breed) and bengal cat (the one cat species), plus a little
-// procedural duck.
+// The animals: all Mint's animated models — goat kid, white leghorn chicken, dairy
+// cow, golden retriever (the one dog breed), bengal cat (the one cat species) and the
+// farm duck.
 // The god spawns them anywhere in the valley. Whoever is within sight range of the
 // drop claims the animal (villagers and Mira); dropped far from everyone it stays a
 // stray — shown with a plain label — until someone wanders close enough to find and
@@ -17,33 +17,34 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { Anim } from './villagers.js';
-import { clamp, dampAngle, TAU } from './util.js';
+import { clamp, damp, dampAngle, TAU } from './util.js';
 import { makeStarSprite, animateFavouriteStar } from './star.js';
 
 export const HERD_MAX = 9;
 
 // height = metres at the top of the model; radius = hit-box circle
 export const SPECIES = {
-  // Pets: companions that live in their owner's yard and satisfy "pet" desires.
-  // The dog is a single breed (golden retriever) and the cat a single species
-  // (bengal) — Mint's animated models; the duck is still a little procedural bird.
-  // They give no produce and need no shed.
+  // Pets: companions that follow their owner around and satisfy "pet" desires.
+  // The dog is a single breed (golden retriever), the cat a single species (bengal)
+  // and the duck is Mint's animated farm duck. They give no produce, need a home
+  // (dog & cat a shed, duck a coop) — without one they leave after 1–2 days — and,
+  // uniquely among the animals, can be lifted by the god's hand.
   dog: {
     key: 'dog', label: 'Dog', url: './models/animals/golden-retriever-dog.glb', breed: 'Golden Retriever',
     height: 0.82, radius: 0.32, walk: 0.82, run: 1.55, readyAfter: 0,
-    produce: null, produces: null, noun: '', amount: 0, shed: null, callEvery: [7, 16], roam: 2.2, dropH: 2.1,
+    produce: null, produces: null, noun: '', amount: 0, shed: 'shed', callEvery: [7, 16], roam: 2.2, dropH: 2.1, range: 7.2,
     graze: 0.35, call: 0.14, sound: null, pet: true,
   },
   cat: {
     key: 'cat', label: 'Cat', url: './models/animals/bengal-cat.glb', breed: 'Bengal',
     height: 0.58, radius: 0.27, walk: 0.72, run: 1.45, readyAfter: 0,
-    produce: null, produces: null, noun: '', amount: 0, shed: null, callEvery: [8, 18], roam: 2.1, dropH: 1.9,
+    produce: null, produces: null, noun: '', amount: 0, shed: 'shed', callEvery: [8, 18], roam: 2.1, dropH: 1.9, range: 6.2,
     graze: 0.45, call: 0.16, sound: null, pet: true,
   },
   duck: {
-    key: 'duck', label: 'Duck', proc: true,
-    height: 0.66, radius: 0.25, walk: 0.55, run: 1.1, readyAfter: 0,
-    produce: null, produces: null, noun: '', amount: 0, shed: null, callEvery: [6, 14], roam: 2.3, dropH: 1.7,
+    key: 'duck', label: 'Duck', url: './models/animals/farm-duck.glb', breed: 'Farm Duck',
+    height: 0.64, radius: 0.25, walk: 0.55, run: 1.1, readyAfter: 0,
+    produce: null, produces: null, noun: '', amount: 0, shed: 'coop', callEvery: [6, 14], roam: 2.3, dropH: 1.7, range: 5.4,
     graze: 0.52, call: 0.18, sound: null, pet: true,
   },
   goat: {
@@ -69,12 +70,11 @@ export const SPECIES_ORDER = ['dog', 'cat', 'duck', 'goat', 'chicken', 'cow'];
 export const GOAT_HEIGHT = SPECIES.goat.height;
 export const GOAT_RADIUS = SPECIES.goat.radius;
 
-export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [], onCall = null, onSpawn = null }) {
+export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [], onCall = null, onSpawn = null, ownerOf = null, peopleOf = null, onLeave = null }) {
   const loader = new GLTFLoader();
   const templates = {};
   await Promise.all(SPECIES_ORDER.map(async (kind) => {
     const cfg = SPECIES[kind];
-    if (cfg.proc) return; // procedural pet models are built in spawnAt
     try {
       const gltf = await loader.loadAsync(cfg.url);
       const root = gltf.scene;
@@ -107,40 +107,11 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   group.name = 'Herd';
   scene.add(group);
   const goats = [];          // every animal (all species), kept name for compatibility
+  const leavingOut = new Set(); // pets slipping away this frame (no home built in time)
   const blockerList = [];    // { x, z, r } circles shared with the avatar (and follower avoidance)
 
   const gy = (x, z) => world.groundHeight(x, z) - 0.015;
   const kindOf = (g) => g.cfg;
-
-  /** Low-poly little duck (the dog and cat are Mint's animated models now). */
-  function buildPetModel(kind) {
-    const root = new THREE.Group();
-    const body = new THREE.Group(); // bobs while walking
-    root.add(body);
-    const pm = (color, rough = 0.95) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, flatShading: true });
-    const add = (parent, geo, color, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
-      const mesh = new THREE.Mesh(geo, pm(color));
-      mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz); mesh.scale.set(sx, sy, sz);
-      mesh.castShadow = true; mesh.receiveShadow = true;
-      parent.add(mesh); return mesh;
-    };
-    let tail = null;
-    {
-      const feather = '#f0e7d4', featherD = '#dccfb5', beak = '#e3913a', dark = '#2e2520';
-      add(body, new THREE.SphereGeometry(0.17, 7, 5), feather, 0, 0.24, -0.02, 0, 0, 0, 0.95, 0.86, 1.55);
-      add(body, new THREE.SphereGeometry(0.12, 7, 5), feather, 0, 0.35, 0.14, 0, 0, 0, 0.85, 1.1, 0.85);
-      add(body, new THREE.SphereGeometry(0.088, 7, 5), feather, 0, 0.5, 0.2);
-      add(body, new THREE.ConeGeometry(0.05, 0.14, 6), beak, 0, 0.475, 0.305, Math.PI / 2, 0, 0, 1, 1, 0.55);
-      for (const sx of [-1, 1]) {
-        add(body, new THREE.SphereGeometry(0.018, 6, 4), dark, sx * 0.048, 0.525, 0.265);
-        add(body, new THREE.SphereGeometry(0.11, 7, 5), featherD, sx * 0.145, 0.26, -0.03, 0, 0, sx * 0.15, 0.38, 0.72, 1.15);
-        add(body, new THREE.BoxGeometry(0.07, 0.02, 0.11), beak, sx * 0.065, 0.012, 0.055, 0, sx * 0.22, 0);
-      }
-      tail = new THREE.Group(); tail.position.set(0, 0.31, -0.23); body.add(tail);
-      add(tail, new THREE.ConeGeometry(0.055, 0.13, 5), featherD, 0, 0.035, -0.06, -1.1, 0, 0);
-    }
-    return { root, body, tail };
-  }
 
   function blockedSpot(x, z, pad = 0.6, g = null) {
     const r = Math.hypot(x, z);
@@ -169,12 +140,25 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     return { x: 4.4, z: 5.6 };
   }
 
+  /** Who owns this pet? Resolved live through main's accessor (Mira or a villager). */
+  function ownerOfPet(g) {
+    if (!g.ownerId || !ownerOf) return null;
+    try { return ownerOf(g.ownerId) || null; } catch (e) { return null; }
+  }
+
   function pickTarget(g) {
+    let ax = g.home.x, az = g.home.z;
+    if (g.cfg.pet && g.ownerId && (!g.visit)) {
+      const own = ownerOfPet(g);
+      if (own && own.pos) { ax = own.pos.x; az = own.pos.z; } // pets potter around their owner
+    }
+    const owned = g.cfg.pet && g.ownerId;
+    const range = owned ? petRange(g) : g.roam;
     for (let k = 0; k < 18; k++) {
       const a = Math.random() * TAU;
-      const rr = 0.6 + Math.random() * g.roam;
-      const x = g.home.x + Math.cos(a) * rr, z = g.home.z + Math.sin(a) * rr;
-      if (Math.hypot(x - g.home.x, z - g.home.z) > g.roam + 0.4) continue;
+      const rr = owned ? (1.0 + Math.random() * Math.max(0.5, range - 1.0)) : (0.6 + Math.random() * range);
+      const x = ax + Math.cos(a) * rr, z = az + Math.sin(a) * rr;
+      if (Math.hypot(x - ax, z - az) > range + 0.4) continue;
       if (blockedSpot(x, z, 0.55, g)) continue;
       if (goats.some((o) => o !== g && Math.hypot(o.pos.x - x, o.pos.z - z) < 0.9)) continue;
       return { x, z };
@@ -226,22 +210,60 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   function displayName(g) {
     return g.ownerName ? `${g.ownerName}'s ${g.kindName}` : `stray ${g.kindName}`;
   }
+  // "Doing" is always a verb phrase — what the creature is actually up to right now.
+  const PET_DOING = {
+    dog: { idle: 'padding about', walk: 'trotting around', graze: 'sniffing the grass', call: 'wagging their tail', flee: 'scampering off' },
+    cat: { idle: 'lounging about', walk: 'prowling around', graze: 'stalking butterflies', call: 'purring softly', flee: 'darting away' },
+    duck: { idle: 'bobbing about', walk: 'waddling around', graze: 'dabbling in the grass', call: 'quacking happily', flee: 'flapping about' },
+  };
+  const FARM_DOING = {
+    idle: 'resting in the grass', walk: 'wandering the meadow', graze: 'grazing', call: 'calling out', flee: 'bounding away',
+  };
+  function animalDoing(g) {
+    const cfg = g.cfg;
+    if (g.held) return 'suspended in the god\'s hand';
+    if (g.sleeping) return cfg.shed === 'coop' ? 'sleeping in the coop' : 'sleeping in the shelter';
+    if (g.state === 'arrive') return 'dropping in from the sky';
+    const map = cfg.pet ? PET_DOING[g.kind] : FARM_DOING;
+    const verb = map && map[g.state];
+    if (verb) return verb;
+    return cfg.pet ? 'pottering about' : 'grazing';
+  }
+  function animalNote(g) {
+    const cfg = g.cfg;
+    if (g.sleeping || g.state === 'arrive' || g.held) return '';
+    if (cfg.pet) return g.ownerName ? 'a beloved companion' : 'looking for someone to take them in';
+    if (g.ready) return `${cfg.noun} ready to collect`;
+    if (cfg.shed && !g.hasShed) return 'no shelter built yet';
+    return '';
+  }
+  // Pet training: 0 untrained → 3 devoted. Each level tightens how far a pet strays
+  // from its owner (its comfortable radius) and how often it comes back to check in.
+  const TRAINING_LABELS = ['Untrained', 'Learning', 'Well-trained', 'Devoted companion'];
+  function petRange(g) {
+    const base = g.cfg.range || 6.5;
+    return Math.max(2.4, base - 1.15 * Math.max(0, Math.min(3, g.training || 0)));
+  }
+  function ownerResting(g) {
+    const own = g.cfg.pet ? ownerOfPet(g) : null;
+    const S = own && own.debug;
+    return !!(S && S.act && (S.act.type === 'sleep' || S.act.type === 'shelter'));
+  }
+
   /** Everything the inspector / favourites card needs to know about one animal. */
   function animalInfo(g) {
     const cfg = g.cfg;
-    let status;
-    if (g.sleeping) status = 'Asleep in its shelter';
-    else if (g.state === 'arrive') status = 'Just arriving';
-    else if (cfg.pet) status = 'A content little companion';
-    else if (g.ready) status = `${cfg.noun} ready to collect`;
-    else if (cfg.shed && !g.hasShed) status = 'No shelter built yet';
-    else status = 'Content';
+    const doing = animalDoing(g);
     return {
       isAnimal: true, id: g.name, name: displayName(g),
       role: `${cfg.label}${cfg.pet ? ' · pet' : ' · farm animal'}${cfg.breed ? ` · ${cfg.breed}` : ''}`,
       favourite: !!g.favourite, ownerId: g.ownerId || null, ownerName: g.ownerName || null,
       kind: g.kind, kindName: g.kindName, breed: cfg.breed || '',
-      status, sleeping: !!g.sleeping, ready: !!g.ready, pet: !!cfg.pet, produces: cfg.noun || '',
+      doing, status: doing, note: animalNote(g),
+      sleeping: !!g.sleeping, ready: !!g.ready, pet: !!cfg.pet, produces: cfg.noun || '',
+      held: !!g.held, falling: !!g.falling,
+      training: g.training || 0, trainingLabel: TRAINING_LABELS[Math.max(0, Math.min(3, g.training || 0))],
+      petRange: cfg.pet ? +petRange(g).toFixed(1) : 0,
     };
   }
   function makeTag(g) {
@@ -310,16 +332,9 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   function spawnAt(kind, spot, opts = {}) {
     const cfg = SPECIES[kind] || SPECIES.goat;
     const tpl = templates[cfg.key];
-    let root, petModel = null;
-    if (cfg.proc) {
-      petModel = buildPetModel(cfg.key);
-      root = petModel.root;
-      root.scale.setScalar(1.12); // a touch bigger so they stand clear of the meadow grass
-    } else {
-      if (!tpl) return null;
-      root = skeletonClone(tpl.root);
-      root.scale.setScalar(tpl.scale);
-    }
+    if (!tpl) return null;
+    const root = skeletonClone(tpl.root);
+    root.scale.setScalar(tpl.scale);
     root.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = true;
@@ -336,7 +351,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       root, pos: root.position, blocker, name: `${cfg.label}_${goats.length}`,
       kind: cfg.key, kindName: cfg.label.toLowerCase(), cfg, r: cfg.radius,
       ownerId: null, ownerName: null, hasShed: false, sleeping: false,
-      anim: new Anim(new THREE.AnimationMixer(root), tpl ? tpl.clips : []),
+      anim: new Anim(new THREE.AnimationMixer(root), tpl.clips),
       home: { x: spot.x, z: spot.z }, roam: cfg.roam,
       yaw, targetYaw: yaw,
       state: 'arrive', stateT: 0, target: null,
@@ -344,12 +359,40 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       ready: cfg.produces ? true : false, readyT: 0, callIn: 4 + Math.random() * 8,
       phase: Math.random() * 10, startle: 0, tag: null,
       favourite: false, favStar: null,
-      proc: !!cfg.proc, petBody: petModel ? petModel.body : null, petTail: petModel ? petModel.tail : null,
+      held: false, falling: false, vy: 0, holdX: 0, holdZ: 0, lift: 2.0,
+      // pet life: potter around the owner, check in now and then, visit friends, or
+      // leave if no home is built. `training` 0..3 shrinks their comfortable radius.
+      socialIn: 16 + Math.random() * 28, visit: null, lostT: 0,
+      checkIn: 0, checkInIn: 10 + Math.random() * 18, training: 0,
+      leaving: 0, leaveTarget: null, homelessT: 0, leaveAfter: 480 + Math.random() * 480,
     };
     g.isAnimal = true;
     g.getInfo = () => animalInfo(g);
     g.setFavourite = (v) => { g.favourite = !!v; return g.favourite; };
     g.toggleFavourite = () => { g.favourite = !g.favourite; return g.favourite; };
+    if (cfg.pet) {
+      // ---- the god's hand: pets (dog, cat, duck) can be lifted and carried like villagers ----
+      g.canGrab = () => !!(cfg.pet && !g.held && !g.falling);
+      g.grabCenter = (out = new THREE.Vector3()) => out.set(g.pos.x, g.pos.y + cfg.height * 0.55, g.pos.z);
+      g.grab = () => {
+        if (g.held || g.falling) return true;
+        g.held = true; g.falling = false; g.vy = 0; g.lift = 2.0;
+        g.holdX = g.pos.x; g.holdZ = g.pos.z;
+        g.speed = 0;
+        if (g.anim) {
+          g.anim.play('Jump', { fade: 0.15, loop: false, clampEnd: true, restart: true });
+          if (!g.anim.current || g.anim.currentName !== 'Jump') g.anim.play('Idle', { fade: 0.15, loop: true, restart: true });
+        }
+        return true;
+      };
+      g.holdTo = (x, z) => { if (g.held) { g.holdX = x; g.holdZ = z; } };
+      g.release = () => { if (!g.held) return; g.held = false; g.falling = true; g.vy = 0; };
+      g.train = () => {
+        g.training = Math.max(0, Math.min(3, (g.training || 0) + 1));
+        g.checkInIn = Math.min(Number.isFinite(g.checkInIn) ? g.checkInIn : 8, 6);
+        return g.training;
+      };
+    }
     goats.push(g);
     makeTag(g);      // every animal carries a label: "stray goat" until someone claims it
     drawTag(g);
@@ -397,8 +440,16 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   function refreshShelter(ownerId, shedKind, home) {
     for (const g of goats) {
       if (g.ownerId !== ownerId || g.cfg.shed !== shedKind) continue;
-      if (home) { g.hasShed = true; g.home = { x: home.x, z: home.z }; g.roam = home.roam || g.cfg.roam * 0.7; }
-      else { g.hasShed = false; }
+      if (g.cfg.pet) {
+        // a pet's anchor is its owner; the shed/coop is simply its warm bed (and saves it
+        // from wandering off). Building one never moves the pet away from its owner.
+        g.hasShed = !!home;
+        if (home) g.homelessT = 0;
+      } else if (home) {
+        g.hasShed = true; g.home = { x: home.x, z: home.z }; g.roam = home.roam || g.cfg.roam * 0.7;
+      } else {
+        g.hasShed = false;
+      }
       g.tagKey = '';
     }
   }
@@ -473,12 +524,172 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       g.ready = g.cfg.produces ? s.ready !== false : false;
       g.readyT = Math.max(0, Number(s.readyT) || 0);
       g.hasShed = !!s.hasShed;
+      g.training = Math.max(0, Math.min(3, Math.floor(Number(s.training) || 0)));
+      g.homelessT = Math.max(0, Number(s.homelessT) || 0);
+      g.leaveAfter = Number.isFinite(Number(s.leaveAfter)) ? Math.max(120, Number(s.leaveAfter)) : 480 + Math.random() * 480;
       g.state = 'idle'; g.stateT = 1 + Math.random() * 2; g.landed = true;
       setState(g, 'idle');
       g.blocker.x = x; g.blocker.z = z;
       if (s.ownerId && s.ownerName) setOwner(g, s.ownerId, s.ownerName, null);
       g.favourite = !!s.favourite;
     }
+  }
+
+  /** Other pets and people a pet could wander over to say hello to. */
+  function petFriends(g, anchor, owner) {
+    const out = [];
+    for (const o of goats) {
+      if (o === g || o.sleeping || o.held || o.falling || o.leaving || o.state === 'arrive') continue;
+      const d = Math.hypot(o.pos.x - g.pos.x, o.pos.z - g.pos.z);
+      if (d < 17 && d > 1.8) out.push(o);
+    }
+    if (peopleOf) {
+      let people = [];
+      try { people = peopleOf() || []; } catch (e) { people = []; }
+      for (const p of people) {
+        if (!p || p === owner || !p.pos || !p.group || p.group.visible === false) continue;
+        const S = p.debug;
+        if (S && (S.held || S.falling || S.banned || (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')))) continue;
+        const d = Math.hypot(p.pos.x - g.pos.x, p.pos.z - g.pos.z);
+        if (d < 13 && d > 1.8 && Math.hypot(p.pos.x - anchor.x, p.pos.z - anchor.z) < 24) out.push(p);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Pet life, ticked every frame while awake:
+   *  - owned pets pad around their owner and hurry back when the owner walks off;
+   *  - now and then they wander over to another pet or a person to hang out for a
+   *    few seconds, then return to their owner;
+   *  - a pet whose owner never builds its shed/coop for 1–2 days slips away for good.
+   */
+  function petTick(g, dt, time) {
+    // ---- leaving the valley (no home was built for them) ----
+    g.chasingOwner = false;
+    if (g.leaving > 0) {
+      g.leaving -= dt;
+      g.target = g.leaveTarget;
+      g.stateT = 9;
+      if (g.state !== 'walk' && g.state !== 'flee') setState(g, 'flee');
+      if (g.leaving <= 0 || Math.hypot(g.pos.x - g.leaveTarget.x, g.pos.z - g.leaveTarget.z) < 0.8) leavingOut.add(g);
+      return;
+    }
+    const owner = ownerOfPet(g);
+    const anchor = owner && owner.pos ? owner.pos : g.home;
+    if (g.ownerId && !g.hasShed) {
+      g.homelessT = (g.homelessT || 0) + dt;
+      if (g.homelessT >= (g.leaveAfter || 600)) {
+        const ang = Math.random() * TAU, r = 24 + Math.random() * 8;
+        g.leaveTarget = { x: clamp(g.pos.x + Math.cos(ang) * r, -70, 70), z: clamp(g.pos.z + Math.sin(ang) * r, -70, 70) };
+        g.leaving = 9; g.visit = null; g.target = g.leaveTarget; g.stateT = 9;
+        setState(g, 'flee');
+        return;
+      }
+    } else if (g.ownerId && g.hasShed) {
+      g.homelessT = 0;
+    }
+    if (!owner) { g.visit = null; return; } // strays simply potter around where they were left
+
+    // ---- social visit: go and meet another pet or a person, then head home ----
+    if (g.visit) {
+      const ref = g.visit.ref;
+      const bad = !ref || !ref.pos || (ref.debug && ref.debug.held) || time >= g.visit.until;
+      const strayed = ref && ref.pos && Math.hypot(ref.pos.x - anchor.x, ref.pos.z - anchor.z) > 28;
+      if (bad || strayed) {
+        g.visit = null;
+      } else {
+        const dx = g.pos.x - ref.pos.x, dz = g.pos.z - ref.pos.z;
+        const d = Math.hypot(dx, dz) || 1e-3;
+        const stop = 1.15;
+        const tx = ref.pos.x + (dx / d) * stop, tz = ref.pos.z + (dz / d) * stop;
+        g.target = { x: tx, z: tz };
+        if (d > stop + 0.3) {
+          if (g.state !== 'walk' && g.state !== 'flee') setState(g, 'walk');
+          g.stateT = 2.5;
+          g.targetYaw = Math.atan2(tx - g.pos.x, tz - g.pos.z);
+        } else {
+          g.targetYaw = Math.atan2(ref.pos.x - g.pos.x, ref.pos.z - g.pos.z);
+          if (g.state === 'walk' || g.state === 'flee') setState(g, 'idle');
+          if (g.state === 'idle' && g.stateT < 0.7) g.stateT = 0.9 + Math.random() * 1.2;
+        }
+        return;
+      }
+    } else {
+      g.socialIn = (Number.isFinite(g.socialIn) ? g.socialIn : 24) - dt;
+      if (g.socialIn <= 0) {
+        g.socialIn = 36 + Math.random() * 44;
+        const list = petFriends(g, anchor, owner);
+        if (list.length) {
+          g.visit = { ref: list[Math.floor(Math.random() * list.length)], until: time + 11 + Math.random() * 10 };
+          return;
+        }
+      }
+    }
+
+    // ---- occasional check-in: wander over to the owner for a moment, then off again ----
+    const R = petRange(g);
+    if (!g.visit) {
+      if (g.checkIn > 0) {
+        if (time >= g.checkIn) {
+          g.checkIn = 0;
+          g.checkInIn = Math.max(8, 24 + Math.random() * 30 - 6 * (g.training || 0));
+        } else {
+          const dx = g.pos.x - anchor.x, dz = g.pos.z - anchor.z;
+          const d = Math.hypot(dx, dz) || 1e-3;
+          const stop = 1.25;
+          const tx = anchor.x + (dx / d) * stop, tz = anchor.z + (dz / d) * stop;
+          g.target = { x: tx, z: tz };
+          if (d > stop + 0.35) {
+            if (g.state !== 'walk' && g.state !== 'flee') setState(g, 'walk');
+            g.stateT = 2.5; g.targetYaw = Math.atan2(tx - g.pos.x, tz - g.pos.z);
+            g.chasingOwner = true;
+          } else {
+            g.targetYaw = Math.atan2(anchor.x - g.pos.x, anchor.z - g.pos.z);
+            if (g.state === 'walk' || g.state === 'flee') setState(g, 'idle');
+            if (g.state === 'idle' && g.stateT < 0.7) g.stateT = 0.9 + Math.random() * 1.2;
+          }
+          return;
+        }
+      } else {
+        g.checkInIn = (Number.isFinite(g.checkInIn) ? g.checkInIn : 16) - dt;
+        if (g.checkInIn <= 0) {
+          g.checkIn = time + 4.5 + Math.random() * 4.0;
+          g.chasingOwner = true;
+          return;
+        }
+      }
+    }
+
+    // ---- stay within a comfortable radius of the owner (not on top of them) ----
+    const dOwn = Math.hypot(g.pos.x - anchor.x, g.pos.z - anchor.z);
+    g.chasingOwner = false;
+    if (dOwn > R + 0.9) {
+      const dx = g.pos.x - anchor.x, dz = g.pos.z - anchor.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const back = Math.max(1.4, R * 0.55);
+      const tx = anchor.x + (dx / d) * back, tz = anchor.z + (dz / d) * back;
+      g.chasingOwner = true;
+      if (g.state === 'walk' || g.state === 'flee') {
+        g.target = { x: tx, z: tz }; g.stateT = 2;
+      } else if (g.state === 'idle' || g.state === 'graze' || g.state === 'call') {
+        g.target = { x: tx, z: tz }; setState(g, 'walk'); g.stateT = 2;
+      }
+      // failsafe: hopelessly separated for a while → scurry back into the radius
+      if (dOwn > R + 12) {
+        g.lostT = (g.lostT || 0) + dt;
+        if (g.lostT > 6) {
+          const fx = clamp(anchor.x + (Math.random() - 0.5) * R * 0.8, -71, 71);
+          const fz = clamp(anchor.z + (Math.random() - 0.5) * R * 0.8, -71, 71);
+          if (Math.hypot(fx, fz) > 3.6) { g.pos.x = fx; g.pos.z = fz; g.pos.y = gy(fx, fz); g.blocker.x = fx; g.blocker.z = fz; }
+          g.lostT = 0; g.visit = null; setState(g, 'idle');
+        }
+      } else {
+        g.lostT = 0;
+      }
+      return;
+    }
+    g.lostT = 0;
   }
 
   /**
@@ -489,8 +700,42 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     const night = env.night || 0, rain = env.rain || 0, storm = env.storm || 0;
     const sleepTime = night > 0.55 || rain > 0.62 || storm > 0.28;
     const wakeTime = night < 0.3 && rain < 0.35 && storm < 0.15;
+    leavingOut.clear();
     for (const g of goats) {
       const C0 = g.cfg;
+      // ---- lifted by the god (pets only): hover under the hand, or fall back down ----
+      if (g.held || g.falling) {
+        if (g.held) {
+          g.pos.x = damp(g.pos.x, g.holdX, 16, dt);
+          g.pos.z = damp(g.pos.z, g.holdZ, 16, dt);
+          g.pos.y = gy(g.pos.x, g.pos.z) + g.lift + Math.sin(time * 2.4 + g.phase) * 0.07;
+          g.root.rotation.set(Math.sin(time * 3.3 + g.phase) * 0.06, g.yaw, Math.sin(time * 5.1 + g.phase) * 0.08);
+          g.speed = 0;
+        } else {
+          g.vy -= 22 * dt;
+          g.pos.y += g.vy * dt;
+          g.root.rotation.set(0, g.yaw, 0);
+          const ground = gy(g.pos.x, g.pos.z);
+          if (g.pos.y <= ground) {
+            g.pos.y = ground; g.falling = false; g.vy = 0;
+            g.root.rotation.set(0, g.yaw, 0);
+            // dropped into the river? scramble on to the nearest bank
+            const rv = world.river ? world.river.at(g.pos.x, g.pos.z) : null;
+            if (rv && rv.water && rv.bank) {
+              g.pos.x = rv.bank.x; g.pos.z = rv.bank.z;
+              g.pos.y = gy(g.pos.x, g.pos.z);
+            }
+            // the pet settles wherever the god set it down
+            g.home = { x: g.pos.x, z: g.pos.z };
+            g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
+            setState(g, 'idle');
+          }
+        }
+        g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
+        g.anim.update(dt);
+        drawTag(g, time);
+        continue;
+      }
       // ---- produce timer ticks even while asleep (farm animals only) ----
       if (C0.produces && !g.ready) {
         g.readyT -= dt;
@@ -503,14 +748,18 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
         if (wakeTime) {
           g.sleeping = false;
           g.root.visible = true;
-          g.pos.set(g.home.x + Math.sin(g.phase) * 0.6, gy(g.home.x, g.home.z), g.home.z + Math.cos(g.phase) * 0.6);
+          const own = g.cfg.pet ? ownerOfPet(g) : null;
+          const wx = own && own.pos ? own.pos.x + Math.sin(g.phase) * 1.0 : g.home.x + Math.sin(g.phase) * 0.6;
+          const wz = own && own.pos ? own.pos.z + Math.cos(g.phase) * 1.0 : g.home.z + Math.cos(g.phase) * 0.6;
+          g.pos.set(wx, gy(wx, wz), wz);
           g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
           setState(g, 'idle');
         }
         drawTag(g, time);
         continue;
       }
-      if (g.hasShed && sleepTime && g.state !== 'arrive') {
+      // a pet with a home goes inside its own coop/shelter whenever its owner turns in
+      if (g.hasShed && (sleepTime || (C0.pet && ownerResting(g))) && g.state !== 'arrive') {
         g.sleeping = true;
         g.root.visible = false;
         g.blocker.x = g.home.x; g.blocker.z = g.home.z;
@@ -530,7 +779,6 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
           if (onSpawn) onSpawn(g);
         }
         g.anim.update(dt);
-        if (g.proc) animatePet(g, time, true);
         g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
         drawTag(g, time);
         continue;
@@ -539,6 +787,9 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       const C = g.cfg;
       g.phase += dt;
       g.startle = Math.max(0, g.startle - dt);
+
+      // ---- pets: follow the owner, visit friends, or slip away when no home is built ----
+      if (C.pet) petTick(g, dt, time);
 
       // ---- state machine ----
       g.stateT -= dt;
@@ -559,7 +810,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
         if (g.stateT <= 0) setState(g, 'idle');
       } else if (g.state === 'walk' || g.state === 'flee') {
         moving = true;
-        wantSpeed = g.state === 'flee' ? C.run : C.walk;
+        wantSpeed = g.state === 'flee' ? C.run : (g.chasingOwner ? Math.max(C.walk, C.run * 0.9) : C.walk);
         const tx = g.target ? g.target.x : g.pos.x, tz = g.target ? g.target.z : g.pos.z;
         const dx = tx - g.pos.x, dz = tz - g.pos.z;
         const d = Math.hypot(dx, dz);
@@ -572,7 +823,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       }
 
       // ---- startled by someone stepping too close ----
-      if (g.state !== 'flee') {
+      if (g.state !== 'flee' && !C.pet) {
         for (const b of avoid) {
           const br = b.r || 0.4;
           if (b.person && Math.hypot(g.pos.x - b.x, g.pos.z - b.z) < br + g.r + 0.35) {
@@ -642,21 +893,16 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       g.root.rotation.y = g.yaw;
       g.pos.y = gy(g.pos.x, g.pos.z);
       g.anim.update(dt);
-      if (g.proc) animatePet(g, time, false);
       g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
       drawTag(g, time);
     }
-  }
-
-  /** Little procedural motions for the pet models: walk bob, tail wag, a happy hop when calling. */
-  function animatePet(g, time, arriving) {
-    if (!g.petBody) return;
-    const moving = arriving || g.state === 'walk' || g.state === 'flee';
-    const rate = g.state === 'flee' || arriving ? 13 : 8;
-    const bob = moving ? 0.04 : 0.007;
-    g.petBody.position.y = Math.abs(Math.sin(time * rate + g.phase)) * bob;
-    if (g.petTail) g.petTail.rotation.y = Math.sin(time * (g.state === 'call' ? 9 : 5.5) + g.phase) * (g.state === 'call' ? 0.6 : 0.32);
-    g.petBody.rotation.x = g.state === 'call' ? Math.sin(time * 7 + g.phase) * 0.035 : 0;
+    if (leavingOut.size) {
+      for (const g of leavingOut) {
+        const info = { name: displayName(g), kindName: g.kindName, ownerName: g.ownerName || null, kind: g.kind };
+        removeCow(g);
+        if (onLeave) { try { onLeave(g, info); } catch (e) { console.warn('onLeave', e); } }
+      }
+    }
   }
 
   function snapshot() {
@@ -665,7 +911,8 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       ready: !!g.ready, readyT: Math.max(0, g.readyT),
       ownerId: g.ownerId, ownerName: g.ownerName,
       hx: +g.home.x.toFixed(2), hz: +g.home.z.toFixed(2), roam: g.roam, hasShed: !!g.hasShed,
-      favourite: !!g.favourite,
+      favourite: !!g.favourite, training: g.training || 0,
+      homelessT: Math.round((g.homelessT || 0) * 10) / 10, leaveAfter: Math.round(g.leaveAfter || 600),
     }));
   }
 

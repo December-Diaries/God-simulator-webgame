@@ -26,6 +26,9 @@
 export const INSIGHT_COST = 8;       // Faith Points to read a stranger's heart (permanent)
 export const BLESS_COST = 6;         // Faith Points to bless a follower (+devotion)
 export const ROD_COST = 5;           // Faith Points to give a fisher a fishing rod (item wish)
+export const PREACH_COST = 4;        // Faith Points to nudge a follower to go and preach
+export const NUDGE_STEAL_COST = 6;   // Faith Points to nudge a would-be thief toward the till
+export const TRAIN_COST = 4;         // Faith Points to train a pet one level (they stay closer to their owner)
 export const TRUST_MAX = 100;
 export const TRUST_CONVERT = 100;    // at this trust a villager starts believing
 
@@ -88,7 +91,7 @@ export function subReward(desire) {
  *     only offered for abilities the god has unlocked, skipped when that weather is
  *     already in the sky, and "sunlight at night" only after dark.
  */
-export function rollDesire({ allowSteal = true, ownedPets = [], allowEggPie = false, rand = Math.random, allowItem = false,
+export function rollDesire({ allowSteal = true, offences = 0, ownedPets = [], allowEggPie = false, rand = Math.random, allowItem = false,
   allowWeather = false, unlocked = [], night = false, currentWeather = 'clear' } = {}) {
   const pickDish = () => {
     // egg pie needs chickens (Tier III) so it only rolls once chickens are unlocked, and is worth a little more
@@ -123,7 +126,8 @@ export function rollDesire({ allowSteal = true, ownedPets = [], allowEggPie = fa
   }
 
   const r = rand();
-  const stealCut = allowSteal ? 0.30 : 0;
+  // someone who has already done malicious acts is drawn back to them more often
+  const stealCut = allowSteal ? Math.min(0.62, 0.30 + 0.12 * Math.max(0, offences || 0)) : 0;
   const mealCut = stealCut + 0.34;
 
   // ---- unkind wish: lift coins from the shop till ----
@@ -186,8 +190,8 @@ export function describeDesire(d) {
   if (d.type === 'steal') {
     return {
       type: 'steal', icon: 'coins',
-      title: `${d.coins} coins from the shop till`,
-      detail: `An unkind wish: lift ${d.coins} coins from the shop till. Draw the shopkeeper away from the stall, then nudge them to slip in.`,
+      title: `${d.coins} coin${d.coins === 1 ? '' : 's'} from the shop till`,
+      detail: `An unkind wish: take ${d.coins} coin${d.coins === 1 ? '' : 's'} from the shop till. Nudge this villager to slip in when neither Orrin nor Mara is watching — or carry the shopkeeper away first. If the thief is caught, the coins stay in the till, and the town remembers who did it.`,
       reward: d.reward, sub: 0,
       craving: d.coins,
     };

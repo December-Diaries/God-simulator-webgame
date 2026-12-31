@@ -1692,10 +1692,13 @@ export function createWorld(scene, renderer, stoneMaps) {
     if (river.isNear(x, z, 1.6)) continue; // that one would sit in the river
     const gy = groundHeight(x, z);
     const g = makeRockGeometry(radius, 3, 3.1 + i * 1.7, squash);
+    g.computeBoundingBox();
+    const rockTop = gy + radius * squash * 0.28 + g.boundingBox.max.y; // the stone's real top, nothing more
     g.rotateY(rand() * TAU);
     g.translate(x, gy + radius * squash * 0.28, z);
     rockGeo.push(g);
-    avoided.push({ x, z, r: radius * 0.9 });
+    // `top` lets the pilgrim hop low boulders: the hit box is only as tall as the stone
+    avoided.push({ x, z, r: radius * 0.9, rock: true, top: rockTop });
   }
   const rocks = new THREE.Mesh(mergeGeometries(rockGeo, false), boulderMat);
   rocks.castShadow = true;
@@ -1739,8 +1742,9 @@ export function createWorld(scene, renderer, stoneMaps) {
     allObstacles.push({ x, z, r: 0.45, rest: true });
   }
   // The first N_SLABS entries are the flat stepping stones: villagers and grass
-  // step around them, but a person can simply walk over them.
-  const walkObstacles = allObstacles.slice(N_SLABS);
+  // step around them, but a person can simply walk over them. Legacy rest spots
+  // (no visible object) and reserved shed plots (not built yet) never block a walker.
+  const walkObstacles = allObstacles.slice(N_SLABS).filter((o) => !o.slab && !o.rest && !o.shedReserved);
 
   // ---- time of day + weather ----
   // Applies a sample from daylight.js (sky palette, stars + moon, key light —

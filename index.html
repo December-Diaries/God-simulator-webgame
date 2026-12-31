@@ -88,13 +88,13 @@
             <div class="follower-wish" id="follower-wish" hidden></div>
           </div>
           <div class="abilities" role="group" aria-label="Powers">
-            <button class="ability" id="ab-timber" data-ability="timber" type="button" aria-pressed="false" title="Spawn Resources — 5 faith points (1): choose where three logs fall">
+            <button class="ability" id="ab-timber" data-ability="timber" type="button" aria-pressed="false" title="Spawn Resources — 12 faith points (1): choose where three logs fall">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="4" y="10.2" width="11.4" height="6.2" rx="1.2" />
                 <ellipse cx="15.4" cy="13.3" rx="2.1" ry="3.1" />
                 <path d="M15.4 12v2.6M7.4 10.2L9.2 6.6l1.6 3.6" />
               </svg>
-              <span class="ab-cost">5</span>
+              <span class="ab-cost">12</span>
               <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
               <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
             </button>
@@ -203,6 +203,11 @@
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20.5L19 4.5"/><path d="M19 4.5c-1 3.4-.4 6.2 1.6 8.4"/><path d="M16.6 7.2l3.4 1.4"/><path d="M19.6 13.2c0 1.2-.7 2.1-1.6 2.6"/></svg>
             <span class="insp-preach-label">Give a fishing rod</span>
             <em id="insp-give-rod-note">whittle a fishing rod for them · 5 Faith Points</em>
+          </button>
+          <button class="insp-preach insp-train" id="insp-train-pet" type="button" hidden disabled>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="8" r="2.1"/><circle cx="12" cy="5.4" r="2.1"/><circle cx="17" cy="8" r="2.1"/><path d="M7.6 14.8c0-2.6 2-4.6 4.4-4.6s4.4 2 4.4 4.6c0 2.4-1.8 4.1-4.4 4.1s-4.4-1.7-4.4-4.1z"/></svg>
+            <span class="insp-preach-label" id="insp-train-label">Train</span>
+            <em id="insp-train-note">teach them to stay nearer their owner · 4 Faith Points</em>
           </button>
         </aside>
         <button id="save-chip" class="save-chip" type="button" title="Save now" aria-label="Save now">

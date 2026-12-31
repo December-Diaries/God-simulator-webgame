@@ -20,7 +20,7 @@ import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
 import { readStore, saveSlot, deleteSlot, renameSlot, setActiveSlot, cleanName, storageAvailable, SLOT_COUNT } from './save.js';
 import { Soundscape } from './audio.js';
-import { INSIGHT_COST, BLESS_COST, ROD_COST, traitLabel, describeDesire } from './desires.js';
+import { INSIGHT_COST, BLESS_COST, ROD_COST, PREACH_COST, NUDGE_STEAL_COST, TRAIN_COST, traitLabel, describeDesire } from './desires.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
 import { DAY_LENGTH, makeDaylightSample, sampleDaylight } from './daylight.js';
@@ -102,6 +102,9 @@ const inspBlessBtn = document.getElementById('insp-bless');
 const inspBlessNoteEl = document.getElementById('insp-bless-note');
 const inspGiveRodBtn = document.getElementById('insp-give-rod');
 const inspGiveRodNoteEl = document.getElementById('insp-give-rod-note');
+const inspTrainBtn = document.getElementById('insp-train-pet');
+const inspTrainNoteEl = document.getElementById('insp-train-note');
+const inspTrainLabelEl = document.getElementById('insp-train-label');
 const inspPurseBlockEl = document.getElementById('insp-purse-block');
 const inspPurseEl = document.getElementById('insp-purse');
 const inspGoodsEl = document.getElementById('insp-goods');
@@ -207,6 +210,10 @@ async function boot() {
       npcs.witnessPrayer(follower.pos.x, follower.pos.z, 9, follower);
     } else if (name === 'preachIgnored' || name === 'listenDone') {
       onPreachEvent(name, data);
+    } else if (name === 'built') {
+      // Mira's shelter is home to her pets too
+      cattle.refreshShelter('first', 'shed', { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
+      cattle.refreshShelter('first', 'coop', { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
     }
   };
 
@@ -214,7 +221,35 @@ async function boot() {
   const cattle = await loadCattle({
     world, scene,
     stayOutOf: [{ x: homestead.site.x, z: homestead.site.z, r: 1.6 }],
+    // pets follow their owner (Mira or a villager) and may wander over to meet others;
+    // late-bound because the villagers are loaded just after the herd
+    ownerOf: (id) => (id === 'first' ? follower : (npcs.npcs.find((n) => n.id === id) || null)),
+    peopleOf: () => [follower, ...npcs.npcs],
+    onLeave: (g, info) => onPetLeft(info),
   });
+
+  /** A pet whose owner never built it a home has just slipped away into the wilds. */
+  function onPetLeft(info) {
+    if (selected && selected.isAnimal && !cattle.goats.includes(selected)) deselect();
+    flashPreach(`${info.name} has wandered off into the wilds — no one built them a home in time`, true);
+    updatePowersHud();
+  }
+
+  /** Make sure every animal of an owner whose shed/coop is already standing knows it has a home. */
+  function syncAnimalShelters() {
+    if (village && village.sheds) {
+      for (const id of Object.keys(village.sheds)) {
+        for (const kind of ['shed', 'coop']) {
+          const sh = village.sheds[id] && village.sheds[id][kind];
+          if (sh && sh.built && sh.front) cattle.refreshShelter(id, kind, { x: sh.front.x, z: sh.front.z, roam: 1.6 });
+        }
+      }
+    }
+    if (homestead && homestead.built) {
+      cattle.refreshShelter('first', 'shed', { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
+      cattle.refreshShelter('first', 'coop', { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
+    }
+  }
 
   setStatus('waking the neighbours');
   const npcs = await loadVillagers({ world, scene, idolField: idol.collision, village });
@@ -222,7 +257,12 @@ async function boot() {
   // the village talks back: only real milestones reach the notice board; smaller
   // moments flash in the little pill above the bottom bar
   npcs.onEvent = (name, data) => {
-    if (name === 'convert') {
+    if (name === 'banned') {
+      const nm = data.npc ? data.npc.name : 'Someone';
+      queueToast('Banished from the village', `${nm} is driven out beyond the green`, 'Repeated offences and a ruined name — the townsfolk will not have them back.');
+      flashPreach(`${nm} has been banished from the village`, true);
+      updateGuidance();
+    } else if (name === 'convert') {
       const tr = traitLabel(data.trait);
       queueToast('A new follower', `${data.name} joins the faith`, `${data.role}${tr ? ` · ${tr}` : ''} · the halo finds them · Faith grows`);
       updateGuidance();
@@ -235,10 +275,13 @@ async function boot() {
       // passing wishes fade quietly; only a heart you have already read tells you about it
       if (data.npc && data.npc.revealed) flashPreach(`${data.npc.name}'s passing wish fades like a cloud — too late`, false);
     } else if (name === 'theft') {
-      flashPreach(`${data.npc.name} pockets ${data.coins} coin${data.coins === 1 ? '' : 's'} from the shop till`, false);
+      const c = data.coins === 1 ? 'coin' : 'coins';
+      flashPreach(data.auto
+        ? `${data.npc.name} sneaks ${data.coins} ${c} out of the till while no one is looking`
+        : `${data.npc.name} pockets ${data.coins} ${c} from the shop till`, false);
     } else if (name === 'theftFail') {
       const msg = data.reason === 'caught'
-        ? `${data.npc.name} is caught red-handed by ${data.catcher || 'the shopkeeper'}! The coins stay in the till`
+        ? `${data.npc.name} is caught red-handed by ${data.catcher || 'the shopkeeper'} — the coins stay in the till`
         : data.reason === 'watched' ? `${data.npc.name} backs away — a shopkeeper is watching the till`
         : data.reason === 'changed' ? `${data.npc.name} thinks better of it`
         : `${data.npc.name} finds the till empty`;
@@ -468,7 +511,7 @@ async function boot() {
       return !(act && (act.type === 'sleep' || act.type === 'shelter'));
     }
     const S = a.debug;
-    if (!S || S.held || S.falling || S.wading || S.script) return false;
+    if (!S || S.banned || S.held || S.falling || S.wading || S.script) return false;
     return !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert'));
   }
 
@@ -516,6 +559,15 @@ async function boot() {
     if (owner === follower) yard = miraYard();
     else yard = { x: owner.home.x + owner.home.dx * 2.6, z: owner.home.z + owner.home.dz * 2.6, roam: 2.8 };
     cattle.setOwner(g, owner.id, owner.name, yard);
+    // if the owner's shed / coop for this animal is already standing, it has a home at once
+    if (g.cfg && g.cfg.shed) {
+      const sf = village.sheds && village.sheds[owner.id] && village.sheds[owner.id][g.cfg.shed];
+      if (owner === follower && homestead.built) {
+        cattle.refreshShelter('first', g.cfg.shed, { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
+      } else if (sf && sf.built && sf.front) {
+        cattle.refreshShelter(owner.id, g.cfg.shed, { x: sf.front.x, z: sf.front.z, roam: 1.6 });
+      }
+    }
     if (owner.claimAnimal) owner.claimAnimal(g, near);
     highlightKeeper(owner);
     if (g.cfg && g.cfg.pet) {
@@ -531,16 +583,23 @@ async function boot() {
     return true;
   }
 
-  /** Give a freshly landed (or restored) log to the nearest keeper within sight, if any. */
+  /**
+   * A freshly landed (or restored) log always goes to the nearest available character —
+   * a villager, or Mira while her own shelter is unfinished — anywhere in the valley.
+   * They will come and fetch it themselves, whether or not they need wood right now;
+   * the log never just lies where it fell. (Logs that land while everyone is asleep or
+   * busy are claimed as soon as someone is free again.)
+   */
+  const LOG_CLAIM_R = 1000;
   function assignLogOwner(log) {
     if (!log || log.ownerId || log.state !== 'rest') return null;
-    const a = nearestClaimant(log.x, log.z, CLAIM_SIGHT, true);
+    const a = nearestClaimant(log.x, log.z, LOG_CLAIM_R, true);
     if (!a) return null;
     log.ownerId = a.id; log.ownerName = a.name;
     return a;
   }
 
-  // Every quarter second, let anyone who has wandered close notice unclaimed things.
+  // Every quarter second, hand unclaimed logs to the nearest free character.
   let claimScanT = 0;
   function scanClaims(dt) {
     claimScanT -= dt;
@@ -682,7 +741,7 @@ async function boot() {
       const a = ANIMALS[k];
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'animal-opt'; btn.dataset.animal = k; btn.setAttribute('role', 'menuitemradio');
-      btn.innerHTML = `<span class="ao-icon" aria-hidden="true">${ANIMAL_ICON[k]}</span><span class="ao-text"><b>${a.name}</b><em>${a.cost} pts · ${a.produces}</em></span><span class="ao-state"></span>`;
+      btn.innerHTML = `<span class="ao-icon" aria-hidden="true">${ANIMAL_ICON[k]}</span><span class="ao-text"><b>${a.name}</b><em>${a.cost} pts</em></span><span class="ao-state"></span>`;
       animalMenuEl.appendChild(btn);
     }
   }
@@ -722,10 +781,11 @@ async function boot() {
       const txt = locked ? `Faith ${tier ? tier.at : '?'}` : sel ? 'In use' : 'Choose';
       if (st.textContent !== txt) st.textContent = txt;
       const em = btn.querySelector('em');
+      const home = a.shed === 'coop' ? 'needs a coop' : 'needs a shed';
       const sub = locked
         ? `${a.cost} pts · unlocks at Faith ${tier ? tier.at : '?'} (${tier ? tier.name : ''})`
-        : a.pet ? `${a.cost} pts · ${a.produces}`
-        : `${a.cost} pts · ${a.produces} · ${a.shed === 'coop' ? 'needs a coop' : 'needs a shed'}`;
+        : a.pet ? `${a.cost} pts · pet · ${home}`
+        : `${a.cost} pts · ${a.produces} · ${home}`;
       if (em.textContent !== sub) em.textContent = sub;
     }
   }
@@ -1172,6 +1232,10 @@ async function boot() {
       powerCache.pfill = pct;
       if (pointsFillEl) pointsFillEl.style.width = pct + '%';
     }
+    if (powerCache.pmax !== st.maxPoints) {
+      powerCache.pmax = st.maxPoints;
+      if (pointsBarEl) { pointsBarEl.setAttribute('aria-valuemax', String(st.maxPoints)); pointsBarEl.title = `Faith Points — capacity ${st.maxPoints} (grows with every Faith tier)`; }
+    }
     const rateTxt = `+${st.rate.toFixed(1)}/s`;
     if (rateTxt !== powerCache.rate) {
       powerCache.rate = rateTxt;
@@ -1452,7 +1516,7 @@ async function boot() {
   function updateSelectRing() {
     const a = selected;
     const alive = !!a && (a.isAnimal
-      ? (!a.sleeping && a.root && a.root.visible !== false && a.state !== 'arrive')
+      ? (!a.sleeping && !a.held && !a.falling && a.root && a.root.visible !== false && a.state !== 'arrive')
       : (a.group && a.group.visible !== false));
     const show = alive && mode === 'god' && !sim.cutsceneActive && !sim.hold;
     selectRing.visible = show;
@@ -1464,6 +1528,7 @@ async function boot() {
   function preachContext(agent) {
     if (!agent) return { ok: false, reason: 'none', listener: null };
     const S = agent.debug;
+    if (S.banned) return { ok: false, reason: 'banished', listener: null };
     const x = S.held ? S.holdX : agent.pos.x, z = S.held ? S.holdZ : agent.pos.z;
     const near = npcs.nearestNonFollower(x, z, 12);
     if (S.devotion < PREACH_MIN_DEVOTION) return { ok: false, reason: 'devotion', listener: near };
@@ -1471,7 +1536,7 @@ async function boot() {
     if (S.act && S.act.type === 'shelter') return { ok: false, reason: 'sheltering', listener: near };
     if (S.preachCooldown > 0) return { ok: false, reason: 'resting', listener: near };
     if (!near) return { ok: false, reason: 'alone', listener: null };
-    return { ok: true, reason: 'ok', listener: near, outlook: near.preachOutlook ? near.preachOutlook() : 'fresh' };
+    return { ok: true, reason: 'ok', listener: near, outlook: near.preachOutlook ? near.preachOutlook() : 'fresh', cost: PREACH_COST };
   }
   const PREACH_WHY = {
     devotion: `needs ${Math.round(PREACH_MIN_DEVOTION * 100)}% devotion`,
@@ -1483,21 +1548,23 @@ async function boot() {
   };
   /** Can this stranger be nudged into their shadowy desire (steal from the shop) right now? */
   function stealNudgeContext(agent) {
-    if (!agent || agent.isFollower) return { ok: false, reason: 'none', kind: 'steal' };
+    if (!agent || agent.isAnimal || agent.isFollower) return { ok: false, reason: 'none', kind: 'steal' };
     const S = agent.debug;
+    if (S.banned) return { ok: false, reason: 'banished', kind: 'steal' };
     if (!S.revealed) return { ok: false, reason: 'hidden', kind: 'steal' };
     const d = S.desire;
     if (!d || d.type !== 'steal') return { ok: false, reason: 'nodrive', kind: 'steal' };
     if (S.act && S.act.type === 'sleep') return { ok: false, reason: 'asleep', kind: 'steal' };
     if (S.act && S.act.type === 'shelter') return { ok: false, reason: 'sheltering', kind: 'steal' };
     if (S.act && S.act.type === 'convert') return { ok: false, reason: 'busy', kind: 'steal' };
+    if ((S.act && S.act.type === 'steal') || S.stealPending || (S.task && S.task.type === 'steal')) return { ok: false, reason: 'onway', kind: 'steal' };
     const st = npcs.canStealNow();
-    if (!st.ok) return { ok: false, reason: st.reason, kind: 'steal', till: st.till, watchers: st.watchers || [], risky: false };
-    return { ok: true, reason: 'ok', kind: 'steal', till: st.till, watchers: st.watchers || [], risky: !!st.risky };
+    if (!st.ok) return { ok: false, reason: st.reason, kind: 'steal', till: st.till, watchers: st.watchers || [], risky: false, cost: NUDGE_STEAL_COST };
+    return { ok: true, reason: 'ok', kind: 'steal', till: st.till, watchers: st.watchers || [], risky: !!st.risky, cost: NUDGE_STEAL_COST };
   }
   /** Unified nudge: followers → preach; strangers with a steal desire → slip into the shop. */
   function nudgeContext(agent) {
-    if (!agent) return { ok: false, reason: 'none', kind: null };
+    if (!agent || agent.isAnimal) return { ok: false, reason: 'none', kind: null };
     if (agent.isFollower) return { ...preachContext(agent), kind: 'preach' };
     return stealNudgeContext(agent);
   }
@@ -1508,6 +1575,8 @@ async function boot() {
     watched: 'draw the shopkeeper away from the till first',
     empty: 'the shop till is empty',
     busy: 'they are busy right now',
+    onway: 'already on their way to the till',
+    banished: 'banished from the village',
   };
   const blessReadyAt = new Map(); // agent id → performance.now() when Bless is ready again
 
@@ -1520,10 +1589,15 @@ async function boot() {
     setText(inspRoleEl, 'role', `${info.role}${info.ownerName ? '' : ' · stray'}`);
     if (inspMoodBlockEl) inspMoodBlockEl.hidden = false;
     setText(inspMoodLabelEl, 'moodLabel', 'Doing');
-    const doing = info.status ? info.status.charAt(0).toLowerCase() + info.status.slice(1) : 'content';
+    // "Doing" is always a verb phrase ("trotting around", "purring softly") — never a label
+    const doing = info.doing || info.status || 'pottering about';
     setText(inspMoodEl, 'mood', doing);
+    const detail = [];
+    if (info.note) detail.push(info.note.charAt(0).toUpperCase() + info.note.slice(1) + '.');
+    else if (info.pet && info.ownerName) detail.push('A beloved companion.');
+    if (info.pet) detail.push(`Training: ${info.trainingLabel} (${info.training}/3) — stays within about ${info.petRange} m of ${info.ownerName || 'their home'}.`);
     setText(inspMoodLineEl, 'moodLine', info.ownerName
-      ? `Lives with ${info.ownerName}.${info.pet ? ' A beloved companion.' : ''}`
+      ? `Lives with ${info.ownerName}.${detail.length ? ' ' + detail.join(' ') : ''}`
       : 'No one has taken them in yet — bring them near a villager or Mira.');
     if (inspBarBlockEl) inspBarBlockEl.hidden = true;
     if (inspPurseBlockEl) inspPurseBlockEl.hidden = true;
@@ -1532,6 +1606,22 @@ async function boot() {
     if (inspBlessBtn) inspBlessBtn.hidden = true;
     if (inspGiveRodBtn) inspGiveRodBtn.hidden = true;
     if (inspRevealBtn) inspRevealBtn.hidden = true;
+    if (inspTrainBtn) {
+      const canTrain = !!info.pet && info.training < 3;
+      inspTrainBtn.hidden = !canTrain;
+      if (canTrain) {
+        const can = faith.state.points >= TRAIN_COST;
+        inspTrainBtn.disabled = !can;
+        const nextLabel = ['Learning', 'Well-trained', 'Devoted companion'][info.training] || 'trained';
+        if (inspTrainLabelEl) inspTrainLabelEl.textContent = info.training === 0 ? 'Train' : 'Train further';
+        if (inspTrainNoteEl) inspTrainNoteEl.textContent = can
+          ? `teach ${info.name} — ${nextLabel} · ${TRAIN_COST} Faith Points`
+          : `needs ${TRAIN_COST} Faith Points (you have ${Math.floor(faith.state.points)})`;
+        inspTrainBtn.title = can
+          ? `Train ${info.name}: ${nextLabel} — they will stay closer to ${info.ownerName || 'their home'} (${TRAIN_COST} Faith Points)`
+          : `Training costs ${TRAIN_COST} Faith Points`;
+      }
+    }
     if (inspFavEl) {
       const on = !!info.favourite;
       if (uiCache.fav !== on) {
@@ -1553,6 +1643,7 @@ async function boot() {
     }
     if (!show) return;
     if (selected.isAnimal) { updateAnimalInspector(); return; }
+    if (inspTrainBtn) inspTrainBtn.hidden = true;
     const info = selected.getInfo();
     const isF = !!info.isFollower;
     const open = isF || !!info.revealed;
@@ -1577,7 +1668,7 @@ async function boot() {
     }
     const isHeld = grab.dragging && grab.active === selected;
     setText(inspNameEl, 'name', info.name);
-    setText(inspRoleEl, 'role', `${info.role}${isF && info.traitLabel ? ` · ${info.traitLabel}` : ''}${!isF && !open ? ' · stranger' : ''}`);
+    setText(inspRoleEl, 'role', `${info.role}${info.banned ? ' · banished' : ''}${isF && info.traitLabel ? ` · ${info.traitLabel}` : ''}${!isF && !open ? ' · stranger' : ''}`);
     setText(inspMoodEl, 'mood', info.mood.word);
     setText(inspMoodLineEl, 'moodLine', info.mood.line);
 
@@ -1612,7 +1703,7 @@ async function boot() {
       if (inv.meals) gp.push(`${inv.meals} meal${inv.meals === 1 ? '' : 's'}${inv.dish ? ` (${inv.dish})` : ''}`);
       let goods = gp.length ? `Carries ${gp.join(', ')}.` : 'Carries nothing to trade yet.';
       if (info.keeps && info.keeps.length) {
-        goods += ' Keeps ' + info.keeps.map((k) => `${k.pet ? `pet ${k.kind}` : k.kind}${k.ready ? ` (${k.produces} ready)` : k.sleeping ? ' (asleep)' : (!k.pet && !k.hasShed) ? ' (no shelter yet)' : ''}`).join(', ') + '.';
+        goods += ' Keeps ' + info.keeps.map((k) => `${k.pet ? `pet ${k.kind}` : k.kind}${k.ready ? ` (${k.produces} ready)` : k.sleeping ? ' (asleep)' : !k.hasShed ? (k.pet ? ' (no home yet)' : ' (no shelter yet)') : ''}`).join(', ') + '.';
       }
       setText(inspGoodsEl, 'goods', goods);
     }
@@ -1660,28 +1751,39 @@ async function boot() {
     if (inspPreachBtn) inspPreachBtn.hidden = !isF && !stealReady;
     const ctx = nudgeContext(selected);
     if (inspPreachLabelEl) inspPreachLabelEl.textContent = isF ? 'Nudge to preach' : 'Nudge to steal';
+    const nudgeCost = ctx.kind === 'steal' ? NUDGE_STEAL_COST : PREACH_COST;
+    const affordNudge = faith.state.points >= nudgeCost;
+    const costBit = affordNudge
+      ? `costs ${nudgeCost} Faith Points`
+      : `needs ${nudgeCost} Faith Points — you have ${Math.floor(faith.state.points)}`;
     let note;
     if (isF) note = ctx.ok
-      ? `near ${ctx.listener.name}${ctx.outlook === 'tired' ? ' — has heard enough, will brush past' : ctx.outlook === 'repeat' ? ' — recently preached to' : ''}`
+      ? `Near ${ctx.listener.name}${ctx.outlook === 'tired' ? ' — has heard enough lately and may brush past' : ctx.outlook === 'repeat' ? ' — recently preached to' : ''}. ${costBit[0].toUpperCase() + costBit.slice(1)}.`
       : (NUDGE_WHY[ctx.reason] || '');
-    else if (!open) note = 'their heart is still closed';
-    else if (ctx.ok) note = ctx.risky
-      ? `${ctx.watchers.join(' & ')} ${ctx.watchers.length > 1 ? 'are' : 'is'} watching the till — the thief would be caught`
-      : `the till holds ${ctx.till} coins — nobody is watching`;
-    else note = NUDGE_WHY[ctx.reason] || '';
+    else if (!open) note = 'Their heart is still closed to you.';
+    else if (ctx.ok) {
+      const s = ctx.till === 1 ? '' : 's';
+      const tillLine = ctx.risky
+        ? `${ctx.watchers.join(' and ')} ${ctx.watchers.length > 1 ? 'are' : 'is'} watching the till — the thief would be caught`
+        : `The till holds ${ctx.till} coin${s}, and no one is watching`;
+      note = `${tillLine}. ${costBit[0].toUpperCase() + costBit.slice(1)}.`;
+    } else note = NUDGE_WHY[ctx.reason] || '';
     setText(inspPreachNoteEl, 'preachNote', note);
-    if (uiCache.canPreach !== ctx.ok) {
-      uiCache.canPreach = ctx.ok;
+    const nudgeKey = `${ctx.ok}|${nudgeCost}|${affordNudge}|${ctx.risky ? ctx.watchers.join(',') : ''}|${ctx.listener ? ctx.listener.name : ''}`;
+    if (uiCache.canPreach !== nudgeKey) {
+      uiCache.canPreach = nudgeKey;
       if (inspPreachBtn) {
-        inspPreachBtn.disabled = !ctx.ok;
-        inspPreachBtn.title = ctx.ok ? (isF ? `Nudge ${info.name} to preach to ${ctx.listener.name}` : (ctx.risky ? `Nudge ${info.name} to steal from the till — risky, ${ctx.watchers.join(' & ')} nearby` : `Nudge ${info.name} to slip in and steal from the till`)) : note;
+        inspPreachBtn.disabled = !(ctx.ok && affordNudge);
+        inspPreachBtn.title = (ctx.ok && affordNudge)
+          ? (isF ? `Nudge ${info.name} to preach to ${ctx.listener.name} · ${nudgeCost} Faith Points` : (ctx.risky ? `Nudge ${info.name} to steal from the till — risky, ${ctx.watchers.join(' & ')} nearby · ${nudgeCost} Faith Points` : `Nudge ${info.name} to slip in and steal from the till · ${nudgeCost} Faith Points`))
+          : note;
       }
     }
 
     // a fisher's wish for a rod: hand one over for a few Faith Points and they can fish the river
     if (inspGiveRodBtn) {
-      const wantsRod = open && info.desire && info.desire.type === 'item' && info.desire.want === 'rod' && !info.hasRod;
-      if (inspGiveRodBtn.hidden === wantsRod) inspGiveRodBtn.hidden = !wantsRod;
+      const wantsRod = !!(open && info.desire && info.desire.type === 'item' && info.desire.want === 'rod' && !info.hasRod);
+      inspGiveRodBtn.hidden = !wantsRod;
       if (wantsRod) {
         const can = faith.state.points >= ROD_COST;
         if (inspGiveRodBtn.disabled !== !can) inspGiveRodBtn.disabled = !can;
@@ -1689,7 +1791,7 @@ async function boot() {
           ? `whittle a fishing rod for them · ${ROD_COST} Faith Points`
           : `needs ${ROD_COST} Faith Points (you have ${Math.floor(faith.state.points)})`;
         inspGiveRodBtn.title = can
-          ? (info.isFollower ? `Give ${info.name} a fishing rod — a follower's whim (+10% devotion, +4 Faith Points)` : `Give ${info.name} a fishing rod — Trust +${info.desire.reward}`)
+          ? (info.isFollower ? `Give ${info.name} a fishing rod — a follower's whim (+10% devotion, +2 Faith Points)` : `Give ${info.name} a fishing rod — Trust +${info.desire.reward}`)
           : `A fishing rod costs ${ROD_COST} Faith Points`;
       }
     }
@@ -1739,6 +1841,7 @@ async function boot() {
   if (inspRevealBtn) inspRevealBtn.addEventListener('click', () => { revealSelected(); inspRevealBtn.blur(); });
   if (inspBlessBtn) inspBlessBtn.addEventListener('click', () => { blessSelected(); inspBlessBtn.blur(); });
   if (inspGiveRodBtn) inspGiveRodBtn.addEventListener('click', () => { giveRodSelected(); inspGiveRodBtn.blur(); });
+  if (inspTrainBtn) inspTrainBtn.addEventListener('click', () => { trainSelectedPet(); inspTrainBtn.blur(); });
 
   /** Spend Faith Points to read a stranger's heart — their trust & desires open for good. */
   function revealSelected() {
@@ -1775,6 +1878,26 @@ async function boot() {
     blessReadyAt.set(selected.id, now + 45000);
     flashPreach(`You bless ${selected.name} — their devotion deepens`, false);
     updatePowersHud(); uiCache.faithNote = null; uiCache.pct = null; updateInspector();
+    return true;
+  }
+
+  /** Train a selected pet one level: they learn to stay within a tighter radius of their owner. */
+  function trainSelectedPet() {
+    if (!selected || !selected.isAnimal) return false;
+    const info = selected.getInfo();
+    if (!info || !info.pet || info.training >= 3 || !selected.train) return false;
+    if (faith.state.points < TRAIN_COST) {
+      flashPreach(`Training costs ${TRAIN_COST} Faith Points — you have ${Math.floor(faith.state.points)}`, true);
+      updatePowersHud();
+      return false;
+    }
+    faith.state.points -= TRAIN_COST;
+    faith.state.lastSpend = 0.9;
+    const lvl = selected.train();
+    const info2 = selected.getInfo();
+    flashPreach(`${info.name} is now ${info2.trainingLabel} (${lvl}/3) — they will stay within about ${info2.petRange} m of their owner`, false);
+    uiCache.moodLine = null; uiCache.fav = null;
+    updatePowersHud(); updateInspector();
     return true;
   }
 
@@ -1820,8 +1943,11 @@ async function boot() {
         text = ctx.kind === 'steal' ? 'Will go stealing when set down · release to place' : 'Will preach when set down · release to place';
         cls += ' armed';
       } else if (ctx.ok) {
-        show = true;
-        text = ctx.kind === 'steal' ? 'nudge to steal here' : 'nudge to preach here';
+        const cost = ctx.kind === 'steal' ? NUDGE_STEAL_COST : PREACH_COST;
+        if (faith.state.points >= cost) {
+          show = true;
+          text = ctx.kind === 'steal' ? 'nudge to steal here' : 'nudge to preach here';
+        }
       }
     }
     if (show) cls += ' on';
@@ -1834,30 +1960,68 @@ async function boot() {
     }
   }
 
+  /** A complete, grammatical sentence explaining why someone cannot be nudged right now. */
+  function nudgeRefusal(agent, ctx, fromDrop = false) {
+    const name = agent && agent.name ? agent.name : 'They';
+    switch (ctx.reason) {
+      case 'alone': return fromDrop ? 'Nobody is close enough to hear the sermon' : `Bring ${name} near someone who does not yet believe`;
+      case 'devotion': return `${name} needs more devotion to preach`;
+      case 'asleep': return `${name} is asleep — let them wake first`;
+      case 'sheltering': return `${name} is sheltering from the rain`;
+      case 'resting': return `${name} is still catching their breath`;
+      case 'watched': return `Draw ${ctx.keeper || 'the shopkeeper'} away from the till first`;
+      case 'empty': return 'The shop till is empty';
+      case 'onway': return `${name} is already on their way to the till`;
+      case 'banished': return `${name} has been banished from the village`;
+      case 'hidden': return `${name}'s heart is still closed to you`;
+      case 'nodrive': return `${name} has no wish to steal right now`;
+      case 'busy': return `${name} is busy right now`;
+      default: return `${name} cannot do that right now`;
+    }
+  }
+
   function tryNudge(agent, fromDrop = false) {
     if (!agent || !agent.getInfo) return false;
     const ctx = nudgeContext(agent);
     if (!ctx.ok) {
-      const msg = ctx.reason === 'alone'
-        ? (fromDrop ? 'Nobody close enough to hear the sermon' : 'Bring them near someone who does not yet believe')
-        : ctx.reason === 'devotion' ? `${agent.name} needs more devotion to preach`
-        : ctx.reason === 'watched' ? `Draw ${ctx.keeper || 'the shopkeeper'} away from the till first`
-        : ctx.reason === 'empty' ? 'The shop till is empty'
-        : NUDGE_WHY[ctx.reason] || 'They cannot do that now';
-      flashPreach(msg, true);
+      flashPreach(nudgeRefusal(agent, ctx, fromDrop), true);
       return false;
     }
+    /** Spend the Faith Points a nudge costs (or refuse with a clear message). */
+    const payNudge = (cost) => {
+      if (faith.state.points < cost) {
+        flashPreach(`A nudge costs ${cost} Faith Points — you have ${Math.floor(faith.state.points)}`, true);
+        updatePowersHud();
+        return false;
+      }
+      faith.state.points -= cost;
+      faith.state.lastSpend = 0.9;
+      updatePowersHud();
+      return true;
+    };
     if (ctx.kind === 'steal') {
+      if (faith.state.points < NUDGE_STEAL_COST) { payNudge(NUDGE_STEAL_COST); return false; }
       const r = agent.nudgeDesire ? agent.nudgeDesire() : { ok: false, reason: 'busy' };
-      if (!r || !r.ok) { flashPreach(NUDGE_WHY[r && r.reason] || 'They will not do it', true); return false; }
-      if (!fromDrop) flashPreach(ctx.risky
-        ? `${agent.name} slips toward the till — ${ctx.watchers.join(' & ')} ${ctx.watchers.length > 1 ? 'are' : 'is'} watching; they may be caught!`
-        : `${agent.name} slips toward the shop — the till is unwatched`, false);
+      if (!r || !r.ok) { flashPreach(nudgeRefusal(agent, { reason: (r && r.reason) || 'busy', kind: 'steal' }), true); return false; }
+      if (!payNudge(NUDGE_STEAL_COST)) return false;
+      if (!fromDrop) {
+        if (ctx.risky) {
+          const who = ctx.watchers.join(' and ');
+          const watches = ctx.watchers.length > 1 ? 'are' : 'is';
+          flashPreach(`${agent.name} creeps toward the till — ${who} ${watches} watching and may catch them!`, false);
+        } else {
+          flashPreach(`${agent.name} creeps toward the shop — the till is unwatched`, false);
+        }
+      }
+      updateInspector();
       return true;
     }
+    if (faith.state.points < PREACH_COST) { payNudge(PREACH_COST); return false; }
     agent.commandPreach();
     if (agent.wakeForPreach) agent.wakeForPreach();
+    if (!payNudge(PREACH_COST)) return false;
     if (!fromDrop) flashPreach(`${agent.name} goes to preach to ${ctx.listener.name}`, false);
+    updateInspector();
     return true;
   }
   const tryNudgePreach = (agent, fromDrop = false) => tryNudge(agent, fromDrop); // older name
@@ -1866,14 +2030,14 @@ async function boot() {
     if (!grab.dragging) return;
     if (preachNudge) { preachNudge = false; uiCache.preachHint = null; updatePreachHint(); return; }
     const t = grab.active;
+    if (t && t.isAnimal) return; // you can lift a pet, but it has no sermon to give
     const ctx = nudgeContext(t);
+    if (ctx.ok) {
+      const cost = ctx.kind === 'steal' ? NUDGE_STEAL_COST : PREACH_COST;
+      if (faith.state.points < cost) { flashPreach(`A nudge costs ${cost} Faith Points — you have ${Math.floor(faith.state.points)}`, true); return; }
+    }
     if (!ctx.ok) {
-      const msg = ctx.reason === 'devotion' ? `${t.name} needs more devotion to preach`
-        : ctx.reason === 'alone' ? 'Nobody near here to preach to'
-        : ctx.reason === 'watched' ? `Draw ${ctx.keeper || 'the shopkeeper'} away from the till first`
-        : ctx.reason === 'empty' ? 'The shop till is empty'
-        : NUDGE_WHY[ctx.reason] || 'They cannot do that now';
-      flashPreach(msg, true);
+      flashPreach(ctx.reason === 'alone' ? 'Nobody is near enough to hear them' : nudgeRefusal(t, ctx, true), true);
       return;
     }
     preachNudge = true;
@@ -1883,7 +2047,8 @@ async function boot() {
 
   const grab = createGrab({
     camera, dom: stage,
-    getTargets: () => [follower, ...npcs.npcs],
+    // villagers & Mira can be lifted — and so can pets (dog / cat / duck)
+    getTargets: () => [follower, ...npcs.npcs, ...cattle.goats.filter((g) => g.cfg.pet)],
     enabled: () => mode === 'god' && !sim.cutsceneActive && !sim.hold && !placing && veil.classList.contains('hidden'),
     resolve: resolveDrop,
     onHover: (t) => { ringState.hover = t || null; updateLiftRing(); },
@@ -1895,7 +2060,8 @@ async function boot() {
     onMove: (t, x, z, groundY) => { liftRing.position.set(x, groundY + 0.06, z); liftRing.scale.set(1, 1, 1); updatePreachHint(); },
     onDrop: (t) => {
       ringState.held = false; ringState.hover = null; updateLiftRing();
-      if (preachNudge) { preachNudge = false; tryNudge(t, true); }
+      if (preachNudge && !t.isAnimal) { preachNudge = false; tryNudge(t, true); }
+      preachNudge = false;
       updatePreachHint(); updateInspector();
     },
     onClick: (t) => selectAgent(t),
@@ -1921,7 +2087,7 @@ async function boot() {
     const px = clientX - r.left, py = clientY - r.top;
     let best = null, bestScore = 1;
     for (const g of cattle.goats) {
-      if (g.sleeping || g.state === 'arrive') continue;
+      if (g.sleeping || g.held || g.falling || g.state === 'arrive') continue;
       if (!g.root || g.root.visible === false) continue;
       _av.set(g.pos.x, g.pos.y + g.cfg.height * 0.55, g.pos.z);
       const dist = camera.position.distanceTo(_av);
@@ -2311,6 +2477,7 @@ async function boot() {
     if (s.sheds) village.restoreSheds(s.sheds);
     npcs.restoreEconomy(s.economy || null);
     cattle.restore(s.goats || []);
+    syncAnimalShelters();
     if (Array.isArray(s.huts)) {
       for (let i = 0; i < village.huts.length; i++) village.huts[i].setWood(Number.isFinite(s.huts[i]) ? s.huts[i] : 2);
     }
@@ -2491,7 +2658,7 @@ async function boot() {
     cycleFavourite,
     get cardAgent() { return cardAgent(); },
     nudgeSelectedToPreach() { return selected ? tryNudge(selected, false) : false; },
-    revealSelected, blessSelected, giveRodSelected, canStealNow: () => npcs.canStealNow(),
+    revealSelected, blessSelected, giveRodSelected, trainSelectedPet, canStealNow: () => npcs.canStealNow(),
     get preachNudge() { return preachNudge; },
     setView(az, el, dist) { rig.setView(az, el, dist); },
     /** Jump the clock to a given hour (0..24) and apply it immediately. */

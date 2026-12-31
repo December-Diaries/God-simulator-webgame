@@ -241,8 +241,11 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
 
   // Round keep-out circles: solid rocks/trees and other characters.
-  function circleBlocked(x, z) {
+  function circleBlocked(x, z, feet = -Infinity) {
     for (const o of (world.walkObstacles || world.obstacles)) {
+      // A boulder's hit box only reaches its own top: with feet above it (mid-hop),
+      // the pilgrim passes over; below it, the stone still blocks as usual.
+      if (o.top !== undefined && feet >= o.top - 0.04) continue;
       const dx = x - o.x, dz = z - o.z;
       const rr = o.r + 0.26;
       if (dx * dx + dz * dz < rr * rr) return true;
@@ -264,7 +267,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
 
   // Move with wall sliding: if the direct step is blocked, try each axis alone.
   function resolveMove(ox, oz, nx, nz, feet) {
-    const free = (x, z) => !stoneBlocks(x, z, feet) && !circleBlocked(x, z);
+    const free = (x, z) => !stoneBlocks(x, z, feet) && !circleBlocked(x, z, feet);
     let x = nx, z = nz;
     if (!free(x, z)) {
       if (free(nx, oz)) { x = nx; z = oz; }
@@ -298,6 +301,15 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   // is reachable from the current feet height (so tiers are climbed as we reach them).
   function supportAt(x, z, feet) {
     let s = terrainAt(x, z);
+    // low boulders can be landed on from above (never walked up: their hit box blocks
+    // from the side until the feet are above the stone's top)
+    for (const o of (world.walkObstacles || world.obstacles)) {
+      if (o.top === undefined) continue;
+      const dx = x - o.x, dz = z - o.z;
+      const rr = o.r + 0.06;
+      if (dx * dx + dz * dz > rr * rr) continue;
+      if (feet >= o.top - 0.24 && o.top > s) s = o.top;
+    }
     if (!idolField) return s;
     const limit = feet + STEP_UP;
     let best = stoneAt(x, z);

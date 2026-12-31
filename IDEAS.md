@@ -59,11 +59,42 @@ doubt, ask before building; **repeat these back when asked what is still pending
 - **Look & feel:** new star/desire icons in the inspector list, HUD spacing on very small
   phones (extra inspector header buttons), cutscene close-ups for villagers.
 
+## Notes on newer requests (already built — kept here so the reasoning is not lost)
+
+- **Pets** now have a comfortable radius around their owner (Dog 7.2 m / Cat 6.2 m / Duck
+  5.4 m at training 0), check in with the owner now and then, go to meet other pets or
+  people, and return. They need a home (shed for dog/cat, coop for duck) and leave for
+  good after 1–2 game days without one. When the owner turns in, the pet goes inside its
+  own coop/shelter too. **Training** (creature card, 4 Faith Points, 3 levels) shrinks the
+  radius and brings more check-ins. If a richer training system is wanted later (tricks,
+  commands, trained pets fetching things), build on `g.training` / `g.train()`.
+- **Logs** no longer lie where they fall: the nearest available character anywhere in the
+  valley claims each one and fetches it before other errands; the log vanishes into their
+  hands and is added to their household wood pile.
+- **Faith Points** generation was cut again (`0.035 + 0.0025 × Faith`), the hard 60 cap was
+  replaced by `60 + 20 × tiers reached`, resource & animal costs were raised, and Nudge to
+  preach (4 FP) / Nudge to steal (6 FP) now cost Faith Points. A theft wish is consumed by
+  its single attempt. If pacing still feels off, tune the constants at the top of
+  `faith.js` and `desires.js`.
+- **Crime & town justice:** offences raise the chance of theft wishes and eventually lead
+  to autonomous theft; being caught raises town vigilance and personal suspicion, makes a
+  non-believer despise the faith and a believer more fanatical; repeat offenders with low
+  reputation are banished from the village (outcast beyond the green). Regular villagers
+  still never suspect thieves.
+- **Movement:** invisible hitboxes for unbuilt shed plots and legacy rest spots were
+  removed from the pilgrim's collision; rocks now have hit boxes only as tall as the stone
+  and can be hopped over / landed on.
+
 ## Already done (for reference)
 
 Trust-based conversion, personal desires (pet / dish / theft / temporary weather / fishing
 rod), heart-reading (8 FP), Bless (6 FP), one-to-one preaching with acceptance/ignoring,
 reputation from kind acts vs. pestering/being caught, catchable shop theft (shopkeeper or
 spouse within sight), favourites (villagers, Mira, pets/animals) with stars + Favourites
-card, lower Faith-Point generation, golden-retriever dog & bengal-cat models, sleeping
-villagers tucked indoors (no more nameless un-clickable villagers).
+card, lower Faith-Point generation, Mint models for dog (golden retriever), cat (bengal)
+and duck (farm duck), pets liftable by the god's hand, verb-style "Doing" for animals, a
+shorter scrollable Spawn Animals dropdown, sleeping villagers tucked indoors (no more
+nameless un-clickable villagers), Mint farm-duck model, pets liftable by the god's hand,
+verb-only "Doing" for pets, pet radius/check-in/social visits/homes/shelter sleeping/
+training, logs claimed by the nearest character anywhere, reworked Faith-Point economy with
+paid nudges, crime/suspicion/banishment system, jumpable boulders and no invisible hitboxes.

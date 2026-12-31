@@ -51,8 +51,8 @@ export function stanceFor(devotion) {
 }
 
 export const ABILITIES = {
-  timber: { key: 'timber', name: 'Spawn Resources', verb: 'timber falling', cost: 5, cooldown: 14 },
-  cattle: { key: 'cattle', name: 'Spawn Animals', verb: 'animals', cost: 5, cooldown: 12 },
+  timber: { key: 'timber', name: 'Spawn Resources', verb: 'timber falling', cost: 12, cooldown: 14 },
+  cattle: { key: 'cattle', name: 'Spawn Animals', verb: 'animals', cost: 12, cooldown: 12 },
   rain: { key: 'rain', name: 'Rain', verb: 'raining', cost: 14, cooldown: 48 },
   sunbeam: { key: 'sunbeam', name: 'Sunbeam', verb: 'sunbeam', cost: 11, cooldown: 38 },
   storm: { key: 'storm', name: 'Storm', verb: 'storm', cost: 24, cooldown: 75 },
@@ -63,23 +63,25 @@ export const ABILITY_ORDER = ['timber', 'cattle', 'rain', 'sunbeam', 'storm'];
 // with Tier III, cows with Tier V. `shed` is the shelter their owner must
 // raise (chickens live in a coop; goats and cows in a shed).
 export const ANIMALS = {
-  goat: { key: 'goat', name: 'Goat', plural: 'Goats', cost: 7, cooldown: 14, produces: 'milk', shed: 'shed', unlock: 'cattle' },
-  dog: { key: 'dog', name: 'Dog', plural: 'Dogs', cost: 6, cooldown: 10, produces: 'a loyal pet', shed: null, unlock: 'cattle', pet: true },
-  cat: { key: 'cat', name: 'Cat', plural: 'Cats', cost: 5, cooldown: 8, produces: 'a cozy pet', shed: null, unlock: 'cattle', pet: true },
-  duck: { key: 'duck', name: 'Duck', plural: 'Ducks', cost: 4, cooldown: 8, produces: 'a quacking pet', shed: null, unlock: 'cattle', pet: true },
-  chicken: { key: 'chicken', name: 'Chicken', plural: 'Chickens', cost: 5, cooldown: 10, produces: 'eggs', shed: 'coop', unlock: 'chicken' },
-  cow: { key: 'cow', name: 'Cow', plural: 'Cows', cost: 10, cooldown: 24, produces: 'milk', shed: 'shed', unlock: 'cow' },
+  goat: { key: 'goat', name: 'Goat', plural: 'Goats', cost: 14, cooldown: 14, produces: 'milk', shed: 'shed', unlock: 'cattle' },
+  dog: { key: 'dog', name: 'Dog', plural: 'Dogs', cost: 12, cooldown: 10, produces: 'pet', shed: 'shed', unlock: 'cattle', pet: true },
+  cat: { key: 'cat', name: 'Cat', plural: 'Cats', cost: 10, cooldown: 8, produces: 'pet', shed: 'shed', unlock: 'cattle', pet: true },
+  duck: { key: 'duck', name: 'Duck', plural: 'Ducks', cost: 8, cooldown: 8, produces: 'pet', shed: 'coop', unlock: 'cattle', pet: true },
+  chicken: { key: 'chicken', name: 'Chicken', plural: 'Chickens', cost: 10, cooldown: 10, produces: 'eggs', shed: 'coop', unlock: 'chicken' },
+  cow: { key: 'cow', name: 'Cow', plural: 'Cows', cost: 20, cooldown: 24, produces: 'milk', shed: 'shed', unlock: 'cow' },
 };
 export const ANIMAL_ORDER = ['goat', 'dog', 'cat', 'duck', 'chicken', 'cow'];
 
-export const MAX_POINTS = 60;
+// Capacity is no longer a hard 60: every Faith tier ever reached raises it by 20, so
+// as the game goes on and more things get costlier there is room to put points by.
+export const MAX_POINTS = 60;            // base capacity (before any tier is reached)
+export const MAX_POINTS_PER_TIER = 20;   // +20 capacity for every tier reached (max 240)
 export const START_POINTS = 4;
-// Faith Points are meant to be scarce: a quiet world with no believers gives only
-// a trickle, and even a devoted village earns a point every second or two at most.
-// (These were 0.25 and 0.11 — roughly twelve times faster — until the economy was
-// tightened so each point matters before a miracle is cast.)
-export const POINT_BASE_RATE = 0.06;      // faith points per second before any Faith
-export const POINT_RATE_PER_FAITH = 0.008; // extra points per second per point of Faith
+// Faith Points are meant to be scarce — each one should be earned and spent with care.
+// (History: 0.25 + 0.11×F → 0.06 + 0.008×F → now 0.035 + 0.0025×F, and the cost of
+// resources / animals was raised to match.)
+export const POINT_BASE_RATE = 0.035;     // faith points per second before any Faith
+export const POINT_RATE_PER_FAITH = 0.0025; // extra points per second per point of Faith
 
 /** Faith produced by a list of followers ({ devotion: 0..1 }). */
 export function faithFromFollowers(followers) {
@@ -101,7 +103,7 @@ export function createFaith({ points = START_POINTS } = {}) {
     tier: 0,              // highest tier number ever reached
     unlocked: [],         // ability keys, permanent
     points: clamp(points, 0, MAX_POINTS),
-    maxPoints: MAX_POINTS,
+    maxPoints: MAX_POINTS,     // grows with Faith tiers (see update)
     rate: POINT_BASE_RATE,
     nextAt: TIERS[0].at,
     pending: [],          // freshly crossed tiers waiting to be announced
@@ -131,6 +133,8 @@ export function createFaith({ points = START_POINTS } = {}) {
         newly.push(t);
       }
     }
+    // capacity grows with every tier reached (tier is permanent), never shrinks
+    state.maxPoints = MAX_POINTS + MAX_POINTS_PER_TIER * state.tier;
     const next = TIERS[state.tier] || null; // first tier never reached
     state.nextAt = next ? next.at : null;
     // Faith Points flow faster as Faith grows, but only linearly up to Faith 60
@@ -141,6 +145,8 @@ export function createFaith({ points = START_POINTS } = {}) {
 
     if (dt > 0 && state.points < state.maxPoints) {
       state.points = Math.min(state.maxPoints, state.points + state.rate * dt);
+    } else if (state.points > state.maxPoints) {
+      state.points = state.maxPoints;
     }
     state.pulse = Math.max(0, state.pulse - dt * 2.2);
     state.lastSpend = Math.max(0, state.lastSpend - dt);
@@ -179,6 +185,7 @@ export function createFaith({ points = START_POINTS } = {}) {
     state.unlocked = Array.isArray(saved.unlocked) ? saved.unlocked.filter((k) => ABILITIES[k]) : [];
     // defensive: anything a reached tier unlocks stays unlocked forever
     for (const t of TIERS) if (t.n <= state.tier) for (const k of t.unlocks) if (!state.unlocked.includes(k)) state.unlocked.push(k);
+    state.maxPoints = MAX_POINTS + MAX_POINTS_PER_TIER * state.tier;
     state.points = clamp(Number(saved.points) || 0, 0, state.maxPoints);
     state.pending.length = 0;
     state.lastSpend = 0;
@@ -198,5 +205,6 @@ export function createFaith({ points = START_POINTS } = {}) {
     get faith() { return state.faith; },
     get points() { return state.points; },
     setPoints(v) { state.points = clamp(v, 0, state.maxPoints); },
+    get maxPoints() { return state.maxPoints; },
   };
 }
