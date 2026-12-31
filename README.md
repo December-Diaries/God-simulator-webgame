@@ -389,22 +389,21 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   head height never cast phantom air. Offering bowls are real bumps. `?hitbox=1` overlays it.
   The pilgrim collides with the follower, cows-ignored stones and the finished hut, and the
   follower routes around the pilgrim.
-- **Audio** — rebuilt from scratch as a small explicit mixer in `src/audio.js`
-  (`Soundscape`) and kept to just **ambience + bells / the god's voice**, 100 % procedural
-  WebAudio with no audio files. `master` (volume 0.8, muteable) → gentle compressor →
-  speakers, fed by one `GainNode` bus per layer:
-  - **Ambience:** **pad** (the only continuous sound — a very soft 4-voice chord drone at
-    mix level 0.075, ~−34 dBFS RMS, with a faint D6 shimmer that opens as prayer rises and
-    a slow chord drift every 11 s), **birds** (daytime only, sparse sine phrases),
-    **crickets** (night only), **weather** (rain hiss + storm rumble) and **weatherFx**
-    (raindrop taps + rolling thunder). Rain/storm beds are created and started **only
-    while** that weather is active and stopped again when the sky clears — in clear
-    weather the only running sources are the pad oscillators.
-  - **Bells / god's voice:** **chimes** (FM pentatonic bells) and **swell** (the idol waking).
-  - **Removed on purpose:** animal calls (bleat / cluck / moo), footsteps, log thunks and
-    the splash effect. No river, wind or leaf noise exists anywhere in the file.
-  Fixed levels live in the exported `MIX` table; `sound.describe()` returns a snapshot of
-  every bus / weather-bed gain for debugging.
+- **Audio** — one faint, cozy procedural soundtrack in `src/audio.js` (`Soundscape`),
+  100 % WebAudio with no audio files: a **Stardew-Valley / Pokémon-ish toy band** and
+  nothing else. `master` (volume 0.6, muteable) → gentle compressor → speakers, fed by
+  one bus per layer: **music** (16-bar D-major town/route tune at 96 BPM on an 8th-note
+  grid: triangle+square lead melody, plucked triangle arpeggio, round triangle/sine bass),
+  **drums** (very soft sine kick, brush snare, shaker — daytime only, they fade out as
+  night falls while the lead mellows to a music-box tone) and **bells** (two-note rising
+  plucked `chime()` blips for prayers/milestones and the ascending `swell()` jingle when
+  the idol wakes), all through one quiet convolver send. Measured offline: day music
+  ≈ −34 dBFS RMS (peak ≈ 0.13), night ≈ −35 dBFS RMS. **Removed on purpose:** the old
+  pad drone, birds, crickets, rain/storm beds, thunder, animal calls (bleat / cluck / moo),
+  footsteps, log thunks and the splash — no ambience beds, no weather noise, no river.
+  Fixed levels live in the exported `MIX` table (`music`, `drums`, `bells`,
+  `reverbReturn`); `sound.describe()` returns a snapshot of every bus + scheduler state
+  for debugging; `setNight(0..1)` blends the night arrangement.
 - **Post** — HDR MSAA → UnrealBloom → ACES + sRGB → finish pass: tilt-shift blur, split
   toning, S-curve, vignette, film grain, prayer veil, night grade, rain desaturation and a
   lightning wash.

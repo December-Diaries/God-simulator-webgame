@@ -241,7 +241,6 @@ async function boot() {
 
   // ---------------- weather, faith & the clock ----------------
   const weather = createWeather();
-  weather.onLightning = (dir, delay, strength) => sound.thunder(strength, delay);
   if (params.has('weather')) weather.setWeatherInstant(params.get('weather'), true);
 
   const faith = createFaith({ points: params.has('points') ? Number(params.get('points')) : START_POINTS });
@@ -1461,7 +1460,6 @@ async function boot() {
     const glow = wx ? wx.beam * 0.05 : 0;
     renderer.toneMappingExposure = BASE_EXPOSURE * daytime.exposure * (1 - dim + glow);
     sound.setNight(daytime.night);
-    if (wx) sound.setWeather(wx.rain, wx.storm);
     sim.night = daytime.night;
     if (todLabel && todLabel.textContent !== daytime.label) todLabel.textContent = daytime.label;
   }
@@ -1481,7 +1479,6 @@ async function boot() {
         follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle });
         world.update(dt, sim.time, camera);
         idol.update(dt, sim.time, camera, 0, daytime.night, sim.cutAwake);
-        sound.prayer = 0;
         sound.update(dt, sim.time);
         return 0;
       }
@@ -1539,7 +1536,6 @@ async function boot() {
     const praying = follower.praying ? 1 : 0;
     sim.prayer += (praying - sim.prayer) * (1 - Math.exp(-2.2 * dt));
     idol.update(dt, sim.time, camera, sim.prayer, daytime.night, 1);
-    sound.prayer = sim.prayer;
     sound.update(dt, sim.time);
     return sim.prayer;
   }

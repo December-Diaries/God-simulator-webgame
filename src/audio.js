@@ -1,74 +1,112 @@
-// Procedural soundscape — rebuilt from scratch as a small, explicit mixer.
+// Procedural soundscape — a cozy, faint Stardew-Valley / Pokémon-ish toy band.
 // Everything is synthesised with the Web Audio API (no audio files, no samples).
 //
-//   destination ◄─ compressor ◄─ master (volume / mute)
-//                                  ▲
-//   buses (one GainNode each, all feeding master):
-//     pad       — the only continuous sound: a very soft warm chord drone (ambience)
-//     birds     — daytime songbirds, sparse one-shots (ambience)
-//     crickets  — night chirps, sparse one-shots (ambience)
-//     weather   — rain hiss + storm rumble, ONLY while a weather power is active (ambience)
-//     weatherFx — raindrop taps and rolling thunder, weather only (ambience)
-//     chimes    — FM bells: prayers, milestones, the god's voice (bells / god)
-//     swell     — the idol waking (the god's voice)
+// There is exactly ONE soundscape: a warm looping town/route tune plus two tiny
+// "god" jingles (chime = soft two-note pluck blip, swell = the idol waking).
+// No ambience beds, no weather noise, no animal calls, no footsteps, no thunks,
+// no splashes. The whole mix is deliberately faint (see MIX and master volume).
 //
-// That is the whole soundscape: ambience + bells/god voices. There are no
-// animal calls, no footsteps, no log thunks and no splash effects. Rain and
-// storm noise beds are created and started ONLY while that weather is actually
-// active, and stopped again when the sky clears. There is no river, no wind
-// and no leaf noise anywhere in this file.
+//   destination ◄─ compressor ◄─ master (volume 0.6 / mute)
+//                                  ▲
+//   buses:  music  (melody lead + arpeggio + bass)
+//           drums  (soft kick / brush snare / shaker — daytime only)
+//           bells  (chime blips and the swell jingle)
+//           └ one quiet shared convolver reverb feeds master
+//
+// The tune: 16 bars of D major at 96 BPM on an 8th-note grid, I–vi–IV–V flavoured
+// (D | Bm | G | A | D | Bm | Em | A ‖ G | A | F#m | Bm | G | A | D | A7), a
+// singing triangle/square lead, plucked arpeggio, round triangle bass and soft
+// drums. At night the drums fade out and the lead mellows to a music-box tone.
 //
 // Public API (used by main.js, all safe to call before start()):
-//   start()  update(dt, time)  setMuted(bool)  setNight(0..1)  setWeather(rain, storm)
-//   chime(pitchIndex, level, pan, bright)  swell()  thunder(strength, delay)
-//   describe()  — snapshot of mixer gains for debugging / tests
+//   start()  update(dt, time)  setMuted(bool)  setNight(0..1)
+//   chime(pitchIndex, level, pan, bright)  swell()
+//   describe()  — snapshot of mixer gains + scheduler state for debugging / tests
+
+const BPM = 96;
+const BEAT = 60 / BPM;           // 0.625 s
+const STEP = BEAT / 2;           // 8th note = 0.3125 s
+const STEPS_PER_BAR = 8;
+const BARS = 16;
+const TOTAL_STEPS = BARS * STEPS_PER_BAR;
+const LOOKAHEAD = 0.14;          // schedule this far ahead (seconds)
 
 const PENTA = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]; // D major pentatonic
-const CHORDS = [
-  [146.83, 220.0, 369.99, 329.63], // D  add9
-  [123.47, 185.0, 293.66, 277.18], // Bm7
-  [98.0, 146.83, 246.94, 369.99],  // Gmaj7
-  [110.0, 164.81, 246.94, 329.63], // Asus4
-  [146.83, 220.0, 329.63, 440.0],  // D
-  [164.81, 246.94, 369.99, 440.0], // Em9-ish
-];
-
+const midiFreq = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(+v) ? +v : 0));
 
-/** Fixed mix levels (all applied before the master volume, default 0.8). Deliberately gentle. */
+/** Fixed mix levels (applied before the master volume, default 0.6). Faint on purpose. */
 export const MIX = {
-  pad: 0.075,          // very quiet bed (the old pad was 0.55 — this is ~7× lower)
-  birds: 0.55,
-  crickets: 0.60,
-  chimes: 0.55,
-  swell: 0.55,
-  weather: 0.16,       // rain / storm beds (silent unless that weather is cast)
-  weatherFx: 0.60,     // raindrop taps + thunder
-  reverbReturn: 0.32,
+  music: 0.30,          // lead + arpeggio + bass
+  drums: 0.26,          // soft percussion (daytime only; fades out at night)
+  bells: 0.55,          // chime blips and the swell jingle
+  reverbReturn: 0.24,
 };
+
+// ---- the tune ------------------------------------------------------------------
+
+// chord tones for the plucked arpeggio (MIDI), bass root + fifth (MIDI)
+const CHORDS = {
+  D:   { tones: [62, 66, 69, 74], bass: 38, fifth: 45 }, // D  F# A  D
+  Bm:  { tones: [59, 62, 66, 71], bass: 47, fifth: 54 }, // B  D  F# B
+  G:   { tones: [55, 59, 62, 67], bass: 43, fifth: 50 }, // G  B  D  G
+  A:   { tones: [57, 61, 64, 69], bass: 45, fifth: 52 }, // A  C# E  A
+  Em:  { tones: [52, 55, 59, 64], bass: 40, fifth: 47 }, // E  G  B  E
+  Fsm: { tones: [54, 57, 61, 66], bass: 42, fifth: 49 }, // F# A  C# F#
+  A7:  { tones: [57, 61, 64, 67], bass: 45, fifth: 52 }, // A  C# E  G
+};
+
+const PROGRESSION = [
+  'D', 'Bm', 'G', 'A', 'D', 'Bm', 'Em', 'A',
+  'G', 'A', 'Fsm', 'Bm', 'G', 'A', 'D', 'A7',
+];
+
+// lead melody: per bar, [eighth-step 0..7, MIDI note, length in eighth-steps]
+const MELODY = [
+  [[0, 69, 2], [2, 74, 1], [3, 76, 1], [4, 78, 2], [6, 76, 1], [7, 74, 1]], // D
+  [[0, 71, 2], [2, 74, 1], [3, 78, 1], [4, 76, 2], [6, 74, 1], [7, 71, 1]], // Bm
+  [[0, 67, 1], [1, 71, 1], [2, 74, 2], [4, 71, 1], [5, 74, 1], [6, 76, 1], [7, 74, 1]], // G
+  [[0, 73, 2], [2, 76, 2], [4, 81, 2], [6, 76, 1], [7, 73, 1]], // A
+  [[0, 74, 2], [2, 78, 1], [3, 81, 1], [4, 78, 1], [5, 76, 1], [6, 74, 2]], // D
+  [[0, 74, 1], [1, 78, 1], [2, 83, 2], [4, 81, 1], [5, 78, 1], [6, 74, 2]], // Bm
+  [[0, 76, 2], [2, 79, 1], [3, 83, 1], [4, 81, 1], [5, 79, 1], [6, 76, 1], [7, 79, 1]], // Em
+  [[0, 69, 2], [2, 73, 1], [3, 76, 1], [4, 81, 2], [6, 79, 1], [7, 76, 1]], // A
+  [[0, 83, 2], [2, 81, 1], [3, 79, 1], [4, 74, 2], [6, 79, 1], [7, 83, 1]], // G
+  [[0, 81, 2], [2, 79, 1], [3, 76, 1], [4, 73, 2], [6, 76, 1], [7, 81, 1]], // A
+  [[0, 78, 2], [2, 81, 1], [3, 78, 1], [4, 76, 2], [6, 73, 2]], // F#m
+  [[0, 74, 1], [1, 78, 1], [2, 83, 2], [4, 81, 1], [5, 78, 1], [6, 74, 2]], // Bm
+  [[0, 79, 2], [2, 83, 1], [3, 86, 1], [4, 83, 2], [6, 81, 1], [7, 79, 1]], // G
+  [[0, 81, 2], [2, 76, 2], [4, 73, 1], [5, 76, 1], [6, 81, 2]], // A
+  [[0, 78, 1], [1, 81, 1], [2, 86, 2], [4, 81, 1], [5, 78, 1], [6, 74, 2]], // D
+  [[0, 69, 2], [2, 73, 1], [3, 76, 1], [4, 79, 2], [6, 76, 2]], // A7
+];
+
+const ARP_PATTERN = [0, 1, 2, 3, 2, 1, 2, 1];               // chord-tone index per 8th
+const ARP_VELOCITY = [1, 0.58, 0.7, 0.8, 0.64, 0.56, 0.64, 0.56];
+// bass: [step, 'bass' | 'fifth', length in 8ths, velocity]
+const BASS_PATTERN = [
+  [0, 'bass', 2.6, 1.0],
+  [3, 'fifth', 1.4, 0.62],
+  [4, 'bass', 1.8, 0.82],
+  [6, 'fifth', 1.4, 0.58],
+];
+// soft percussion (daytime): [step, velocity]
+const KICKS = [[0, 1.0], [4, 0.7]];
+const BRUSHES = [[2, 0.62], [6, 0.58]];
+const SHAKERS = [[1, 0.85], [3, 0.6], [5, 0.8], [7, 0.58]];
 
 export class Soundscape {
   constructor() {
     this.ctx = null;
     this.started = false;
     this.muted = false;
-    this.volume = 0.8;
-
-    // channels written by main.js
-    this.prayer = 0;       // 0..1 — opens the faint shimmer above the pad
-    this.night = 0;        // 0..1 — crickets at night, birds by day
-    this.rain = 0;         // 0..1 — weather channels
-    this.storm = 0;        // 0..1
+    this.volume = 0.6;      // master volume — the whole soundscape sits low (faint)
+    this.night = 0;         // 0..1 written by main.js: night thins the drums and mellows the lead
+    this._nightMix = 0;
 
     this.buses = {};
-    this._weather = null;      // { rainSrc, rumSrc, rainLevel, stormLevel } only while raining
-    this._weatherOffAt = null;
-    this._chordTimer = null;
-
-    this._nextBird = 0;
-    this._nextCricket = 0;
-    this._nextDrip = 0;
-    this._chordIndex = 0;
+    this._stepIndex = 0;    // next step of the 16-bar loop to schedule
+    this._nextStepTime = 0; // ctx time of that step
   }
 
   // =========================================================================
@@ -87,6 +125,8 @@ export class Soundscape {
       if (this.ctx.state === 'suspended') await this.ctx.resume();
       this._build();
       this.started = true;
+      this._stepIndex = 0;
+      this._nextStepTime = this.ctx.currentTime + 0.08;
     } catch (err) {
       console.warn('Audio unavailable', err);
     }
@@ -103,19 +143,19 @@ export class Soundscape {
     // ---- output: master → gentle compressor → speakers ----
     this.master = ctx.createGain();
     this.master.gain.setValueAtTime(0.0001, t);
-    this.master.gain.exponentialRampToValueAtTime(this.volume, t + 1.6);
+    this.master.gain.exponentialRampToValueAtTime(this.volume, t + 1.2);
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -12;
-    comp.knee.value = 12;
+    comp.threshold.value = -16;
+    comp.knee.value = 14;
     comp.ratio.value = 2;
-    comp.attack.value = 0.008;
+    comp.attack.value = 0.01;
     comp.release.value = 0.25;
     this.master.connect(comp);
     comp.connect(ctx.destination);
 
-    // ---- one shared, quiet convolver reverb ----
+    // ---- one quiet shared convolver reverb ----
     this.reverb = ctx.createConvolver();
-    this.reverb.buffer = this._impulse(2.6, 3.0);
+    this.reverb.buffer = this._impulse(1.8, 3.6);
     const revOut = ctx.createGain();
     revOut.gain.value = MIX.reverbReturn;
     this.reverb.connect(revOut);
@@ -129,91 +169,15 @@ export class Soundscape {
       this.buses[name] = g;
       return g;
     };
-    const padBus = bus('pad', MIX.pad);
-    bus('birds', MIX.birds);
-    bus('crickets', MIX.crickets);
-    bus('weather', MIX.weather);
-    bus('weatherFx', MIX.weatherFx);
-    bus('chimes', MIX.chimes);
-    bus('swell', MIX.swell);
+    bus('music', MIX.music);
+    bus('drums', MIX.drums);
+    bus('bells', MIX.bells);
 
-    // ---- shared pink-noise buffer (one-shots + weather beds; normalised to ±1) ----
-    this.noiseBuf = this._noiseBuffer(5.0);
-
-    // ---- pad: four warm voices with a slow tremolo, low-passed and very quiet ----
-    const padLP = ctx.createBiquadFilter();
-    padLP.type = 'lowpass';
-    padLP.frequency.value = 640;
-    padLP.Q.value = 0.4;
-    padLP.connect(padBus);
-    const padWet = ctx.createGain();
-    padWet.gain.value = 0.22;
-    padLP.connect(padWet);
-    padWet.connect(this.reverb);
-    this.padFilter = padLP;
-
-    this.voices = []; // triples of [gain, osc1, osc2]
-    CHORDS[0].forEach((freq, i) => {
-      const vg = ctx.createGain();
-      vg.gain.value = i === 0 ? 0.20 : 0.10;
-      const o1 = ctx.createOscillator();
-      o1.type = i === 0 ? 'sine' : 'triangle';
-      o1.frequency.value = freq;
-      o1.detune.value = -4 - i;
-      const o2 = ctx.createOscillator();
-      o2.type = 'sine';
-      o2.frequency.value = freq;
-      o2.detune.value = 5 + i * 0.6;
-      const mix = ctx.createGain();
-      mix.gain.value = 0.5;
-      o1.connect(mix);
-      o2.connect(mix);
-      mix.connect(vg);
-      vg.connect(padLP);
-      // each voice breathes slowly on its own
-      const trem = ctx.createOscillator();
-      trem.frequency.value = 0.05 + i * 0.013;
-      const tg = ctx.createGain();
-      tg.gain.value = vg.gain.value * 0.3;
-      trem.connect(tg);
-      tg.connect(vg.gain);
-      o1.start(t);
-      o2.start(t);
-      trem.start(t);
-      this.voices.push(vg, o1, o2);
-    });
-
-    // a faint D6 shimmer above the pad that opens as prayer rises (still via padBus)
-    this.haloGain = ctx.createGain();
-    this.haloGain.gain.value = 0;
-    const haloOsc = ctx.createOscillator();
-    haloOsc.type = 'sine';
-    haloOsc.frequency.value = 1174.66;
-    haloOsc.connect(this.haloGain);
-    this.haloGain.connect(padBus);
-    haloOsc.start(t);
-
-    // slow chord drift every 11 s
-    this._chordTimer = setInterval(() => this._nextChordStep(), 11000);
+    // short pink-ish noise buffer for the brush snare and shaker (one-shots only)
+    this.noiseBuf = this._noiseBuffer(1.2);
   }
 
-  _nextChordStep() {
-    if (!this.ctx || this.ctx.state !== 'running') return;
-    this._chordIndex = (this._chordIndex + 1) % CHORDS.length;
-    const chord = CHORDS[this._chordIndex];
-    const t = this.ctx.currentTime;
-    for (let k = 0; k < this.voices.length; k += 3) {
-      const g = this.voices[k];
-      const o1 = this.voices[k + 1];
-      const o2 = this.voices[k + 2];
-      if (!g || !o1 || !o2) continue;
-      const f = chord[k / 3] || chord[0];
-      o1.frequency.setTargetAtTime(f, t, 2.4);
-      o2.frequency.setTargetAtTime(f, t, 2.4);
-    }
-  }
-
-  /** Route an effect's output gain to a bus, with optional pan and reverb send. */
+  /** Route an output gain to a bus, with optional pan and reverb send. */
   _connectOut(out, busName, pan = 0, send = 0) {
     const ctx = this.ctx;
     let tail = out;
@@ -234,19 +198,11 @@ export class Soundscape {
   }
 
   // =========================================================================
-  //  Channel setters (called by main.js)
+  //  Channel setters
   // =========================================================================
 
-  setPrayer(level) { this.prayer = clamp01(level); }
-
-  /** 0 = full day, 1 = deep night (birds hush, crickets start, pad darkens). */
+  /** 0 = day, 1 = deep night: drums fade out and the lead mellows to a music-box tone. */
   setNight(level) { this.night = clamp01(level); }
-
-  /** Weather channels 0..1: rain hiss + drops, storm rumble; birds and crickets hush. */
-  setWeather(rain = 0, storm = 0) {
-    this.rain = clamp01(rain);
-    this.storm = clamp01(storm);
-  }
 
   setMuted(m) {
     this.muted = !!m;
@@ -257,134 +213,302 @@ export class Soundscape {
   }
 
   // =========================================================================
-  //  Per-frame update: weather beds, rain drops, birds, crickets, pad
+  //  Per-frame update: look-ahead scheduler for the 16-bar tune
   // =========================================================================
 
   update(dt, time) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
-    const live = !this.muted;
 
-    // ---- 1) weather beds: created only while it is really raining / storming ----
-    const wantWeather = this.rain > 0.003 || this.storm > 0.003;
-    if (wantWeather && !this._weather) this._makeWeatherBeds();
-    if (this._weather) {
-      const w = this._weather;
-      w.rainLevel.gain.setTargetAtTime(this.rain, t, 0.25);
-      w.stormLevel.gain.setTargetAtTime(this.storm, t, 0.35);
-      if (!wantWeather) {
-        if (this._weatherOffAt == null) this._weatherOffAt = t + 1.1;
-        if (t >= this._weatherOffAt) {
-          this._weatherOffAt = null;
-          this._stopWeatherBeds();
-        }
-      } else {
-        this._weatherOffAt = null;
-      }
+    // ease the night/day blend
+    const step = Math.max(0.001, Math.min(0.1, dt || 0.016));
+    this._nightMix += (this.night - this._nightMix) * (1 - Math.exp(-1.6 * step));
+
+    // re-sync after a suspend / hidden tab so the tune simply picks up from here
+    if (this._nextStepTime < t) this._nextStepTime = t + 0.06;
+
+    while (this._nextStepTime < t + LOOKAHEAD) {
+      this._schedule(this._stepIndex, this._nextStepTime);
+      this._stepIndex = (this._stepIndex + 1) % TOTAL_STEPS;
+      this._nextStepTime += STEP;
+    }
+  }
+
+  /** Schedule one 8th-note step of the loop at context time `t`. */
+  _schedule(stepIndex, t) {
+    const bar = Math.floor(stepIndex / STEPS_PER_BAR);
+    const s = stepIndex % STEPS_PER_BAR;
+    const n = this._nightMix;
+    const chord = CHORDS[PROGRESSION[bar]];
+
+    // 1) lead melody (one note per match)
+    for (const [ms, midi, len] of MELODY[bar]) {
+      if (ms === s) this._lead(midi, t, Math.max(0.12, len * STEP * 0.92), n);
     }
 
-    // ---- 2) individual raindrop taps (tiny, only in rain) ----
-    if (live && this.rain > 0.15) {
-      if (this._nextDrip === 0) this._nextDrip = t + 0.06;
-      if (t >= this._nextDrip) {
-        this._drip(t + 0.01, this.rain);
-        this._nextDrip = t + (0.07 + Math.random() * 0.16) / (0.35 + this.rain * (0.8 + 0.6 * this.storm));
-      }
-    } else {
-      this._nextDrip = 0;
+    // 2) plucked arpeggio, every 8th note
+    const arpNote = chord.tones[ARP_PATTERN[s]];
+    this._arp(arpNote, t, STEP * 1.7, ARP_VELOCITY[s], n);
+
+    // 3) round bass
+    for (const [bs, which, len, vel] of BASS_PATTERN) {
+      if (bs === s) this._bass(chord[which], t, len * STEP * 0.9, vel, n);
     }
 
-    // ---- 3) songbirds: daytime only, sparse (never at night) ----
-    const hush = Math.min(1, this.rain * 1.2);
-    if (this._nextBird === 0) this._nextBird = t + 1.8 + Math.random() * 3.5;
-    if (t >= this._nextBird) {
-      if (live && this.night < 0.45 && Math.random() > hush * 0.9) {
-        this._bird(t + 0.03);
-        if (Math.random() < 0.35) this._bird(t + 0.4 + Math.random() * 0.7); // a second answers
-      }
-      this._nextBird = t + 2.8 + Math.random() * 5.5 + this.night * 8 + hush * 8;
+    // 4) soft drums — daytime only (fade out as night comes in)
+    const day = 1 - n;
+    if (day > 0.06) {
+      for (const [ks, vel] of KICKS) if (ks === s) this._kick(t, vel * day);
+      for (const [bs, vel] of BRUSHES) if (bs === s) this._brush(t, vel * day);
+      for (const [hs, vel] of SHAKERS) if (hs === s) this._shaker(t, vel * day);
     }
-
-    // ---- 4) crickets: night only, quiet ----
-    if (live && this.night > 0.12 && this.rain < 0.35) {
-      if (this._nextCricket === 0) this._nextCricket = t + 0.45;
-      if (t >= this._nextCricket) {
-        this._cricket(t + 0.02);
-        const rate = 0.35 + this.night * 2.2;
-        this._nextCricket = t + (0.5 + Math.random() * 0.9) / rate;
-      }
-    } else {
-      this._nextCricket = 0;
-    }
-
-    // ---- 5) pad: darkens after dark; prayer opens the faint shimmer above it ----
-    this.haloGain.gain.setTargetAtTime(this.prayer * 0.35, t, 0.5);
-    this.padFilter.frequency.setTargetAtTime(640 * (1 - 0.2 * this.night) + this.prayer * 220, t, 0.8);
   }
 
   // =========================================================================
-  //  Weather beds (created lazily, stopped when clear)
+  //  Instruments (all short one-shots, routed through the buses)
   // =========================================================================
 
-  _makeWeatherBeds() {
-    if (this._weather || !this.ctx) return;
+  /** Lead: triangle + a little square, filtered warm; mellows to a soft music-box by night. */
+  _lead(midi, t, dur, n) {
     const ctx = this.ctx;
-    const t = ctx.currentTime;
-    const w = {};
+    const f = midiFreq(midi);
+    const out = ctx.createGain();
+    const peak = 0.15 * (1 - 0.2 * n);
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(peak, t + 0.022);
+    out.gain.setValueAtTime(peak * 0.78, t + Math.max(0.06, dur - 0.05));
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.16);
 
-    // rain hiss: high-passed noise with a gentle presence lift
-    w.rainSrc = ctx.createBufferSource();
-    w.rainSrc.buffer = this.noiseBuf;
-    w.rainSrc.loop = true;
-    w.rainSrc.playbackRate.value = 1.45;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass'; hp.frequency.value = 700; hp.Q.value = 0.4;
-    const pk = ctx.createBiquadFilter();
-    pk.type = 'peaking'; pk.frequency.value = 2400; pk.gain.value = 4; pk.Q.value = 0.6;
     const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 6200; lp.Q.value = 0.3;
-    w.rainLevel = ctx.createGain();
-    w.rainLevel.gain.value = 0;
-    w.rainSrc.connect(hp); hp.connect(pk); pk.connect(lp); lp.connect(w.rainLevel);
-    w.rainLevel.connect(this.buses.weather);
-    const wet = ctx.createGain();
-    wet.gain.value = 0.15;
-    lp.connect(wet); wet.connect(this.reverb);
+    lp.type = 'lowpass';
+    lp.frequency.value = 2200 - 1000 * n;
+    lp.Q.value = 0.5;
 
-    // storm rumble: low-passed noise, slow playback
-    w.rumSrc = ctx.createBufferSource();
-    w.rumSrc.buffer = this.noiseBuf;
-    w.rumSrc.loop = true;
-    w.rumSrc.playbackRate.value = 0.55;
-    const rlp = ctx.createBiquadFilter();
-    rlp.type = 'lowpass'; rlp.frequency.value = 130; rlp.Q.value = 0.4;
-    w.stormLevel = ctx.createGain();
-    w.stormLevel.gain.value = 0;
-    w.rumSrc.connect(rlp); rlp.connect(w.stormLevel);
-    w.stormLevel.connect(this.buses.weather);
+    const tri = ctx.createOscillator();
+    tri.type = 'triangle';
+    tri.frequency.value = f;
+    tri.detune.value = -3;
+    const sq = ctx.createOscillator();
+    sq.type = 'square';
+    sq.frequency.value = f;
+    sq.detune.value = 4;
+    const sqG = ctx.createGain();
+    sqG.gain.value = 0.2 - 0.14 * n;   // square sparkle only by day
 
-    w.rainSrc.start(t);
-    w.rumSrc.start(t);
-    this._weather = w;
+    tri.connect(lp);
+    sq.connect(sqG); sqG.connect(lp);
+    lp.connect(out);
+    this._connectOut(out, 'music', 0, 0.3);
+
+    tri.start(t); sq.start(t);
+    tri.stop(t + dur + 0.2); sq.stop(t + dur + 0.2);
+    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, (dur + 0.5) * 1000);
   }
 
-  _stopWeatherBeds() {
-    const w = this._weather;
-    if (!w || !this.ctx) return;
-    this._weather = null;
-    const t = this.ctx.currentTime;
-    try { w.rainSrc.stop(t + 0.05); } catch (e) { /* already stopped */ }
-    try { w.rumSrc.stop(t + 0.05); } catch (e) { /* already stopped */ }
-    setTimeout(() => {
-      try { w.rainSrc.disconnect(); w.rumSrc.disconnect(); } catch (e) { /* gone */ }
-    }, 500);
+  /** Plucked arpeggio tone: triangle with a tiny octave sparkle, quick decay. */
+  _arp(midi, t, dur, vel, n) {
+    const ctx = this.ctx;
+    const f = midiFreq(midi);
+    const out = ctx.createGain();
+    const peak = 0.085 * vel * (1 - 0.28 * n);
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + 0.012);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2000 - 700 * n;
+    lp.Q.value = 0.4;
+
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = f;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = f * 2;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.2;
+
+    o1.connect(lp);
+    o2.connect(g2); g2.connect(lp);
+    lp.connect(out);
+    this._connectOut(out, 'music', 0, 0.22);
+
+    o1.start(t); o2.start(t);
+    o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, (dur + 0.3) * 1000);
+  }
+
+  /** Round triangle + sine bass. */
+  _bass(midi, t, dur, vel, n) {
+    const ctx = this.ctx;
+    const f = midiFreq(midi);
+    const out = ctx.createGain();
+    const peak = 0.19 * vel * (1 - 0.15 * n);
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.linearRampToValueAtTime(peak, t + 0.014);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 430;
+    lp.Q.value = 0.5;
+
+    const tri = ctx.createOscillator();
+    tri.type = 'triangle';
+    tri.frequency.value = f;
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.value = f;
+    const subG = ctx.createGain();
+    subG.gain.value = 0.55;
+
+    tri.connect(lp);
+    sub.connect(subG); subG.connect(lp);
+    lp.connect(out);
+    this._connectOut(out, 'music', 0, 0.05);
+
+    tri.start(t); sub.start(t);
+    tri.stop(t + dur + 0.08); sub.stop(t + dur + 0.08);
+    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, (dur + 0.3) * 1000);
+  }
+
+  /** Soft upright kick: short sine drop. */
+  _kick(t, vel) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(128, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.13);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.34 * vel), t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g);
+    this._connectOut(g, 'drums', 0, 0.04);
+    o.start(t); o.stop(t + 0.24);
+    setTimeout(() => { try { g.disconnect(); } catch (e) { /* gone */ } }, 400);
+  }
+
+  /** Brush snare: a tiny band-passed noise puff with a soft body knock. */
+  _brush(t, vel) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 1.5;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1900;
+    bp.Q.value = 0.7;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.12 * vel), t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    src.connect(bp); bp.connect(g);
+    this._connectOut(g, 'drums', 0, 0.1);
+    src.start(t, Math.random() * 0.6, 0.12);
+
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(190, t);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.05 * vel), t + 0.008);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(og);
+    this._connectOut(og, 'drums', 0, 0);
+    o.start(t); o.stop(t + 0.1);
+    setTimeout(() => { try { g.disconnect(); og.disconnect(); } catch (e) { /* gone */ } }, 350);
+  }
+
+  /** Shaker: very short high-passed noise tick. */
+  _shaker(t, vel) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = 2.2;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 6200;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, 0.055 * vel), t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+    src.connect(hp); hp.connect(g);
+    this._connectOut(g, 'drums', 0.25, 0);
+    src.start(t, Math.random() * 0.8, 0.06);
+    setTimeout(() => { try { g.disconnect(); } catch (e) { /* gone */ } }, 250);
+  }
+
+  // =========================================================================
+  //  Bells / the god's voice — soft jingles, still faint
+  // =========================================================================
+
+  /** One plucked bell note (triangle + octave sine sparkle). */
+  _pluck(freq, t, dur, amp, pan = 0, send = 0.24, brightness = 1) {
+    const ctx = this.ctx;
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(Math.max(0.0002, amp), t + 0.008);
+    out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1200 + 1900 * brightness;
+    lp.Q.value = 0.5;
+
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.value = freq;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.value = freq * 2;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.3 * brightness;
+
+    o1.connect(lp);
+    o2.connect(g2); g2.connect(lp);
+    lp.connect(out);
+    this._connectOut(out, 'bells', pan, send);
+
+    o1.start(t); o2.start(t);
+    o1.stop(t + dur + 0.06); o2.stop(t + dur + 0.06);
+    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, (dur + 0.4) * 1000);
+  }
+
+  /**
+   * Chime blip — a soft rising two-note "da-ding" (like a cozy game pickup/notice).
+   * pitchIndex 0..8 into D major pentatonic; level 0..1; pan -1..1; bright adds a sparkle note.
+   */
+  chime(pitchIndex = 0, level = 0.6, pan = 0, bright = 1) {
+    if (!this._ready()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.02;
+    const i0 = ((pitchIndex % PENTA.length) + PENTA.length) % PENTA.length;
+    const f = PENTA[i0] * (pitchIndex >= PENTA.length ? 2 : 1);
+    const lv = Math.max(0, Number.isFinite(+level) ? +level : 0.6);
+    this._pluck(f, t, 0.32, 0.11 * lv, pan, 0.24, 0.9);
+    this._pluck(f * 1.5, t + 0.07, 0.42, 0.085 * lv, pan, 0.26, 0.9);
+    if (bright > 0.5) this._pluck(f * 2, t + 0.14, 0.5, 0.045 * lv * bright, pan, 0.3, 1.0);
+  }
+
+  /** The idol waking: a short, warm ascending jingle (like a level-up / heal fanfare). */
+  swell() {
+    if (!this._ready()) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + 0.02;
+    const notes = [69, 74, 78, 81, 86]; // A4 D5 F#5 A5 D6
+    notes.forEach((midi, i) => {
+      this._pluck(midiFreq(midi), t + i * 0.105, i === notes.length - 1 ? 0.85 : 0.5, 0.11, 0, 0.32, 1);
+    });
+    this._pluck(midiFreq(50), t, 1.1, 0.07, 0, 0.15, 0.4); // soft D3 under the run
   }
 
   // =========================================================================
   //  Small synthesis helpers
   // =========================================================================
 
-  /** Shared pink-ish noise buffer, normalised to ±1 with a soft looping seam. */
+  /** Short pink-ish noise buffer, normalised to ±1 (only drums use it, one-shots only). */
   _noiseBuffer(seconds) {
     const ctx = this.ctx;
     const len = Math.floor(ctx.sampleRate * seconds);
@@ -414,7 +538,7 @@ export class Soundscape {
     return buf;
   }
 
-  _impulse(seconds = 2.6, decay = 3.0) {
+  _impulse(seconds = 1.8, decay = 3.6) {
     const ctx = this.ctx;
     const rate = ctx.sampleRate;
     const len = Math.floor(rate * seconds);
@@ -433,194 +557,6 @@ export class Soundscape {
     return buf;
   }
 
-  /** One raindrop tapping a leaf — a tiny resonant noise ping. */
-  _drip(t, level = 1) {
-    const ctx = this.ctx;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    src.playbackRate.value = 1.0 + Math.random() * 1.2;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1600 + Math.random() * 2600;
-    bp.Q.value = 3.0;
-    const g = ctx.createGain();
-    const peak = (0.012 + Math.random() * 0.028) * level;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04 + Math.random() * 0.03);
-    src.connect(bp); bp.connect(g);
-    this._connectOut(g, 'weatherFx', Math.random() * 1.8 - 0.9, 0.25);
-    src.start(t, Math.random() * 4, 0.1);
-    setTimeout(() => { try { g.disconnect(); } catch (e) { /* gone */ } }, 260);
-  }
-
-  // =========================================================================
-  //  One-shots — ambience
-  // =========================================================================
-
-  /** A small songbird phrase: 2–5 short sine notes. */
-  _bird(t) {
-    const ctx = this.ctx;
-    const out = ctx.createGain();
-    out.gain.value = 0.032 + Math.random() * 0.028;
-    this._connectOut(out, 'birds', Math.random() * 1.6 - 0.8, 0.25);
-    const base = 1900 + Math.random() * 1700;
-    const kind = Math.floor(Math.random() * 4);
-    const notes = kind === 0 ? 2 + Math.floor(Math.random() * 2) : kind === 1 ? 4 + Math.floor(Math.random() * 3) : kind === 2 ? 2 : 3 + Math.floor(Math.random() * 2);
-    let tt = t;
-    for (let i = 0; i < notes; i++) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      const dur = kind === 1 ? 0.07 + Math.random() * 0.03 : 0.11 + Math.random() * 0.09;
-      let f0, f1;
-      if (kind === 1) { f0 = base * (1 + i * 0.045); f1 = f0 * 1.14; }            // trill, rising
-      else if (kind === 2) { f0 = base * (i === 0 ? 1.0 : 0.86); f1 = f0 * (i === 0 ? 1.28 : 0.92); } // "pee-wee"
-      else if (kind === 3) { f0 = base * (1.12 - i * 0.06); f1 = f0 * 0.86; }      // descending warble
-      else { f0 = base * (0.95 + Math.random() * 0.2); f1 = f0 * 1.22; }           // simple chirps
-      osc.frequency.setValueAtTime(f0, tt);
-      osc.frequency.exponentialRampToValueAtTime(Math.max(300, f1), tt + dur * 0.85);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, tt);
-      g.gain.exponentialRampToValueAtTime(1, tt + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, tt + dur);
-      osc.connect(g); g.connect(out);
-      osc.start(tt);
-      osc.stop(tt + dur + 0.03);
-      tt += dur + (kind === 2 ? 0.1 : 0.045 + Math.random() * 0.04);
-    }
-    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, (tt - t + 0.6) * 1000);
-  }
-
-  /** Night crickets: a few high, dry sine pulses with a random pan. */
-  _cricket(t) {
-    const ctx = this.ctx;
-    const out = ctx.createGain();
-    out.gain.value = 0.006 + Math.random() * 0.007;
-    this._connectOut(out, 'crickets', Math.random() * 1.9 - 0.95, 0.15);
-    const f = 3600 + Math.random() * 1100;
-    const pulses = 3 + Math.floor(Math.random() * 4);
-    const gap = 0.042 + Math.random() * 0.035;
-    let tt = t;
-    for (let i = 0; i < pulses; i++) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = f * (1 + (Math.random() - 0.5) * 0.03);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, tt);
-      g.gain.exponentialRampToValueAtTime(1, tt + 0.007);
-      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.03);
-      osc.connect(g); g.connect(out);
-      osc.start(tt);
-      osc.stop(tt + 0.05);
-      tt += gap;
-    }
-    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, (tt - t + 0.6) * 1000);
-  }
-
-  /** FM bell. pitchIndex 0..8 into D major pentatonic; level 0..1. */
-  chime(pitchIndex = 0, level = 0.6, pan = 0, bright = 1) {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.02;
-    const f = PENTA[((pitchIndex % PENTA.length) + PENTA.length) % PENTA.length] * (pitchIndex >= PENTA.length ? 2 : 1);
-    const out = ctx.createGain();
-    out.gain.value = 0.065 * level;
-    this._connectOut(out, 'chimes', pan, 0.3);
-    const partials = [
-      { ratio: 1, amp: 1.0, decay: 2.6, mod: 2.0, modDecay: 0.5 },
-      { ratio: 2.0, amp: 0.36, decay: 1.7, mod: 3.0, modDecay: 0.35 },
-      { ratio: 3.01, amp: 0.16 * bright, decay: 1.1, mod: 4.0, modDecay: 0.22 },
-      { ratio: 4.2, amp: 0.07 * bright, decay: 0.7, mod: 5.0, modDecay: 0.15 },
-    ];
-    for (const q of partials) {
-      const car = ctx.createOscillator();
-      car.type = 'sine';
-      car.frequency.value = f * q.ratio;
-      const mod = ctx.createOscillator();
-      mod.type = 'sine';
-      mod.frequency.value = f * q.ratio * q.mod;
-      const modG = ctx.createGain();
-      modG.gain.setValueAtTime(f * q.ratio * 1.8 * bright, t);
-      modG.gain.exponentialRampToValueAtTime(f * q.ratio * 0.05, t + q.modDecay);
-      mod.connect(modG); modG.connect(car.frequency);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(q.amp, t + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + q.decay);
-      car.connect(g); g.connect(out);
-      car.start(t); mod.start(t);
-      car.stop(t + q.decay + 0.1); mod.stop(t + q.decay + 0.1);
-    }
-    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, 4200);
-  }
-
-  /** The idol waking: a low, warm sine swell under the chimes. */
-  swell() {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + 0.02;
-    const out = ctx.createGain();
-    out.gain.setValueAtTime(0.0001, t);
-    out.gain.linearRampToValueAtTime(0.16, t + 0.5);
-    out.gain.exponentialRampToValueAtTime(0.0001, t + 3.6);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 340; lp.Q.value = 0.5;
-    for (const f of [73.42, 110.0, 146.83, 220.0]) {
-      const o = ctx.createOscillator();
-      o.type = 'sine';
-      o.frequency.value = f;
-      const g = ctx.createGain();
-      g.gain.value = f < 100 ? 0.9 : 0.42;
-      o.connect(g); g.connect(lp);
-      o.start(t); o.stop(t + 3.8);
-    }
-    lp.connect(out);
-    this._connectOut(out, 'swell', 0, 0.35);
-    setTimeout(() => { try { out.disconnect(); } catch (e) { /* gone */ } }, 4000);
-  }
-
-  // =========================================================================
-  //  One-shots — weather
-  // =========================================================================
-
-  /** Thunder: a low rolling noise rumble with a short brighter crack. */
-  thunder(strength = 1, delay = 0) {
-    if (!this._ready()) return;
-    const ctx = this.ctx;
-    const t = ctx.currentTime + Math.max(0, delay) + 0.03;
-    const pan = Math.random() * 1.2 - 0.6;
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuf; src.loop = true; src.playbackRate.value = 0.42;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(420, t);
-    lp.frequency.exponentialRampToValueAtTime(70, t + 1.7);
-    lp.Q.value = 0.7;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.26 * strength, t + 0.05);
-    g.gain.exponentialRampToValueAtTime(0.09 * strength, t + 0.4);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
-    src.connect(lp); lp.connect(g);
-    this._connectOut(g, 'weatherFx', pan, 0.25);
-    src.start(t, Math.random() * 3, 3.0);
-
-    const csrc = ctx.createBufferSource();
-    csrc.buffer = this.noiseBuf; csrc.playbackRate.value = 1.3;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = 850; bp.Q.value = 0.5;
-    const cg = ctx.createGain();
-    cg.gain.setValueAtTime(0.0001, t);
-    cg.gain.exponentialRampToValueAtTime(0.09 * strength, t + 0.012);
-    cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-    csrc.connect(bp); bp.connect(cg);
-    this._connectOut(cg, 'weatherFx', pan, 0.2);
-    csrc.start(t, Math.random() * 3, 0.42);
-
-    setTimeout(() => { try { g.disconnect(); cg.disconnect(); } catch (e) { /* gone */ } }, 3400);
-  }
-
   // =========================================================================
   //  Debug snapshot
   // =========================================================================
@@ -629,7 +565,6 @@ export class Soundscape {
     const val = (node) => (node && node.gain ? +node.gain.value.toFixed(4) : null);
     const buses = {};
     for (const k of Object.keys(this.buses)) buses[k] = val(this.buses[k]);
-    const w = this._weather;
     return {
       started: this.started,
       ctxState: this.ctx ? this.ctx.state : 'none',
@@ -637,15 +572,11 @@ export class Soundscape {
       volume: this.volume,
       master: val(this.master),
       buses,
-      weather: {
-        rain: +this.rain.toFixed(3),
-        storm: +this.storm.toFixed(3),
-        bedsRunning: !!w,
-        rainLevel: w ? val(w.rainLevel) : 0,
-        stormLevel: w ? val(w.stormLevel) : 0,
-      },
       night: +this.night.toFixed(2),
-      prayer: +this.prayer.toFixed(2),
+      nightMix: +this._nightMix.toFixed(2),
+      stepIndex: this._stepIndex,
+      tempo: BPM,
+      bars: BARS,
     };
   }
 }
