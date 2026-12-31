@@ -61,10 +61,13 @@ export const ABILITY_ORDER = ['timber', 'cattle', 'rain', 'sunbeam', 'storm'];
 // raise (chickens live in a coop; goats and cows in a shed).
 export const ANIMALS = {
   goat: { key: 'goat', name: 'Goat', plural: 'Goats', cost: 7, cooldown: 14, produces: 'milk', shed: 'shed', unlock: 'cattle' },
+  dog: { key: 'dog', name: 'Dog', plural: 'Dogs', cost: 6, cooldown: 10, produces: 'a loyal pet', shed: null, unlock: 'cattle', pet: true },
+  cat: { key: 'cat', name: 'Cat', plural: 'Cats', cost: 5, cooldown: 8, produces: 'a cozy pet', shed: null, unlock: 'cattle', pet: true },
+  duck: { key: 'duck', name: 'Duck', plural: 'Ducks', cost: 4, cooldown: 8, produces: 'a quacking pet', shed: null, unlock: 'cattle', pet: true },
   chicken: { key: 'chicken', name: 'Chicken', plural: 'Chickens', cost: 5, cooldown: 10, produces: 'eggs', shed: 'coop', unlock: 'chicken' },
   cow: { key: 'cow', name: 'Cow', plural: 'Cows', cost: 10, cooldown: 24, produces: 'milk', shed: 'shed', unlock: 'cow' },
 };
-export const ANIMAL_ORDER = ['goat', 'chicken', 'cow'];
+export const ANIMAL_ORDER = ['goat', 'dog', 'cat', 'duck', 'chicken', 'cow'];
 
 export const MAX_POINTS = 60;
 export const START_POINTS = 4;

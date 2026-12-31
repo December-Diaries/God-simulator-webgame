@@ -720,6 +720,9 @@ html, body {
 .ability-wrap > .ability { width: 36px; height: 36px; flex: 0 0 36px; }
 .ab-ico { display: none; }
 #ab-cattle[data-animal="goat"] .ico-goat,
+#ab-cattle[data-animal="dog"] .ico-dog,
+#ab-cattle[data-animal="cat"] .ico-cat,
+#ab-cattle[data-animal="duck"] .ico-duck,
 #ab-cattle[data-animal="chicken"] .ico-chicken,
 #ab-cattle[data-animal="cow"] .ico-cow { display: block; }
 .ab-pick {
@@ -768,6 +771,7 @@ html, body {
 /* the Spawn Animals dropdown (Goat / Chicken / Cow) */
 .animal-menu {
   display: none; flex-direction: column; gap: 2px; width: 198px; margin-top: 4px; padding: 5px;
+  max-height: min(52vh, 330px); overflow-y: auto; scrollbar-width: thin;
   border-radius: 15px; pointer-events: auto;
   background: rgba(38, 27, 15, 0.72); border: 1px solid rgba(255, 228, 180, 0.32);
   box-shadow: 0 16px 34px -18px rgba(20, 12, 4, 0.85), 0 0 22px rgba(255, 180, 90, 0.1);
@@ -791,6 +795,9 @@ html, body {
   background: radial-gradient(circle at 35% 30%, #fff1d4, #d7b782); color: #5a3c1c;
   font-family: var(--sans); font-size: 8.5px; font-weight: 800; letter-spacing: 0.02em; text-shadow: none;
 }
+.animal-opt[data-animal="dog"] .ao-icon { background: radial-gradient(circle at 35% 30%, #f4ddba, #b98152); }
+.animal-opt[data-animal="cat"] .ao-icon { background: radial-gradient(circle at 35% 30%, #f6e3c4, #cf8a52); }
+.animal-opt[data-animal="duck"] .ao-icon { background: radial-gradient(circle at 35% 30%, #fffaf0, #e6d9bd); }
 .animal-opt[data-animal="chicken"] .ao-icon { background: radial-gradient(circle at 35% 30%, #ffffff, #e3d6ba); }
 .animal-opt[data-animal="cow"] .ao-icon { background: radial-gradient(circle at 35% 30%, #f4ead6, #9c7f5c); color: #fff6e4; }
 .ao-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
@@ -1031,6 +1038,22 @@ html, body {
 .insp-desires { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .insp-desires li { position: relative; padding-left: 13px; font-family: var(--serif); font-weight: 500; font-size: 14px; line-height: 1.28; color: #fff1d8; }
 .insp-desires li::before { content: ''; position: absolute; left: 2px; top: 0.52em; width: 5px; height: 5px; border-radius: 50%; background: var(--amber-glow); box-shadow: 0 0 8px rgba(255, 182, 89, 0.7); }
+.insp-reveal {
+  margin-top: 8px; width: 100%; padding: 8px 11px; border-radius: 12px;
+  border: 1px solid rgba(255, 214, 150, 0.55);
+  background: linear-gradient(180deg, rgba(255, 205, 130, 0.34), rgba(206, 132, 54, 0.26));
+  color: #fff3dc; font-family: var(--sans); font-size: 10.5px; font-weight: 700;
+  letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; text-align: center;
+  transition: background 0.2s, opacity 0.2s, transform 0.12s;
+}
+.insp-reveal:hover:not(:disabled) { background: linear-gradient(180deg, rgba(255, 214, 150, 0.46), rgba(214, 140, 60, 0.34)); }
+.insp-reveal:active:not(:disabled) { transform: scale(0.98); }
+.insp-reveal:disabled { cursor: default; opacity: 0.55; }
+.insp-reveal:focus-visible { outline: 2px solid var(--amber-glow); outline-offset: 2px; }
+.insp-reveal[hidden], .insp-desire-note[hidden], .insp-preach[hidden] { display: none; }
+.insp-desire-note { margin-top: 5px; font-size: 12.5px; color: rgba(255, 232, 196, 0.74); }
+.insp-bless { margin-top: 6px; }
+.inspector.stranger .insp-halo { opacity: 0.28; filter: none; }
 .insp-preach {
   margin-top: 12px; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px;
   padding: 8px 11px; border-radius: 12px; border: 1px solid rgba(255, 214, 150, 0.42);

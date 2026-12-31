@@ -935,12 +935,14 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         S.preachCooldown <= 0 && !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter'));
       return {
         id: 'first', name: 'Mira', role: 'the first follower', isFollower: S.isFollower, index: 0,
+        trust: 100, revealed: true, trait: null, traitLabel: '',
         devotion: S.devotion,
         faith: FOLLOWERS_BASE + FOLLOWERS_DEVOTION * S.devotion,
-        mood, desires: wants.slice(0, 3), activity: S.activity, state: S.state,
-        coins: 0, inv: { eggs: 0, milk: 0, meals: 0 },
+        mood, desires: wants.slice(0, 3), desire: null, desireInfo: null,
+        activity: S.activity, state: S.state,
+        coins: 0, inv: { eggs: 0, milk: 0, meals: 0, dish: null },
         keeps: S.env && S.env.cattle ? S.env.cattle.goats.filter((g) => g.ownerId === 'first')
-          .map((g) => ({ kind: g.kindName, ready: !!g.ready, sleeping: !!g.sleeping, hasShed: !!g.hasShed, produces: g.cfg.noun })) : [],
+          .map((g) => ({ kind: g.kindName, ready: !!g.ready, sleeping: !!g.sleeping, hasShed: !!g.hasShed, produces: g.cfg.noun, pet: !!g.cfg.pet })) : [],
         canPreach: canP,
         preachReason: !S.isFollower ? 'notfollower' : S.devotion < PREACH_MIN_DEVOTION ? 'devotion' : (S.act && S.act.type === 'sleep') ? 'asleep' : S.preachCooldown > 0 ? 'resting' : 'ok',
       };

@@ -20,6 +20,7 @@ import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
 import { readStore, saveSlot, deleteSlot, renameSlot, setActiveSlot, cleanName, storageAvailable, SLOT_COUNT } from './save.js';
 import { Soundscape } from './audio.js';
+import { INSIGHT_COST, BLESS_COST, traitLabel } from './desires.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
 import { DAY_LENGTH, makeDaylightSample, sampleDaylight } from './daylight.js';
@@ -83,12 +84,20 @@ const inspMoodEl = document.getElementById('insp-mood');
 const inspMoodLineEl = document.getElementById('insp-mood-line');
 const inspPctEl = document.getElementById('insp-pct');
 const inspFillEl = document.getElementById('insp-fill');
+const inspBarLabelEl = document.getElementById('insp-bar-label');
 const inspFaithNoteEl = document.getElementById('insp-faith-note');
 const inspDesiresEl = document.getElementById('insp-desires');
+const inspDesireNoteEl = document.getElementById('insp-desires-note');
+const inspRevealBtn = document.getElementById('insp-reveal');
 const inspPreachBtn = document.getElementById('insp-preach');
+const inspPreachLabelEl = document.getElementById('insp-preach-label');
 const inspPreachNoteEl = document.getElementById('insp-preach-note');
+const inspBlessBtn = document.getElementById('insp-bless');
+const inspBlessNoteEl = document.getElementById('insp-bless-note');
+const inspPurseBlockEl = document.getElementById('insp-purse-block');
 const inspPurseEl = document.getElementById('insp-purse');
 const inspGoodsEl = document.getElementById('insp-goods');
+const inspHaloEl = document.getElementById('insp-halo');
 const preachHintEl = document.getElementById('preach-hint');
 const placeHintEl = document.getElementById('place-hint');
 const animalMenuEl = document.getElementById('animal-menu');
@@ -178,11 +187,23 @@ async function boot() {
   setStatus('waking the neighbours');
   const npcs = await loadVillagers({ world, scene, idolField: idol.collision, village });
 
-  // the village talks back: only real milestones reach the player (bottom-right notice board)
+  // the village talks back: only real milestones reach the notice board; smaller
+  // moments flash in the little pill above the bottom bar
   npcs.onEvent = (name, data) => {
     if (name === 'convert') {
-      queueToast('A new follower', `${data.name} joins the faith`, `${data.role} · the halo finds them · Faith grows`);
+      const tr = traitLabel(data.trait);
+      queueToast('A new follower', `${data.name} joins the faith`, `${data.role}${tr ? ` · ${tr}` : ''} · the halo finds them · Faith grows`);
       updateGuidance();
+    } else if (name === 'readyConvert') {
+      queueToast('A heart is opening', `${data.npc.name} is ready to believe`, 'They will come to the idol soon and take the halo.');
+    } else if (name === 'desireDone') {
+      flashPreach(`${data.npc.name} ${data.text}${data.faithBonus ? ` (+${data.faithBonus} Faith Points)` : ''}`, false);
+      if (data.faithBonus) { faith.state.points = Math.min(faith.state.maxPoints, faith.state.points + data.faithBonus); updatePowersHud(); }
+    } else if (name === 'theft') {
+      flashPreach(`${data.npc.name} pockets ${data.coins} coin${data.coins === 1 ? '' : 's'} from the shop till`, false);
+    } else if (name === 'theftFail') {
+      const msg = data.reason === 'watched' ? `${data.npc.name} backs away — a shopkeeper is watching the till` : `${data.npc.name} finds the till empty`;
+      flashPreach(msg, true);
     } else if (name === 'sermon') {
       npcs.hearSermon(data.preacher, data.x, data.z, undefined, data.pulse || 0);
     } else if (name === 'pray') {
@@ -454,6 +475,16 @@ async function boot() {
     cattle.setOwner(g, owner.id, owner.name, yard);
     if (owner.claimAnimal) owner.claimAnimal(g, near);
     highlightKeeper(owner);
+    if (g.cfg && g.cfg.pet) {
+      if (owner === follower) {
+        follower.devotion = clamp(follower.devotion + 0.05, 0, 1);
+        flashPreach(`Mira has a new companion — her ${g.kindName}!`, false);
+      } else if (owner.onPetReceived) {
+        const res = owner.onPetReceived(g);
+        if (res && res.ok) flashPreach(`${owner.name} ${res.exact ? 'is overjoyed' : 'is pleased'} — the ${g.kindName} is theirs!`, false);
+        else if (res && res.reason === 'wrong-pet') flashPreach(`${owner.name} had wished for a ${res.wanted}… the ${g.kindName} stays with them anyway`, false);
+      }
+    }
     return true;
   }
 
@@ -486,7 +517,7 @@ async function boot() {
   function resolveSpawn(x, z, kind, animal) {
     const rMax = kind === 'logs' ? 70 : (animal === 'cow' ? 68 : 70);
     const minR = kind === 'logs' ? 4.3 : 4.0;
-    const pad = kind === 'logs' ? 0.55 : (animal === 'cow' ? 0.95 : animal === 'chicken' ? 0.42 : 0.62);
+    const pad = kind === 'logs' ? 0.55 : (animal === 'cow' ? 0.95 : animal === 'chicken' ? 0.42 : (animal === 'dog' ? 0.55 : animal === 'cat' ? 0.45 : animal === 'duck' ? 0.42 : 0.62));
     for (let pass = 0; pass < 4; pass++) {
       let r = Math.hypot(x, z) || 1e-4;
       if (r > rMax) { x *= rMax / r; z *= rMax / r; }
@@ -559,7 +590,7 @@ async function boot() {
     placing = { kind: cfg.kind, animal: cfg.animal || null, x: 0, z: 0, ready: false };
     stage.classList.add('placing');
     placeRing.visible = placeInner.visible = true;
-    const sc = cfg.kind === 'logs' ? 1 : cfg.animal === 'cow' ? 1.45 : cfg.animal === 'chicken' ? 0.62 : 1;
+    const sc = cfg.kind === 'logs' ? 1 : ({ cow: 1.45, chicken: 0.62, dog: 0.74, cat: 0.6, duck: 0.56 })[cfg.animal] || 1;
     placeRing.scale.setScalar(sc); placeInner.scale.setScalar(sc);
     const spot = resolveSpawn(rig.focus.tx, rig.focus.tz, placing.kind, placing.animal) || resolveSpawn(3.5, 5.5, placing.kind, placing.animal);
     if (spot) { placing.x = spot.x; placing.z = spot.z; placing.ready = true; placeGhost(spot.x, spot.z, spot.groundY); }
@@ -600,7 +631,7 @@ async function boot() {
   // ---- Spawn Animals: the small arrow is a dropdown that picks Goat / Chicken / Cow ----
   let animalMenuOpen = false;
   let selectedAnimal = 'goat';
-  const ANIMAL_ICON = { goat: 'Goat', chicken: 'Hen', cow: 'Cow' };
+  const ANIMAL_ICON = { goat: 'Goat', dog: 'Dog', cat: 'Cat', duck: 'Duck', chicken: 'Hen', cow: 'Cow' };
   function renderAnimalMenu() {
     if (!animalMenuEl) return;
     animalMenuEl.innerHTML = '';
@@ -650,6 +681,7 @@ async function boot() {
       const em = btn.querySelector('em');
       const sub = locked
         ? `${a.cost} pts · unlocks at Faith ${tier ? tier.at : '?'} (${tier ? tier.name : ''})`
+        : a.pet ? `${a.cost} pts · ${a.produces}`
         : `${a.cost} pts · ${a.produces} · ${a.shed === 'coop' ? 'needs a coop' : 'needs a shed'}`;
       if (em.textContent !== sub) em.textContent = sub;
     }
@@ -1028,12 +1060,12 @@ async function boot() {
     const nf = npcs.nonFollowerCount();
     if (total > 0) {
       if (nf === total) {
-        const waking = npcs.npcs.some((n) => n.stance !== 'fanatic');
-        if (!waking) return 'A village lies west of the clearing — they think your follower a fanatic. Answer their needs and let them witness your power.';
-        return 'Villagers are starting to wonder. Click a follower to see their heart; lift a devout one near the village and press E to preach.';
+        const waking = npcs.npcs.some((n) => n.revealed || n.stance !== 'fanatic');
+        if (!waking) return 'A village lies far to the west — they think your follower a fanatic. Click a villager and invest Faith Points to read their heart.';
+        return 'Desires reveal what each villager wants — fulfil them to earn trust. At 100 trust they will believe.';
       }
-      if (nf > 0) return `${total - nf} of ${total} villagers believe. Click any follower to read their mood, desires and faith — and keep their faith warm.`;
-      return 'The whole village believes. Keep their faith warm with sermons, prayers and kindnesses.';
+      if (nf > 0) return `${total - nf} of ${total} villagers believe. Fulfil desires to earn the others' trust; nudge followers to preach.`;
+      return 'The whole village believes. Bless them, keep their faith warm, and share their joys.';
     }
     if (faith.state.tier < 3 && wx.weather === 'clear') return 'Rain answers Faith now (3). A sunbeam waits at Faith 38.';
     if (faith.state.tier < 4 && wx.weather === 'clear') return 'Sunbeam (4) can warm them on grey days. Faith 55 wakes the storm.';
@@ -1247,62 +1279,169 @@ async function boot() {
     resting: 'catching their breath',
     none: 'no follower chosen',
   };
+  /** Can this stranger be nudged into their shadowy desire (steal from the shop) right now? */
+  function stealNudgeContext(agent) {
+    if (!agent || agent.isFollower) return { ok: false, reason: 'none', kind: 'steal' };
+    const S = agent.debug;
+    if (!S.revealed) return { ok: false, reason: 'hidden', kind: 'steal' };
+    const d = S.desire;
+    if (!d || d.type !== 'steal') return { ok: false, reason: 'nodrive', kind: 'steal' };
+    if (S.act && S.act.type === 'sleep') return { ok: false, reason: 'asleep', kind: 'steal' };
+    if (S.act && S.act.type === 'shelter') return { ok: false, reason: 'sheltering', kind: 'steal' };
+    if (S.act && S.act.type === 'convert') return { ok: false, reason: 'busy', kind: 'steal' };
+    const st = npcs.canStealNow();
+    if (!st.ok) return { ok: false, reason: st.reason, kind: 'steal', till: st.till, keeper: st.keeper };
+    return { ok: true, reason: 'ok', kind: 'steal', till: st.till };
+  }
+  /** Unified nudge: followers → preach; strangers with a steal desire → slip into the shop. */
+  function nudgeContext(agent) {
+    if (!agent) return { ok: false, reason: 'none', kind: null };
+    if (agent.isFollower) return { ...preachContext(agent), kind: 'preach' };
+    return stealNudgeContext(agent);
+  }
+  const NUDGE_WHY = {
+    ...PREACH_WHY,
+    hidden: 'their heart is still closed to you',
+    nodrive: 'nothing to nudge them toward',
+    watched: 'draw the shopkeeper away from the till first',
+    empty: 'the shop till is empty',
+    busy: 'they are busy right now',
+  };
+  const blessReadyAt = new Map(); // agent id → performance.now() when Bless is ready again
 
   function updateInspector() {
     if (!inspectorEl) return;
-    const show = !!selected && selected.isFollower && mode === 'god' && !sim.cutsceneActive && !sim.hold;
+    const show = !!selected && mode === 'god' && !sim.cutsceneActive && !sim.hold;
     if (inspectorEl.classList.contains('on') !== show) {
       inspectorEl.classList.toggle('on', show);
       inspectorEl.setAttribute('aria-hidden', show ? 'false' : 'true');
     }
     if (!show) return;
     const info = selected.getInfo();
+    const isF = !!info.isFollower;
+    const open = isF || !!info.revealed;
+    inspectorEl.classList.toggle('stranger', !isF);
+    if (inspHaloEl) inspHaloEl.style.display = isF ? '' : 'none';
     const isHeld = grab.dragging && grab.active === selected;
     setText(inspNameEl, 'name', info.name);
-    setText(inspRoleEl, 'role', info.role);
+    setText(inspRoleEl, 'role', `${info.role}${isF && info.traitLabel ? ` · ${info.traitLabel}` : ''}${!isF && !open ? ' · stranger' : ''}`);
     setText(inspMoodEl, 'mood', info.mood.word);
     setText(inspMoodLineEl, 'moodLine', info.mood.line);
-    const pct = Math.round(info.devotion * 100);
-    setText(inspPctEl, 'pct', pct + '%');
-    if (uiCache.fill !== pct) { uiCache.fill = pct; if (inspFillEl) inspFillEl.style.width = pct + '%'; }
-    const faithAdd = Math.round(info.faith !== undefined ? info.faith : FOLLOWERS_BASE + FOLLOWERS_DEVOTION * info.devotion);
-    setText(inspFaithNoteEl, 'faithNote', `adds ${faithAdd} to your Faith${isHeld ? ' · carried in your hand' : ''}`);
-    // purse, goods and the animals they keep
-    setText(inspPurseEl, 'purse', `${Math.round(info.coins || 0)} coin${Math.round(info.coins || 0) === 1 ? '' : 's'}`);
-    const inv = info.inv || { eggs: 0, milk: 0, meals: 0 };
-    const gp = [];
-    if (inv.eggs) gp.push(`${inv.eggs} egg${inv.eggs === 1 ? '' : 's'}`);
-    if (inv.milk) gp.push(`${inv.milk} milk`);
-    if (inv.meals) gp.push(`${inv.meals} meal${inv.meals === 1 ? '' : 's'}`);
-    let goods = gp.length ? `Carries ${gp.join(', ')}.` : 'Carries nothing to trade yet.';
-    if (info.keeps && info.keeps.length) {
-      goods += ' Keeps ' + info.keeps.map((k) => `${k.kind}${k.ready ? ` (${k.produces} ready)` : k.sleeping ? ' (asleep)' : k.hasShed ? '' : ' (no shelter yet)'}`).join(', ') + '.';
+
+    // progress bar: Faith (devotion) for followers, Trust (0–100) for everyone else
+    if (isF) {
+      const pct = Math.round(info.devotion * 100);
+      setText(inspBarLabelEl, 'barLabel', 'Faith');
+      setText(inspPctEl, 'pct', pct + '%');
+      if (uiCache.fill !== pct) { uiCache.fill = pct; if (inspFillEl) inspFillEl.style.width = pct + '%'; }
+      const faithAdd = Math.round(info.faith !== undefined ? info.faith : FOLLOWERS_BASE + FOLLOWERS_DEVOTION * info.devotion);
+      setText(inspFaithNoteEl, 'faithNote', `adds ${faithAdd} to your Faith${isHeld ? ' · carried in your hand' : ''}`);
+    } else {
+      const tr = Math.round(info.trust || 0);
+      const pct = open ? Math.max(0, Math.min(100, tr)) : 0;
+      setText(inspBarLabelEl, 'barLabel', 'Trust');
+      setText(inspPctEl, 'pct', open ? `${tr} / 100` : '—');
+      if (uiCache.fill !== pct) { uiCache.fill = pct; if (inspFillEl) inspFillEl.style.width = pct + '%'; }
+      setText(inspFaithNoteEl, 'faithNote', !open
+        ? `A stranger — invest ${INSIGHT_COST} Faith Points to read their heart.`
+        : tr >= 100 ? 'Their heart is ready — they will come to the idol and believe.'
+        : `Trust ${tr}/100 · at 100 they will start to believe.`);
     }
-    setText(inspGoodsEl, 'goods', goods);
-    const dKey = info.desires.join('|');
-    if (uiCache.desires !== dKey) {
-      uiCache.desires = dKey;
-      if (inspDesiresEl) {
-        inspDesiresEl.innerHTML = '';
-        for (const d of info.desires) { const li = document.createElement('li'); li.textContent = d; inspDesiresEl.appendChild(li); }
+
+    // purse, goods and kept animals — only once the heart is open
+    if (inspPurseBlockEl) inspPurseBlockEl.hidden = !open;
+    if (open) {
+      setText(inspPurseEl, 'purse', `${Math.round(info.coins || 0)} coin${Math.round(info.coins || 0) === 1 ? '' : 's'}`);
+      const inv = info.inv || { eggs: 0, milk: 0, meals: 0 };
+      const gp = [];
+      if (inv.eggs) gp.push(`${inv.eggs} egg${inv.eggs === 1 ? '' : 's'}`);
+      if (inv.milk) gp.push(`${inv.milk} milk`);
+      if (inv.meals) gp.push(`${inv.meals} meal${inv.meals === 1 ? '' : 's'}${inv.dish ? ` (${inv.dish})` : ''}`);
+      let goods = gp.length ? `Carries ${gp.join(', ')}.` : 'Carries nothing to trade yet.';
+      if (info.keeps && info.keeps.length) {
+        goods += ' Keeps ' + info.keeps.map((k) => `${k.pet ? `pet ${k.kind}` : k.kind}${k.ready ? ` (${k.produces} ready)` : k.sleeping ? ' (asleep)' : (!k.pet && !k.hasShed) ? ' (no shelter yet)' : ''}`).join(', ') + '.';
       }
+      setText(inspGoodsEl, 'goods', goods);
     }
-    const ctx = preachContext(selected);
-    const note = ctx.ok ? `near ${ctx.listener.name}` : PREACH_WHY[ctx.reason] || '';
+
+    // desires block: locked for strangers until their heart is read
+    if (!open) {
+      const dKey = 'locked:' + (faith.state.points >= INSIGHT_COST ? 'can' : 'cant') + ':' + Math.floor(faith.state.points);
+      if (uiCache.desires !== dKey) {
+        uiCache.desires = dKey;
+        if (inspDesiresEl) {
+          inspDesiresEl.innerHTML = '';
+          const li = document.createElement('li');
+          li.className = 'hidden-line';
+          li.textContent = 'A closed heart — their wishes are hidden from you.';
+          inspDesiresEl.appendChild(li);
+        }
+      }
+      if (inspDesireNoteEl) {
+        inspDesireNoteEl.hidden = false;
+        inspDesireNoteEl.textContent = `Reading a heart is permanent. You have ${Math.floor(faith.state.points)} Faith Points.`;
+      }
+      if (inspRevealBtn) {
+        inspRevealBtn.hidden = false;
+        inspRevealBtn.disabled = faith.state.points < INSIGHT_COST;
+        const lbl = `Read their heart · ${INSIGHT_COST} Faith Points`;
+        if (inspRevealBtn.textContent !== lbl) inspRevealBtn.textContent = lbl;
+      }
+    } else {
+      const lines = (info.desires && info.desires.length) ? info.desires : ['Nothing — they are at peace.'];
+      const dKey = lines.join('|');
+      if (uiCache.desires !== dKey) {
+        uiCache.desires = dKey;
+        if (inspDesiresEl) {
+          inspDesiresEl.innerHTML = '';
+          for (const d of lines) { const li = document.createElement('li'); li.textContent = d; inspDesiresEl.appendChild(li); }
+        }
+      }
+      if (inspDesireNoteEl) inspDesireNoteEl.hidden = true;
+      if (inspRevealBtn) inspRevealBtn.hidden = true;
+    }
+
+    // primary nudge: preach for followers, steal only for strangers whose heart is open
+    // and whose current desire is a shadowy one
+    const stealReady = !isF && open && info.desire && info.desire.type === 'steal';
+    if (inspPreachBtn) inspPreachBtn.hidden = !isF && !stealReady;
+    const ctx = nudgeContext(selected);
+    if (inspPreachLabelEl) inspPreachLabelEl.textContent = isF ? 'Nudge to preach' : 'Nudge to steal';
+    let note;
+    if (isF) note = ctx.ok ? `near ${ctx.listener.name}` : (NUDGE_WHY[ctx.reason] || '');
+    else if (!open) note = 'their heart is still closed';
+    else if (ctx.ok) note = `the till holds ${ctx.till} coins — nobody is watching`;
+    else if (ctx.reason === 'watched') note = `draw ${ctx.keeper || 'the shopkeeper'} away from the till first`;
+    else note = NUDGE_WHY[ctx.reason] || '';
     setText(inspPreachNoteEl, 'preachNote', note);
     if (uiCache.canPreach !== ctx.ok) {
       uiCache.canPreach = ctx.ok;
       if (inspPreachBtn) {
         inspPreachBtn.disabled = !ctx.ok;
-        inspPreachBtn.title = ctx.ok ? `Nudge ${info.name} to preach to ${ctx.listener.name}` : (PREACH_WHY[ctx.reason] || '');
+        inspPreachBtn.title = ctx.ok ? (isF ? `Nudge ${info.name} to preach to ${ctx.listener.name}` : `Nudge ${info.name} to slip in and steal from the till`) : note;
+      }
+    }
+
+    // blessing: followers only — spend Faith Points for a lasting boost to devotion
+    if (inspBlessBtn) {
+      inspBlessBtn.hidden = !isF;
+      if (isF) {
+        const now = performance.now();
+        const left = Math.max(0, Math.ceil(((blessReadyAt.get(selected.id) || 0) - now) / 1000));
+        const can = left <= 0 && faith.state.points >= BLESS_COST;
+        if (inspBlessNoteEl) inspBlessNoteEl.textContent = left > 0 ? `resting · ${left}s` : `deepen their faith (+15%) · ${BLESS_COST} Faith Points`;
+        if (inspBlessBtn.disabled !== !can) {
+          inspBlessBtn.disabled = !can;
+          inspBlessBtn.title = left > 0 ? `A blessing is resting (${left}s)` : faith.state.points < BLESS_COST ? `Blessing costs ${BLESS_COST} Faith Points` : `Bless ${info.name} — +15% devotion`;
+        }
       }
     }
   }
 
   function selectAgent(t) {
-    if (!t || !t.isFollower || mode !== 'god' || sim.cutsceneActive) return false;
+    if (!t || !t.getInfo || mode !== 'god' || sim.cutsceneActive) return false;
     selected = t;
-    for (const k of ['name', 'role', 'mood', 'moodLine', 'pct', 'faithNote', 'desires', 'preachNote', 'purse', 'goods']) uiCache[k] = null;
+    for (const k of ['name', 'role', 'mood', 'moodLine', 'barLabel', 'pct', 'faithNote', 'desires', 'preachNote', 'purse', 'goods']) uiCache[k] = null;
     uiCache.fill = -1; uiCache.canPreach = null;
     updateSelectRing(); updateInspector(); updatePowersHud();
     return true;
@@ -1319,7 +1458,47 @@ async function boot() {
     return n ? selectAgent(n) : false;
   }
   if (inspClose) inspClose.addEventListener('click', () => { deselect(); inspClose.blur(); });
-  if (inspPreachBtn) inspPreachBtn.addEventListener('click', () => { if (selected) tryNudgePreach(selected, false); inspPreachBtn.blur(); });
+  if (inspPreachBtn) inspPreachBtn.addEventListener('click', () => { if (selected) tryNudge(selected, false); inspPreachBtn.blur(); });
+  if (inspRevealBtn) inspRevealBtn.addEventListener('click', () => { revealSelected(); inspRevealBtn.blur(); });
+  if (inspBlessBtn) inspBlessBtn.addEventListener('click', () => { blessSelected(); inspBlessBtn.blur(); });
+
+  /** Spend Faith Points to read a stranger's heart — their trust & desires open for good. */
+  function revealSelected() {
+    if (!selected || selected.isFollower) return false;
+    const info = selected.getInfo();
+    if (info.revealed) return true;
+    if (faith.state.points < INSIGHT_COST) {
+      flashPreach(`Reading a heart costs ${INSIGHT_COST} Faith Points — you have ${Math.floor(faith.state.points)}`, true);
+      updatePowersHud();
+      return false;
+    }
+    faith.state.points -= INSIGHT_COST;
+    faith.state.lastSpend = 0.9;
+    if (selected.reveal) selected.reveal();
+    uiCache.desires = null; uiCache.faithNote = null; uiCache.pct = null; uiCache.barLabel = null; uiCache.purse = null; uiCache.goods = null;
+    flashPreach(`${selected.name}'s heart opens — trust and desires revealed`, false);
+    updatePowersHud(); updateInspector();
+    return true;
+  }
+
+  /** Bless a follower: spend Faith Points for a lasting boost to their devotion. */
+  function blessSelected() {
+    if (!selected || !selected.isFollower) return false;
+    const now = performance.now();
+    if ((blessReadyAt.get(selected.id) || 0) > now) return false;
+    if (faith.state.points < BLESS_COST) {
+      flashPreach(`A blessing costs ${BLESS_COST} Faith Points`, true);
+      return false;
+    }
+    faith.state.points -= BLESS_COST;
+    faith.state.lastSpend = 0.9;
+    selected.devotion = clamp(selected.devotion + 0.15, 0, 1);
+    if (selected.debug) selected.debug.blessing = 60;
+    blessReadyAt.set(selected.id, now + 45000);
+    flashPreach(`You bless ${selected.name} — their devotion deepens`, false);
+    updatePowersHud(); uiCache.faithNote = null; uiCache.pct = null; updateInspector();
+    return true;
+  }
 
   function flashPreach(msg, deny = false) {
     preachFlashT = performance.now() + 2000;
@@ -1337,10 +1516,14 @@ async function boot() {
       preachFlashT = 0; uiCache.preachHint = null;
     }
     if (!show && grab.dragging && mode === 'god' && !sim.cutsceneActive) {
-      if (preachNudge) { show = true; text = 'Will preach when set down · release to place'; cls += ' armed'; }
-      else {
-        const ctx = preachContext(grab.active);
-        if (ctx.ok) { show = true; text = 'nudge to preach here'; }
+      const ctx = nudgeContext(grab.active);
+      if (preachNudge) {
+        show = true;
+        text = ctx.kind === 'steal' ? 'Will go stealing when set down · release to place' : 'Will preach when set down · release to place';
+        cls += ' armed';
+      } else if (ctx.ok) {
+        show = true;
+        text = ctx.kind === 'steal' ? 'nudge to steal here' : 'nudge to preach here';
       }
     }
     if (show) cls += ' on';
@@ -1348,33 +1531,47 @@ async function boot() {
     const key = (show ? 's|' : 'h|') + text;
     if (uiCache.preachHint !== key) {
       uiCache.preachHint = key;
-      if (show && text === 'nudge to preach here') preachHintEl.innerHTML = '<kbd>E</kbd>nudge to preach here';
+      if (show && (text === 'nudge to preach here' || text === 'nudge to steal here')) preachHintEl.innerHTML = `<kbd>E</kbd>${text}`;
       else preachHintEl.textContent = text;
     }
   }
 
-  function tryNudgePreach(agent, fromDrop = false) {
-    if (!agent || !agent.isFollower) return false;
-    const ctx = preachContext(agent);
+  function tryNudge(agent, fromDrop = false) {
+    if (!agent || !agent.getInfo) return false;
+    const ctx = nudgeContext(agent);
     if (!ctx.ok) {
       const msg = ctx.reason === 'alone'
         ? (fromDrop ? 'Nobody close enough to hear the sermon' : 'Bring them near someone who does not yet believe')
-        : ctx.reason === 'devotion' ? `${agent.name} needs more devotion to preach` : PREACH_WHY[ctx.reason] || 'They cannot preach now';
+        : ctx.reason === 'devotion' ? `${agent.name} needs more devotion to preach`
+        : ctx.reason === 'watched' ? `Draw ${ctx.keeper || 'the shopkeeper'} away from the till first`
+        : ctx.reason === 'empty' ? 'The shop till is empty'
+        : NUDGE_WHY[ctx.reason] || 'They cannot do that now';
       flashPreach(msg, true);
       return false;
+    }
+    if (ctx.kind === 'steal') {
+      const r = agent.nudgeDesire ? agent.nudgeDesire() : { ok: false, reason: 'busy' };
+      if (!r || !r.ok) { flashPreach(NUDGE_WHY[r && r.reason] || 'They will not do it', true); return false; }
+      if (!fromDrop) flashPreach(`${agent.name} slips toward the shop — the till is unwatched`, false);
+      return true;
     }
     agent.commandPreach();
     if (!fromDrop) flashPreach(`${agent.name} goes to preach to ${ctx.listener.name}`, false);
     return true;
   }
+  const tryNudgePreach = (agent, fromDrop = false) => tryNudge(agent, fromDrop); // older name
 
   function handlePreachKey() {
     if (!grab.dragging) return;
     if (preachNudge) { preachNudge = false; uiCache.preachHint = null; updatePreachHint(); return; }
     const t = grab.active;
-    const ctx = preachContext(t);
+    const ctx = nudgeContext(t);
     if (!ctx.ok) {
-      const msg = ctx.reason === 'devotion' ? `${t.name} needs more devotion to preach` : ctx.reason === 'alone' ? 'Nobody near here to preach to' : PREACH_WHY[ctx.reason] || 'They cannot preach now';
+      const msg = ctx.reason === 'devotion' ? `${t.name} needs more devotion to preach`
+        : ctx.reason === 'alone' ? 'Nobody near here to preach to'
+        : ctx.reason === 'watched' ? `Draw ${ctx.keeper || 'the shopkeeper'} away from the till first`
+        : ctx.reason === 'empty' ? 'The shop till is empty'
+        : NUDGE_WHY[ctx.reason] || 'They cannot do that now';
       flashPreach(msg, true);
       return;
     }
@@ -1397,7 +1594,7 @@ async function boot() {
     onMove: (t, x, z, groundY) => { liftRing.position.set(x, groundY + 0.06, z); liftRing.scale.set(1, 1, 1); updatePreachHint(); },
     onDrop: (t) => {
       ringState.held = false; ringState.hover = null; updateLiftRing();
-      if (preachNudge) { preachNudge = false; tryNudgePreach(t, true); }
+      if (preachNudge) { preachNudge = false; tryNudge(t, true); }
       updatePreachHint(); updateInspector();
     },
     onClick: (t) => selectAgent(t),
@@ -1458,7 +1655,7 @@ async function boot() {
     const followerBlock = (follower.held || follower.falling) ? null : { x: follower.pos.x, z: follower.pos.z, r: 0.26, person: true };
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
     const npcEnv = {
-      wx, night: daytime.night, homestead, cattle, npcs, village,
+      wx, night: daytime.night, homestead, cattle, npcs, village, faith,
       tod: sim.tod, elapsed: sim.time,
       avatarBlock: aBlock, followerBlock,
       hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
@@ -1940,7 +2137,8 @@ async function boot() {
     get selectedAgent() { return selected; },
     select: selectById,
     deselect,
-    nudgeSelectedToPreach() { return selected ? tryNudgePreach(selected, false) : false; },
+    nudgeSelectedToPreach() { return selected ? tryNudge(selected, false) : false; },
+    revealSelected, blessSelected, canStealNow: () => npcs.canStealNow(),
     get preachNudge() { return preachNudge; },
     setView(az, el, dist) { rig.setView(az, el, dist); },
     /** Jump the clock to a given hour (0..24) and apply it immediately. */

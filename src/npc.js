@@ -1,16 +1,19 @@
-// The villagers: five neighbours who live in the cottages west of the clearing.
+// The villagers: neighbours who live in the cottages far across the valley.
 //
-// At first they think the god's follower is a fanatic. They warm to the god by
-// witnessing miracles (Fell Timber, Send Goats, Rain, Sunbeam, Storm) and by
-// being helped when they need something — a hungry villager walks to a ready
-// goat for milk, a cold one fetches a log the god felled and carries it home to
-// their hearth. Every kindness becomes devotion; at CONVERT_DEVOTION they
-// kneel, a halo appears, and they become a follower (feeding Faith, and able
-// to be lifted, inspected and nudged to preach like the first one).
+// Belief is earned, not automatic. Each villager carries 0–100 **trust** and one
+// personal **desire** at a time (see desires.js): a pet they long for, a dish
+// they crave, or — for some — an unkind wish such as lifting coins from the
+// shop till. Fulfilling a desire is the main source of trust (the harder the
+// wish, the bigger the reward; a substitute pet only earns a little). Small
+// kindnesses (miracles, sermons, a shared meal, a welcomed animal) add a few
+// points. When trust reaches 100 they are ready to believe, kneel, receive the
+// halo and become a follower — with a trait shaped by how they were won over
+// (Beast-friend, Feast-friend or Shadow-touched).
 //
-// Followers keep living in their cottages: they eat, keep a fire, pray at home
-// and on pilgrimage to the idol, and — when their devotion is high enough —
-// preach to their unconverted neighbours (on their own, or nudged by the god).
+// Strangers' hearts are closed: their trust and desires stay hidden until the
+// god invests Faith Points to read their heart (permanently). Followers keep
+// living in their cottages, get wholesome whims of their own, and preach to
+// their unconverted neighbours.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
@@ -19,9 +22,13 @@ import { clamp, damp, dampAngle, TAU } from './util.js';
 import { createNav, buildNavBase } from './nav.js';
 import { VILLAGE, SHOP, HUT_KEEPOUT } from './village.js';
 import {
-  FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION, CONVERT_DEVOTION, SERMON_RADIUS,
+  FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION, SERMON_RADIUS,
 } from './faith.js';
 import { makeLogMesh } from './homestead.js';
+import {
+  INSIGHT_COST, TRUST_MAX, TRUST_CONVERT, rollDesire, describeDesire, subReward,
+  traitForCounts, traitLabel, DISH_FROM_PRODUCE,
+} from './desires.js';
 
 const MODEL_URLS = {
   Barbarian: './models/villagers/Barbarian.glb',
@@ -61,8 +68,10 @@ const HOME_PRAY_EVERY = 62;        // converted followers pray by their own door
 const PILGRIM_EVERY = 150;         // …and walk to the idol now and then
 const WATCH_FOR = 8.5;             // how long a villager stands looking at the idol
 
-// how much a villager's heart moves at each miracle (followers get a little too)
+// how much a follower's devotion moves at each miracle, and how many trust points
+// a non-believer gives the god credit for (a small nudge, never a conversion on its own)
 const MIRACLE_GAIN = { timber: 0.05, cattle: 0.055, rain: 0.045, sunbeam: 0.065, storm: 0.04 };
+const TRUST_MIRACLE = { timber: 2.2, cattle: 2.5, rain: 2.0, sunbeam: 3.0, storm: 1.8 };
 
 // good places in the clearing to stand and watch the idol / the follower
 const WATCH_SPOTS = [
@@ -201,8 +210,16 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       paused: false, blockedT: 0, wpIdx: -1, wpBestD: Infinity, wpT: 0,
       stuck: 0, lastCheck: { x: startX, z: startZ }, repaths: 0,
       yaw: yaw0, targetYaw: yaw0,
-      devotion: 0.03 + index * 0.008 + (index % 2) * 0.012, hunger: 0.2 + index * 0.045,
+      // belief: trust (0–100) is the conversion currency for non-followers; devotion is
+      // only used once someone is a follower. A desire is rolled within the first seconds.
+      trust: 5 + index * 1.5 + (index % 2) * 2,
+      devotion: 0,
       stance: 'fanatic', scoffed: false, wantConvert: false,
+      revealed: false,              // heart read with Faith Points (followers always true)
+      desire: null, desireCooldown: 0.6 + index * 0.8, lastFulfilled: null,
+      desirePath: { pet: 0, meal: 0, steal: 0 }, trait: null,
+      stealPending: false, blessing: 0,
+      hunger: 0.2 + index * 0.045,
       carrying: false, claimedLog: null,
       woodNeed: false, woodIn: 46 + index * 9, woodT: 0,
       visitIn: 20 + index * 13, strollIn: 36 + index * 15, sinceHomePray: 20 + index * 5, sinceIdolPray: 40 + index * 17,
@@ -214,7 +231,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       env: null, script: null, scriptDone: true,
       // economy: purse, produce in hand, bonds with neighbours
       coins: isShop ? 18 : 6 + index * 2,
-      inv: { eggs: 0, milk: 0, meals: 0 },
+      inv: { eggs: 0, milk: 0, meals: 0, dish: null },
       bonds: {},
       shiftIndex: isShop ? spec.shiftIndex : null,
       lastClaimT: -999,
@@ -317,6 +334,115 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       return true;
     }
 
+    // ---------------- trust, desires & the road to belief ----------------
+    function ownedPetKinds() {
+      const c = S.env && S.env.cattle;
+      if (!c) return [];
+      const out = [];
+      for (const g of c.goats) if (g.ownerId === S.id && g.cfg && g.cfg.pet) out.push(g.kind);
+      return [...new Set(out)];
+    }
+    /** Roll the next desire: wholesome (pet / meal) for everyone, plus shadowy ones for strangers. */
+    function rollNewDesire() {
+      const allowEggPie = !!(S.env && S.env.faith && S.env.faith.isUnlocked && S.env.faith.isUnlocked('chicken'));
+      return rollDesire({ allowSteal: !S.isFollower, ownedPets: ownedPetKinds(), allowEggPie });
+    }
+    /** True while a shopkeeper is at the stall (blocks a theft). Holding them elsewhere clears it. */
+    function keeperNearShop(env) {
+      const list = (env && env.npcs && env.npcs.npcs) || [];
+      for (const n of list) {
+        if (n.id !== 'orrin' && n.id !== 'mara') continue;
+        if (n.debug && n.debug.held) continue; // carried off in the god's hand
+        if (Math.hypot(n.pos.x - SHOP.x, n.pos.z - SHOP.z) < 7.0) return true;
+      }
+      return false;
+    }
+    function stanceFromTrust() {
+      if (S.isFollower) return 'follower';
+      return S.trust >= 60 ? 'drawn' : S.trust >= 26 ? 'curious' : 'fanatic';
+    }
+    function checkStance() {
+      if (S.isFollower) {
+        if (S.stance !== 'follower') S.stance = 'follower';
+        return;
+      }
+      const key = stanceFromTrust();
+      if (key !== S.stance) {
+        const prev = S.stance;
+        S.stance = key;
+        emit('stance', { npc: api.npc, from: prev, to: key });
+      }
+      const ready = S.trust >= TRUST_CONVERT;
+      if (ready && !S.wantConvert) emit('readyConvert', { npc: api.npc });
+      S.wantConvert = ready;
+    }
+    /** Add trust to a non-believer (0..100). Followers keep their own devotion economy. */
+    function addTrust(points, why) {
+      if (S.isFollower || !(points > 0)) return;
+      S.trust = clamp(S.trust + points, 0, TRUST_MAX);
+      S.lastGain = why;
+      checkStance();
+    }
+    function addDevotion(delta, why) {
+      if (!S.isFollower) { addTrust(delta * 40, why); return; }
+      S.devotion = clamp(S.devotion + delta, 0, 1);
+      S.lastGain = why;
+    }
+    /** Reward a fulfilled desire. Trust for strangers; devotion (+ a little Faith Points) for followers. */
+    function fulfillDesire(gained, text) {
+      const d = S.desire;
+      if (!d) return;
+      S.desirePath[d.type] = (S.desirePath[d.type] || 0) + 1;
+      S.lastFulfilled = d;
+      S.stealPending = false;
+      S.desire = null;
+      S.desireCooldown = (S.isFollower ? 28 : 16) + Math.random() * 14;
+      let faithBonus = 0;
+      if (S.isFollower) {
+        S.devotion = clamp(S.devotion + 0.1, 0, 1);
+        faithBonus = 4;
+      } else {
+        addTrust(gained, 'desire:' + d.type);
+      }
+      emit('desireDone', { npc: api.npc, desire: d, gained: Math.round(gained), text, faithBonus });
+    }
+    /** A pet was just given to this villager (claimed in main.js). Returns how they took it. */
+    function onPetReceived(pet) {
+      const kind = pet && pet.kind;
+      const d = S.desire;
+      if (!d || d.type !== 'pet') return { ok: false, reason: 'no-desire' };
+      if (d.want === kind) {
+        fulfillDesire(d.reward, `adores the ${kind} — exactly the pet they dreamed of!`);
+        return { ok: true, exact: true };
+      }
+      if (d.accepts && d.accepts.includes(kind)) {
+        fulfillDesire(subReward(d), `settles for the ${kind} (they had wished for a ${d.want}) — a smaller thank-you.`);
+        return { ok: true, exact: false };
+      }
+      return { ok: false, reason: 'wrong-pet', wanted: d.want };
+    }
+    /** A home-cooked dish reached this villager (their own cooking or a neighbour's plate). */
+    function onMealDish(dish) {
+      const d = S.desire;
+      if (!d || d.type !== 'meal' || !dish || d.dish !== dish) return false;
+      fulfillDesire(d.reward, `finally tastes the ${dish} they were craving!`);
+      return true;
+    }
+    /** Nudge a stranger with a shadowy wish to go through with it. */
+    function nudgeDesire() {
+      if (S.isFollower) return { ok: false, reason: 'follower' };
+      if (!S.revealed) return { ok: false, reason: 'hidden' };
+      if (!S.desire || S.desire.type !== 'steal') return { ok: false, reason: 'nodrive' };
+      if (S.held || S.falling || S.wading) return { ok: false, reason: 'busy' };
+      if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) return { ok: false, reason: S.act.type === 'sleep' ? 'asleep' : 'sheltering' };
+      S.stealPending = true;
+      if ((S.state === 'act' && S.act && (S.act.type === 'idle' || S.act.type === 'sit' || S.act.type === 'watch' || S.act.type === 'fireNight')) ||
+          (S.state === 'walk' && S.task && (S.task.type === 'wander' || S.task.type === 'visit' || S.task.type === 'stroll'))) {
+        enterThink(0.05);
+      }
+      return { ok: true };
+    }
+
     function pickVillageSpot(env) {
       const evening = env && env.night > 0.22;
       for (let k = 0; k < 30; k++) {
@@ -407,6 +533,14 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         if (l) return makePreachTask(l);
         S.preachPending = false;
         emit('preachNoOne', api.npc);
+      }
+
+      // a nudged thief slips off to the shop (works day or night, as long as nobody watches the till)
+      if (S.stealPending && !S.isFollower) {
+        if (S.desire && S.desire.type === 'steal' && village && village.shop && village.shop.till > 0) {
+          return { type: 'steal', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
+        }
+        S.stealPending = false;
       }
 
       // weather & night: every villager has a hut to go inside; a few choose the campfire instead
@@ -549,6 +683,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       buildShed: 'to build a shelter for the animals', collect: 'to tend their animals', sell: 'to the shop',
       cook: 'to cook a meal', share: 'to share a meal', tendShop: 'to the stall',
       fireNight: 'to the campfire', buildHouse: 'to build a cottage', stroll: 'wandering the meadow',
+      steal: 'sneaking toward the shop',
     };
 
     function startArrivalAct(task, env) {
@@ -606,6 +741,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       } else if (task.type === 'tendShop') {
         S.targetYaw = SHOP.yaw; // face the customers across the counter
         a('tendShop', 3600, 'Idle', { loop: true, clampEnd: false });
+      } else if (task.type === 'steal') {
+        face(SHOP.x, SHOP.z);
+        a('steal', 1.6, 'Interact', { loop: true, clampEnd: false, timeScale: 1.1 });
       } else if (task.type === 'preach') {
         S.preaching = true;
         S.preachPending = false;
@@ -643,13 +781,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.woodNeed = false; S.woodT = 0; S.woodIn = 70 + Math.random() * 26;
         home.addWood();
         repayWoodDebts(api.npc, env);
-        addDevotion(S.isFollower ? 0.07 : 0.15, 'wood');
+        if (S.isFollower) addDevotion(0.07, 'wood'); else addTrust(3, 'wood');
         emit('wood', { npc: api.npc, x: pos.x, z: pos.z });
         enterThink(0.5);
       } else if (act.type === 'eat') {
         if (task && task.cow) env.cattle.tend(task.cow);
         S.hunger = 0.05;
-        addDevotion(S.isFollower ? 0.09 : 0.16, 'eat');
+        if (S.isFollower) addDevotion(0.09, 'eat'); else addTrust(4, 'eat');
         emit('eat', { npc: api.npc, cow: task && task.cow });
         enterThink(0.5);
       } else if (act.type === 'prayHome') {
@@ -679,7 +817,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           const cfg = an.cfg;
           if (cfg.produce === 'egg') S.inv.eggs += cfg.amount || 1;
           else S.inv.milk += cfg.amount || 1;
-          addDevotion(S.isFollower ? 0.03 : 0.05, 'collect');
+          if (S.isFollower) addDevotion(0.03, 'collect'); else addTrust(1.5, 'collect');
           emit('collect', { npc: api.npc, kind: an.kind, produce: cfg.produce });
         }
         enterThink(0.35);
@@ -692,32 +830,58 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           shop.till -= paid;
           S.coins += paid;
           S.inv.eggs = 0; S.inv.milk = 0;
-          addDevotion(S.isFollower ? 0.02 : 0.04, 'sell');
+          if (S.isFollower) addDevotion(0.02, 'sell'); else addTrust(1, 'sell');
           emit('sale', { npc: api.npc, paid, eggs, milk, want });
         }
         enterThink(0.45);
       } else if (act.type === 'cook') {
-        if (S.inv.eggs > 0) S.inv.eggs -= 1;
-        else if (S.inv.milk > 0) S.inv.milk -= 1;
+        let used = null;
+        if (S.inv.eggs > 0) { S.inv.eggs -= 1; used = 'egg'; }
+        else if (S.inv.milk > 0) { S.inv.milk -= 1; used = 'milk'; }
         else { enterThink(0.3); return; }
+        const dish = DISH_FROM_PRODUCE[used];
         S.inv.meals += 1;
-        emit('cook', { npc: api.npc });
+        S.inv.dish = dish;
+        emit('cook', { npc: api.npc, dish });
+        onMealDish(dish); // the cook tastes their own dish — may satisfy a craving
         const other = nearestOtherForMeal(api.npc);
-        if (other) startTask({ type: 'share', other, target: { x: other.pos.x, z: other.pos.z } }, env);
+        if (other) startTask({ type: 'share', other, dish, target: { x: other.pos.x, z: other.pos.z } }, env);
         else enterThink(0.4);
       } else if (act.type === 'share') {
         const other = task && task.other;
         if (other && S.inv.meals > 0) {
           S.inv.meals -= 1;
+          const dish = (task && task.dish) || S.inv.dish || null;
+          if (S.inv.meals <= 0) S.inv.dish = null;
           const oS = other.debug;
           oS.hunger = Math.max(0.05, oS.hunger - 0.35);
           S.bonds[other.id] = (S.bonds[other.id] || 0) + 1;
           if (oS.bonds) oS.bonds[S.id] = (oS.bonds[S.id] || 0) + 1;
           if (other.isFollower) other.devotion = clamp(other.devotion + 0.01, 0, 1);
-          addDevotion(S.isFollower ? 0.01 : 0.025, 'share');
-          emit('meal', { cook: api.npc, eater: other });
+          else if (other.addTrustPts) other.addTrustPts(1.5, 'meal');
+          if (other.onMealDish && dish) other.onMealDish(dish); // a shared dish can satisfy their craving
+          if (S.isFollower) addDevotion(0.01, 'share'); else addTrust(0.75, 'share');
+          emit('meal', { cook: api.npc, eater: other, dish });
         }
         enterThink(0.4);
+      } else if (act.type === 'steal') {
+        S.stealPending = false;
+        const d = S.desire;
+        const shop = village && village.shop;
+        if (d && d.type === 'steal' && shop) {
+          if (keeperNearShop(env)) {
+            emit('theftFail', { npc: api.npc, reason: 'watched' });
+          } else if (shop.till <= 0) {
+            emit('theftFail', { npc: api.npc, reason: 'empty' });
+          } else {
+            const take = Math.min(d.coins, Math.floor(shop.till));
+            shop.till -= take;
+            S.coins += take;
+            emit('theft', { npc: api.npc, coins: take });
+            fulfillDesire(d.reward, `slips ${take} coin${take === 1 ? '' : 's'} out of the shop till unseen.`);
+          }
+        }
+        enterThink(0.5);
       } else if (act.type === 'buildShed') {
         const kind = task ? task.shedKind : 'shed';
         const cost = kind === 'coop' ? COOP_WOOD : SHED_WOOD;
@@ -727,7 +891,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           const sh = village.buildShed(S.id, kind);
           if (sh && env.cattle && env.cattle.refreshShelter) env.cattle.refreshShelter(S.id, kind, { x: sh.front.x, z: sh.front.z, roam: 1.6 });
           S.woodNeed = false; S.woodT = 0; S.woodIn = 75 + Math.random() * 25;
-          addDevotion(S.isFollower ? 0.05 : 0.08, 'shed');
+          if (S.isFollower) addDevotion(0.05, 'shed'); else addTrust(2, 'shed');
           emit('shed', { npc: api.npc, kind });
         }
         enterThink(0.45);
@@ -766,21 +930,6 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     }
 
     // ---------------- belief ----------------
-    function checkStance() {
-      if (S.isFollower) return;
-      const key = S.devotion >= 0.45 ? 'drawn' : S.devotion >= 0.2 ? 'curious' : 'fanatic';
-      if (key !== S.stance) {
-        const prev = S.stance;
-        S.stance = key;
-        emit('stance', { npc: api.npc, from: prev, to: key });
-      }
-      if (S.devotion >= CONVERT_DEVOTION) S.wantConvert = true;
-    }
-    function addDevotion(delta, why) {
-      S.devotion = clamp(S.devotion + delta, 0, 1);
-      S.lastGain = why;
-      checkStance();
-    }
     function scoff() {
       if (S.scoffed) return;
       S.scoffed = true;
@@ -792,9 +941,15 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       S.isFollower = true;
       S.wantConvert = false;
       S.stance = 'follower';
-      S.devotion = clamp(Math.max(S.devotion, CONVERT_DEVOTION), 0, 1);
+      S.devotion = 0.7;             // a new believer's starting devotion
+      S.trust = TRUST_MAX;
+      S.revealed = true;
+      S.stealPending = false;
+      if (!S.trait) S.trait = traitForCounts(S.desirePath);
       S.autoPreachIn = 24 + Math.random() * 20;
       S.visitIn = 9999;
+      S.desire = null;
+      S.desireCooldown = 14 + Math.random() * 12;
       mark.visible = true;
       emit('convert', api.npc);
       enterThink(0.9);
@@ -993,17 +1148,38 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       S.sinceIdolPray += dt;
       S.preachCooldown = Math.max(0, S.preachCooldown - dt);
       S.emitT = Math.max(0, S.emitT - dt);
+      S.blessing = Math.max(0, S.blessing - dt);
       if (S.house && S.house.wait > 0) S.house.wait = Math.max(0, S.house.wait - dt);
 
-      // faith drifts gently unless it is fed — followers feel neglect a little more;
-      // a contented fanatic drifts not at all (they simply do not think of you yet)
-      let dDev = S.isFollower ? -0.00085 : S.stance === 'fanatic' ? 0 : S.stance === 'curious' ? -0.00025 : -0.00045;
-      if (S.hunger > 0.78) dDev -= S.isFollower ? 0.003 : 0.0012;
+      // desires: roll the first one shortly after waking, and a fresh one after each fulfilment
+      S.desireCooldown = Math.max(0, S.desireCooldown - dt);
+      if (!S.desire && S.desireCooldown <= 0 && !(S.act && S.act.type === 'convert')) {
+        S.desire = rollNewDesire();
+        emit('desireNew', { npc: api.npc, desire: S.desire });
+      }
+
+      // followers' devotion drifts gently (neglect cools it, kindness warms it);
+      // strangers' trust only erodes a little once they are curious / drawn
       const wet = wx.rain > 0.45 || wx.storm > 0.2;
-      if (wet && !S.sheltered) dDev -= (S.isFollower ? 0.0035 : 0.0012) + 0.002 * wx.storm;
-      if (S.sheltered && wet) dDev += 0.0015;
-      if (S.woodNeed && S.woodT > 40) dDev -= 0.001;
-      S.devotion = clamp(S.devotion + dDev * dt, 0, 1);
+      if (S.isFollower) {
+        let dDev = -0.00085;
+        if (S.hunger > 0.78) dDev -= 0.003;
+        if (wet && !S.sheltered) dDev -= 0.0035 + 0.002 * wx.storm;
+        if (S.sheltered && wet) dDev += 0.0015;
+        if (S.woodNeed && S.woodT > 40) dDev -= 0.001;
+        if (S.blessing > 0) dDev += 0.0012;
+        S.devotion = clamp(S.devotion + dDev * dt, 0, 1);
+      } else if (S.stance !== 'fanatic') {
+        let dT = S.stance === 'curious' ? -0.0015 : -0.003; // points per second (≈ -0.09 / -0.18 per minute)
+        if (S.hunger > 0.78) dT -= 0.004;
+        if (wet && !S.sheltered) dT -= 0.012 + 0.02 * wx.storm;
+        if (S.sheltered && wet) dT += 0.006;
+        if (S.woodNeed && S.woodT > 40) dT -= 0.006;
+        const before = S.trust;
+        S.trust = clamp(S.trust + dT * dt, 0, TRUST_MAX);
+        if ((before >= 26) !== (S.trust >= 26) || (before >= 60) !== (S.trust >= 60)) checkStance();
+      }
+      if (!S.isFollower && S.trust >= TRUST_CONVERT) S.wantConvert = true;
 
       // ---- lifted by the god: hover, sway, face the camera ----
       if (S.held) {
@@ -1181,6 +1357,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           case 'share': return S.task && S.task.other ? `sharing a meal with ${S.task.other.name}` : 'sharing a meal';
           case 'buildShed': return S.task && S.task.shedKind === 'coop' ? 'building a chicken coop' : 'building an animal shed';
           case 'tendShop': return 'keeping shop';
+          case 'steal': return 'lifting coins from the till';
           case 'fireNight': return 'by the campfire';
           case 'buildHouse':
             if (!S.house) return 'building a cottage';
@@ -1203,42 +1380,64 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (S.act && S.act.type === 'preach') return { word: 'inspired', line: 'the words come easily — they feel you speaking through them' };
       if (S.hunger > 0.78) return { word: 'famished', line: 'their stomach growls through every prayer' };
       if ((S.env && (S.env.wx.rain > 0.45 || S.env.wx.storm > 0.2)) && !S.sheltered) return { word: 'drenched', line: 'the rain has soaked them through' };
-      if (S.devotion >= 0.85) return { word: 'radiant', line: 'their faith burns bright and warms everyone near' };
-      if (S.devotion >= 0.62) return { word: 'hopeful', line: 'they feel your warmth in small things' };
-      if (S.devotion >= 0.42) return { word: 'uneasy', line: 'their faith wavers when they are left alone too long' };
-      return { word: 'doubting', line: 'they need a sign to keep believing' };
+      if (S.isFollower) {
+        if (S.devotion >= 0.85) return { word: 'radiant', line: 'their faith burns bright and warms everyone near' };
+        if (S.devotion >= 0.62) return { word: 'hopeful', line: 'they feel your warmth in small things' };
+        if (S.devotion >= 0.42) return { word: 'uneasy', line: 'their faith wavers when they are left alone too long' };
+        return { word: 'doubting', line: 'they need a sign to keep believing' };
+      }
+      if (!S.revealed) return { word: 'guarded', line: 'a stranger still — you cannot read their heart' };
+      if (S.trust >= 85) return { word: 'ready', line: 'their heart is opening — they are almost ready to believe' };
+      if (S.trust >= 60) return { word: 'drawn', line: 'they feel your pull, and want to believe you are real' };
+      if (S.trust >= 26) return { word: 'curious', line: 'they cannot stop wondering about you' };
+      return { word: 'sceptical', line: 'they still think your follower a fanatic' };
     }
-    function desires() {
+    /** Urgent everyday needs (shown under the main desire once the heart is open). */
+    function needsLines() {
       const out = [];
       const env = S.env;
       if (S.hunger > 0.55) {
         const goat = env && env.cattle ? env.cattle.nearestReady(pos.x, pos.z, 90) : null;
-        out.push(goat ? 'a warm meal — a goat is ready in the meadow' : 'a warm meal — spawn goats (2)');
+        out.push(goat ? 'Hungry — a goat is ready in the meadow' : 'Hungry — spawn goats to the meadow');
       }
       if (S.woodNeed) {
         const log = env ? pickLog(env) : null;
-        out.push(S.carrying ? 'to carry the firewood home' : log ? 'firewood — a felled log waits in the clearing' : 'firewood for the hearth — spawn resources (1)');
+        out.push(S.carrying ? 'Carrying firewood home' : log ? 'Firewood — a log was felled for them' : 'Firewood — spawn resources');
       }
       const wx = env ? env.wx : null;
-      if (wx && (wx.rain > 0.3 || wx.storm > 0.15) && !S.sheltered) out.push('shelter from the rain');
-      if (env && env.night > 0.5 && !(S.act && S.act.type === 'sleep')) out.push('a warm bed');
-      if (S.devotion < 0.45) out.push('a sign of your favour');
+      if (wx && (wx.rain > 0.3 || wx.storm > 0.15) && !S.sheltered) out.push('Wants shelter from the rain');
+      if (env && env.night > 0.5 && !(S.act && S.act.type === 'sleep')) out.push('Wants a warm bed');
       if (S.isFollower && S.devotion >= 0.45 && env && env.npcs && env.npcs.nonFollowerCount() > 0) {
-        out.push(S.devotion >= PREACH_MIN_DEVOTION ? 'someone to hear them preach' : 'more devotion before they can preach');
+        out.push(S.devotion >= PREACH_MIN_DEVOTION ? 'Someone to hear them preach' : 'More devotion before they can preach');
       }
       if (env && env.cattle && village && village.sheds && village.sheds[S.id]) {
         const nk = needShedType(S, env);
         if (nk) {
           const cost = nk === 'coop' ? COOP_WOOD : SHED_WOOD;
-          out.push(woodCount() >= cost ? `to build a ${nk} for their animals` : `wood for a ${nk} — ${cost - woodCount()} more log${cost - woodCount() === 1 ? '' : 's'}`);
+          out.push(woodCount() >= cost ? `To build a ${nk} for their animals` : `Wood for a ${nk} — ${cost - woodCount()} more log${cost - woodCount() === 1 ? '' : 's'}`);
         }
       }
-      if (S.house) out.push(S.house.session === 0 ? `logs and coins for a rental cottage (${Math.min(HUT_LOGS, woodCount())}/${HUT_LOGS} logs, ${S.coins}/${HUT_COINS} coins)` : 'to keep building their rental cottage');
-      if ((S.inv.eggs + S.inv.milk) > 0) out.push(env && SHOP.isOpen(env.tod !== undefined ? env.tod : 12) ? 'to sell eggs and milk at the shop' : 'to cook a meal and share it');
-      else if (S.inv.meals > 0) out.push('someone to share a meal with');
-      if (!out.length) out.push('nothing — they are at peace');
-      return out.slice(0, 3);
+      if (S.house) out.push(S.house.session === 0 ? `Logs and coins for a rental cottage (${Math.min(HUT_LOGS, woodCount())}/${HUT_LOGS} logs, ${S.coins}/${HUT_COINS} coins)` : 'To keep building their rental cottage');
+      return out;
     }
+    /** Lines for the inspector's Desires list (the wish, then urgent needs). */
+    function desireLines() {
+      const out = [];
+      if (S.desire) {
+        const info = describeDesire(S.desire);
+        if (info) {
+          const sub = info.sub ? ` Substitute accepted: +${info.sub} Trust.` : '';
+          const reward = S.isFollower ? 'Devotion +10% · +4 Faith Points' : `Trust +${info.reward}`;
+          out.push(`${info.title} — ${info.detail}${sub} (${reward})`);
+        }
+      } else if (S.desireCooldown > 0.4) {
+        out.push(S.isFollower ? 'A quiet moment — a new whim is forming.' : 'No wish yet — a new desire is forming.');
+      }
+      for (const n of needsLines()) out.push(n);
+      if (!out.length) out.push('Nothing — they are at peace.');
+      return out.slice(0, 5);
+    }
+    function desires() { return desireLines(); }
     function canPreachNow() {
       return S.isFollower && S.devotion >= PREACH_MIN_DEVOTION && !S.held && !S.falling && !S.wading &&
         S.preachCooldown <= 0 && !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert'));
@@ -1264,7 +1463,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       get role() { return S.role; },
       get isFollower() { return S.isFollower; },
       get devotion() { return S.devotion; },
-      set devotion(v) { S.devotion = clamp(v, 0, 1); checkStance(); },
+      set devotion(v) { S.devotion = clamp(v, 0, 1); if (S.isFollower) S.devotion = clamp(v, 0, 1); },
+      get trust() { return S.trust; },
+      set trust(v) { if (!S.isFollower) { S.trust = clamp(Number(v) || 0, 0, TRUST_MAX); checkStance(); } },
+      get revealed() { return S.revealed || S.isFollower; },
+      set revealed(v) { S.revealed = !!v; },
+      get desire() { return S.desire; },
+      get trait() { return S.trait; },
       get hunger() { return S.hunger; },
       set hunger(v) { S.hunger = clamp(v, 0, 1); },
       get activity() { return S.activity; },
@@ -1279,11 +1484,14 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       get debug() { return S; },
       get taskType() { return S.task ? S.task.type : null; },
       update,
-      // ---- the god's hand interface ----
-      canGrab() { return S.isFollower && !S.held && !S.falling && !S.script; },
+      // ---- the god's hand interface (any villager can be lifted, not only followers) ----
+      canGrab() {
+        if (S.held || S.falling || S.script || S.wading) return false;
+        if (S.act && (S.act.type === 'convert' || S.act.type === 'sleep' || S.act.type === 'shelter')) return false;
+        return true;
+      },
       grabCenter(out = new THREE.Vector3()) { return out.set(pos.x, pos.y + 0.72, pos.z); },
       grab(cameraYaw = 0) {
-        if (!S.isFollower) return false;
         if (S.held || S.falling) return true;
         cancelTask();
         S.act = null; S.aweT = 0;
@@ -1305,7 +1513,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       claimAnimal(g, near = false) {
         S.lastClaimT = S.env ? S.env.elapsed || 0 : 0;
         S.targetYaw = Math.atan2(g.pos.x - pos.x, g.pos.z - pos.z);
-        addDevotion(near ? 0.03 : 0.02, 'claim');
+        if (S.isFollower) addDevotion(near ? 0.03 : 0.02, 'claim'); else addTrust(near ? 3 : 2, 'claim');
         if (S.state === 'think' || (S.state === 'act' && S.act && S.act.type === 'idle')) {
           cancelTask(); S.task = { type: 'wander' }; S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.8, clip: 'Cheer' };
           S.aweT = 0;
@@ -1327,7 +1535,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.7, clip: 'Cheer' };
           anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
         }
-        addDevotion(S.stance === 'fanatic' ? 0.006 : 0.014, 'greet');
+        if (S.isFollower) addDevotion(0.012, 'greet'); else addTrust(S.stance === 'fanatic' ? 0.8 : 1.5, 'greet');
         return { ok: true };
       },
       /** Everything about this villager worth saving. */
@@ -1335,6 +1543,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         return {
           id: S.id, x: +pos.x.toFixed(2), z: +pos.z.toFixed(2),
           devotion: S.devotion, isFollower: S.isFollower, hunger: S.hunger,
+          trust: Math.round(S.trust * 10) / 10, revealed: !!S.revealed,
+          desire: S.desire ? { ...S.desire } : null, desireCooldown: S.desireCooldown,
+          desirePath: { ...S.desirePath }, trait: S.trait, lastFulfilledType: S.lastFulfilled ? S.lastFulfilled.type : null,
           woodNeed: !!S.woodNeed, woodIn: S.woodIn, woodT: S.woodT,
           sinceHomePray: S.sinceHomePray, sinceIdolPray: S.sinceIdolPray, scoffed: !!S.scoffed,
           coins: S.coins, inv: { ...S.inv }, bonds: { ...S.bonds },
@@ -1357,6 +1568,16 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.lastCheck.x = x; S.lastCheck.z = z;
         S.isFollower = !!d.isFollower;
         S.devotion = clamp(Number(d.devotion) || 0, 0, 1);
+        if (S.isFollower && S.devotion <= 0) S.devotion = 0.7;
+        const legacyTrust = Number.isFinite(Number(d.trust)) ? Number(d.trust) : clamp((Number(d.devotion) || 0) * 100, 0, 100);
+        S.trust = S.isFollower ? TRUST_MAX : clamp(legacyTrust, 0, TRUST_MAX);
+        S.revealed = S.isFollower ? true : !!d.revealed;
+        S.desire = d.desire && typeof d.desire === 'object' && d.desire.type ? { ...d.desire } : null;
+        S.desireCooldown = Number.isFinite(Number(d.desireCooldown)) ? Math.max(0, Number(d.desireCooldown)) : (S.desire ? 0 : 4 + index * 2);
+        S.desirePath = { pet: 0, meal: 0, steal: 0, ...(d.desirePath && typeof d.desirePath === 'object' ? d.desirePath : {}) };
+        S.trait = d.trait && traitLabel(d.trait) ? d.trait : null;
+        S.lastFulfilled = d.lastFulfilledType ? { type: d.lastFulfilledType } : null;
+        S.stealPending = false; S.blessing = 0;
         S.hunger = clamp(Number(d.hunger) || 0, 0, 1);
         S.woodNeed = !!d.woodNeed;
         S.woodIn = S.woodNeed ? 9999 : (Number.isFinite(d.woodIn) ? d.woodIn : 60 + index * 8);
@@ -1365,12 +1586,12 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.sinceIdolPray = Number.isFinite(d.sinceIdolPray) ? d.sinceIdolPray : 50 + index * 15;
         S.scoffed = !!d.scoffed;
         S.coins = Number.isFinite(d.coins) ? d.coins : S.coins;
-        S.inv = { eggs: Math.max(0, Number(d.inv && d.inv.eggs) || 0), milk: Math.max(0, Number(d.inv && d.inv.milk) || 0), meals: Math.max(0, Number(d.inv && d.inv.meals) || 0) };
+        S.inv = { eggs: Math.max(0, Number(d.inv && d.inv.eggs) || 0), milk: Math.max(0, Number(d.inv && d.inv.milk) || 0), meals: Math.max(0, Number(d.inv && d.inv.meals) || 0), dish: (d.inv && typeof d.inv.dish === 'string') ? d.inv.dish : null };
         S.bonds = (d.bonds && typeof d.bonds === 'object') ? { ...d.bonds } : {};
         S.house = d.house ? { plotId: d.house.plotId, session: d.house.session || 0, wait: d.house.wait || 0 } : null;
         S.tenant = !!d.tenant; S.preset = d.preset === undefined ? null : d.preset;
-        S.stance = S.isFollower ? 'follower' : S.devotion >= 0.45 ? 'drawn' : S.devotion >= 0.2 ? 'curious' : 'fanatic';
-        S.wantConvert = !S.isFollower && S.devotion >= CONVERT_DEVOTION;
+        S.stance = S.isFollower ? 'follower' : S.trust >= 60 ? 'drawn' : S.trust >= 26 ? 'curious' : 'fanatic';
+        S.wantConvert = !S.isFollower && S.trust >= TRUST_CONVERT;
         S.autoPreachIn = 26 + Math.random() * 22;
         S.visitIn = 18 + index * 9;
         mark.visible = S.isFollower;
@@ -1393,21 +1614,32 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       getInfo() {
         const m = mood();
         const reason = preachReason();
+        const open = S.isFollower || S.revealed;
         return {
           id: S.id, name: S.name, role: S.role, isFollower: S.isFollower, index,
+          trust: Math.round(S.trust), revealed: !!open,
           devotion: S.devotion,
           faith: FOLLOWERS_BASE + FOLLOWERS_DEVOTION * S.devotion,
           mood: m,
-          desires: desires(),
+          desires: open ? desires() : [],
+          desire: open && S.desire ? { ...S.desire } : null,
+          desireInfo: open && S.desire ? describeDesire(S.desire) : null,
+          trait: S.trait, traitLabel: traitLabel(S.trait),
           activity: S.activity,
           state: S.state,
           canPreach: canPreachNow(),
           preachReason: reason,
           coins: S.coins,
           inv: { ...S.inv },
-          keeps: (S.env && S.env.cattle ? S.env.cattle.goats.filter((g) => g.ownerId === S.id).map((g) => ({ kind: g.kindName, ready: !!g.ready, sleeping: !!g.sleeping, hasShed: !!g.hasShed, produces: g.cfg.noun })) : []),
+          keeps: (S.env && S.env.cattle ? S.env.cattle.goats.filter((g) => g.ownerId === S.id).map((g) => ({ kind: g.kindName, ready: !!g.ready, sleeping: !!g.sleeping, hasShed: !!g.hasShed, produces: g.cfg.noun, pet: !!g.cfg.pet })) : []),
         };
       },
+      // ---- trust / desire interface (main.js & tests) ----
+      reveal() { if (!S.revealed) { S.revealed = true; emit('reveal', { npc: api.npc }); } return true; },
+      addTrustPts(points, why = 'kindness') { addTrust(points, why); return S.trust; },
+      onPetReceived(pet) { return onPetReceived(pet); },
+      onMealDish(dish) { return onMealDish(dish); },
+      nudgeDesire() { return nudgeDesire(); },
     };
     api.npc = api;
     npcs.push(api);
@@ -1560,19 +1792,19 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (S.held || S.falling || S.wading) continue;
       if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) continue;
       if (Math.hypot(n.pos.x - x, n.pos.z - z) > radius) continue;
-      let gain;
-      if (n.isFollower) gain = pulse === 0 ? 0.026 : 0.01;
-      else {
+      if (n.isFollower) {
+        // followers take heart from a good sermon
+        n.devotion = clamp(S.devotion + (pulse === 0 ? 0.026 : 0.01), 0, 1);
+      } else {
+        // listeners give a little trust — never a conversion on its own
         const st = n.stance;
-        gain = st === 'fanatic' ? 0.03 : st === 'curious' ? 0.075 : 0.11;
-        if (pulse > 0) gain *= 0.45;
-      }
-      // a villager who was already listening to this sermon stays put for the next beat
-      n.devotion = clamp(n.debug.devotion + gain, 0, 1);
-      if (!n.isFollower) {
+        let pts = st === 'fanatic' ? 2.6 : st === 'curious' ? 2.0 : 1.3;
+        if (pulse > 0) pts *= 0.35;
+        S.trust = clamp(S.trust + pts, 0, TRUST_MAX);
         if (pulse === 0 && S.aweT <= 0.5) { S.aweLook = { x, z }; S.aweBy = preacher ? preacher.name : null; }
         S.aweT = Math.max(S.aweT, 2.75);
         if (n.stance === 'fanatic' && pulse === 0 && !S.scoffed) { S.scoffed = true; emit('scoff', n); }
+        checkTrustReady(n);
       }
       heard++;
     }
@@ -1593,11 +1825,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         continue;
       }
       const st = n.stance;
-      const gain = st === 'fanatic' ? 0.008 : st === 'curious' ? 0.025 : 0.04;
-      n.debug.devotion = clamp(S.devotion + gain, 0, 1);
-      n.debug.wantConvert = n.debug.devotion >= CONVERT_DEVOTION;
-      n.devotion = n.debug.devotion;
+      const pts = st === 'fanatic' ? 0.7 : st === 'curious' ? 1.2 : 1.6;
+      S.trust = clamp(S.trust + pts, 0, TRUST_MAX);
       if (st === 'fanatic' && !S.scoffed) { S.scoffed = true; emit('scoff', n); }
+      checkTrustReady(n);
       heard++;
     }
     return heard;
@@ -1606,17 +1837,51 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
   /** A power was cast: everyone sees it (or feels it), and their hearts move. */
   function onMiracle(key) {
     const base = MIRACLE_GAIN[key] || 0.04;
+    const trustBase = TRUST_MIRACLE[key] || 2.2;
     for (const n of npcs) {
       const S = n.debug;
-      let gain = base * (n.isFollower ? 0.45 : 1);
-      if (S.isFollower === false && S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) gain *= 0.5;
-      n.devotion = clamp(S.devotion + gain, 0, 1);
-      if (!n.isFollower) {
-        S.wantConvert = S.devotion >= CONVERT_DEVOTION;
+      if (n.isFollower) {
+        let gain = base * 0.45;
+        if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) gain *= 0.5;
+        n.devotion = clamp(S.devotion + gain, 0, 1);
+      } else {
+        let pts = trustBase;
+        if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) pts *= 0.5;
+        S.trust = clamp(S.trust + pts, 0, TRUST_MAX);
         if (S.aweT <= 0.6) { S.aweLook = { x: 0, z: 0 }; S.aweBy = null; }
         S.aweT = Math.max(S.aweT, 2.8);
+        checkTrustReady(n);
       }
     }
+  }
+
+  /** After a trust change made from the manager side: refresh stance & readiness. */
+  function checkTrustReady(n) {
+    const S = n.debug;
+    if (n.isFollower) return;
+    const key = S.trust >= 60 ? 'drawn' : S.trust >= 26 ? 'curious' : 'fanatic';
+    if (key !== S.stance) {
+      const prev = S.stance;
+      S.stance = key;
+      emit('stance', { npc: n, from: prev, to: key });
+    }
+    if (S.trust >= TRUST_CONVERT && !S.wantConvert) {
+      S.wantConvert = true;
+      emit('readyConvert', { npc: n });
+    }
+  }
+
+  /** Can a thief steal from the shop right now? (open till, no shopkeeper near the stall) */
+  function canStealNow() {
+    const shop = village && village.shop;
+    if (!shop || shop.till <= 0) return { ok: false, reason: 'empty', till: shop ? Math.floor(shop.till) : 0 };
+    for (const n of npcs) {
+      if (n.id !== 'orrin' && n.id !== 'mara') continue;
+      const S = n.debug;
+      if (S.held) continue; // carried away in the god's hand
+      if (Math.hypot(n.pos.x - SHOP.x, n.pos.z - SHOP.z) < 7.0) return { ok: false, reason: 'watched', till: Math.floor(shop.till), keeper: n.name };
+    }
+    return { ok: true, reason: 'ok', till: Math.floor(shop.till) };
   }
 
   /** Nudge a follower to preach (the inspector button / the E key while carrying). */
@@ -1649,7 +1914,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (saved && Array.isArray(saved.loans)) for (const l of saved.loans) if (l && l.from && l.to && l.amount > 0) ledger.push({ from: l.from, to: l.to, amount: Math.floor(l.amount) });
       if (saved && Number.isFinite(saved.till) && village && village.shop) village.shop.till = Math.max(0, saved.till);
     },
-    onMiracle, hearSermon, witnessPrayer, nudgePreach,
+    onMiracle, hearSermon, witnessPrayer, nudgePreach, canStealNow,
     nearestNonFollower, nonFollowerCount, nearestKeeper, setVisible,
     restoreAll(list = []) {
       if (!Array.isArray(list)) return;
