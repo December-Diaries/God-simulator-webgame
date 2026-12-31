@@ -47,6 +47,9 @@ const pauseKeeperEl = document.getElementById('pause-keeper');
 const pauseResumeEl = document.getElementById('pause-resume');
 const pauseSaveEl = document.getElementById('pause-save');
 const pauseMenuEl = document.getElementById('pause-menu');
+const pauseTitleEl = document.getElementById('pause-title');
+const pauseActionsEl = document.getElementById('pause-actions');
+const pauseNoteEl = document.getElementById('pause-note');
 const veilProgress = document.getElementById('veil-progress');
 const hud = document.getElementById('hud');
 const soundBtn = document.getElementById('sound');
@@ -2622,8 +2625,11 @@ async function boot() {
       pauseToggleEl.setAttribute('aria-label', paused ? 'Resume' : 'Pause');
     }
     if (paused) {
+      if (pauseTitleEl) pauseTitleEl.textContent = 'Paused';
       if (pauseKeeperEl) pauseKeeperEl.textContent = playerName ? `${playerName} · Slot ${activeSlot !== null ? activeSlot + 1 : 1}` : 'Keeper';
       if (pauseSaveEl) pauseSaveEl.textContent = 'Save now';
+      if (pauseActionsEl) pauseActionsEl.hidden = false;
+      if (pauseNoteEl) pauseNoteEl.textContent = 'The valley waits for you. Your keeper is saved before returning to the menu.';
       if (pauseResumeEl) { try { pauseResumeEl.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
     }
     return paused;
@@ -2637,13 +2643,19 @@ async function boot() {
     if (activeSlot !== null && !sim.cutsceneActive && !sim.hold) saved = saveNow('menu');
     if (grab.busy) grab.cancel();
     if (placing) cancelPlacement();
-    if (paused) setPaused(false);
     if (!SHOT) {
       // A clean title screen (fresh slots, proper "new journey" state) comes from a fresh
       // boot; the valley was just saved to this browser's storage, so nothing is lost.
+      // Keep the pause card up with a short "returning" message while the page reloads.
+      if (!paused) setPaused(true);
+      if (pauseTitleEl) pauseTitleEl.textContent = 'Returning to menu…';
+      if (pauseKeeperEl) pauseKeeperEl.textContent = saved ? 'Your valley is saved' : 'Back to the title';
+      if (pauseActionsEl) pauseActionsEl.hidden = true;
+      if (pauseNoteEl) pauseNoteEl.textContent = 'See you at the title — loading the keeper menu…';
       window.location.reload();
       return true;
     }
+    if (paused) setPaused(false);
     // still / test mode: don't reload — just stop the valley and show the title overlay
     gameStarted = false;
     activeSlot = null;
