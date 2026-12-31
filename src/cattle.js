@@ -31,19 +31,19 @@ export const SPECIES = {
   // uniquely among the animals, can be lifted by the god's hand.
   dog: {
     key: 'dog', label: 'Dog', url: './models/animals/golden-retriever-dog.glb', breed: 'Golden Retriever',
-    height: 0.82, radius: 0.32, walk: 0.82, run: 1.55, readyAfter: 0,
+    height: 0.82, radius: 0.40, walk: 0.82, run: 1.55, readyAfter: 0,
     produce: null, produces: null, noun: '', amount: 0, shed: 'shed', callEvery: [7, 16], roam: 2.2, dropH: 2.1, range: 7.2,
     graze: 0.35, call: 0.14, sound: null, pet: true,
   },
   cat: {
     key: 'cat', label: 'Cat', url: './models/animals/bengal-cat.glb', breed: 'Bengal',
-    height: 0.58, radius: 0.27, walk: 0.72, run: 1.45, readyAfter: 0,
+    height: 0.58, radius: 0.34, walk: 0.72, run: 1.45, readyAfter: 0,
     produce: null, produces: null, noun: '', amount: 0, shed: 'shed', callEvery: [8, 18], roam: 2.1, dropH: 1.9, range: 6.2,
     graze: 0.45, call: 0.16, sound: null, pet: true,
   },
   duck: {
     key: 'duck', label: 'Duck', url: './models/animals/farm-duck.glb', breed: 'Farm Duck',
-    height: 0.64, radius: 0.25, walk: 0.55, run: 1.1, readyAfter: 0,
+    height: 0.64, radius: 0.31, walk: 0.55, run: 1.1, readyAfter: 0,
     produce: null, produces: null, noun: '', amount: 0, shed: 'coop', callEvery: [6, 14], roam: 2.3, dropH: 1.7, range: 5.4,
     graze: 0.52, call: 0.18, sound: null, pet: true,
   },
@@ -895,6 +895,34 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       g.anim.update(dt);
       g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
       drawTag(g, time);
+    }
+    // ---- keep animals from clipping into one another (even while standing idle) ----
+    for (let i = 0; i < goats.length; i++) {
+      const a = goats[i];
+      if (a.sleeping || a.held || a.falling || a.state === 'arrive') continue;
+      for (let j = i + 1; j < goats.length; j++) {
+        const b = goats[j];
+        if (b.sleeping || b.held || b.falling || b.state === 'arrive') continue;
+        let dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+        const need = a.r + b.r + 0.12;
+        let d = Math.hypot(dx, dz);
+        if (d >= need) continue;
+        if (d < 1e-4) { dx = 1; dz = 0; d = 1; }
+        const nx = dx / d, nz = dz / d;
+        const push = (need - d) * 0.5 + 0.004;
+        const place = (o, x, z) => {
+          if (blockedSpot(x, z, 0.2, o)) return false;
+          if (Math.hypot(x, z) > 72) return false;
+          o.pos.x = x; o.pos.z = z; o.pos.y = gy(x, z);
+          o.blocker.x = x; o.blocker.z = z;
+          return true;
+        };
+        const aMoved = place(a, a.pos.x - nx * push, a.pos.z - nz * push);
+        const bMoved = place(b, b.pos.x + nx * push, b.pos.z + nz * push);
+        // if one is pinned against an obstacle, nudge the other the rest of the way
+        if (aMoved && !bMoved) place(b, b.pos.x + nx * push * 2, b.pos.z + nz * push * 2);
+        else if (bMoved && !aMoved) place(a, a.pos.x - nx * push * 2, a.pos.z - nz * push * 2);
+      }
     }
     if (leavingOut.size) {
       for (const g of leavingOut) {

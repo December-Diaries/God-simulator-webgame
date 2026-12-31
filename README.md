@@ -101,6 +101,7 @@ move between devices) or a cloud backend without changing the slot model.
 | Input | God's-eye view | On foot (the pilgrim) |
 | --- | --- | --- |
 | `Tab` / mode pill | Walk the meadow | Return to the sky |
+| `P` / pause button (top-right) | Pause / resume the valley — the pause screen also has **Resume**, **Save now** and **Return to menu** (`Esc` resumes) | same |
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop — clears low boulders (their hit box is only as tall as the stone, never more) |
@@ -201,6 +202,14 @@ word + a line) and, once their heart is open:
 - **unrevealed strangers** — Trust shows `—` and a locked **Desires** block: *Read their
   heart · 8 Faith Points* spends Faith Points to open their card permanently (button
   disabled while you cannot afford it). Their wishes and purse stay hidden until then.
+
+**Pause & return to menu.** While playing, the small round **pause** button beside the Save chip
+(top-right) — or the `P` key — freezes the whole valley: no simulation, no input, no
+autosave, while the HUD blurs behind a **Paused** card showing the keeper and slot. From
+there: **Resume** (`P` or `Esc` also resumes), **Save now** (writes the slot and says
+*Saved ✓*), or **Return to menu** — which **saves first**, then reloads into the title /
+keeper picker so another slot can be loaded or a new journey begun; nothing is lost. (In
+`?shot=1` still mode there is no reload; the title overlay simply returns in place.)
 
 **The creature card (any animal):** click a goat, chicken, cow, dog, cat or duck in the
 world to open a slim inspector card for it. It shows the nameplate name (*Nessa's cat*,
@@ -378,7 +387,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   comes back out at dawn beside its owner. **Training** (creature card, 4 Faith Points per
   level, max 3) shrinks the radius (Dog 7.2 → 6.1 → 4.9 → 3.8 m; Cat 6.2 → 3.1; Duck 5.4
   → 2.0, floored at 2.4 m) and makes check-ins more frequent. A pet lifted by the god is
-  dropped wherever you like and continues from there.
+  dropped wherever you like and continues from there. Animals keep a body-sized gap from
+  each other (a separation pass runs every frame, so pets no longer clip through one
+  another even when standing still).
 - **Sheds & coops** — an owned animal needs a shelter the keeper builds themselves: a
   **chicken coop** (2 logs) or an **animal shed** (3 logs) on the reserved plot behind their
   cottage. They use the logs in their own hearth pile; if they are short they **borrow from a
@@ -695,9 +706,10 @@ persist in saves.
 **Tuck's fishing rod (placeholder for the fishing mechanic).** Tuck the fisher's first wish
 is always **a fishing rod** (+30–36 trust; followers can also get it as a whim). Open his
 heart and the inspector offers **Give a fishing rod** — 5 Faith Points, a small whittling
-miracle. Once he owns one, a carried fishing rod appears in his hands whenever he slips
-off to a free spot on the riverbank near the village (daytime, dry weather, every ~80–130
-s) and he stands there *fishing by the river* for 20 s. There is no fishing *catch* yet —
+miracle; the button disappears the moment the rod is handed over. Once he owns one, a
+fishing rod is **gripped in his right hand** (parented to the rig's `handslotr` bone, so it
+moves with his arm) whenever he slips off to a free spot on the riverbank near the village
+(daytime, dry weather, every ~80–130 s) and he stands there *fishing by the river* for 20 s. There is no fishing *catch* yet —
 no fish, dishes or bait — that is the next mechanic (see [IDEAS.md](./IDEAS.md)).
 
 **New cottages, tenants & rent.** Once a villager has put by **20 coins** and **6 logs**
@@ -775,6 +787,7 @@ follower), `giveRodSelected()` (spend 5 Faith Points on a fisher's fishing-rod w
 `canStealNow()` (returns `{ ok, till, watchers, risky }`), `toggleFavourite(agent)` /
 `favouriteSelected()`, `favourites`, `cardMode`, `setCardMode('followers' | 'favourites')`,
 `cardAgent`, `cycleCard(dir)`, `cycleFavourite(dir)`, `pickAnimalAt(clientX, clientY)`,
+`togglePause()`, `setPaused(bool)`, `paused`, `returnToMenu()`,
 `preachNudge`, `mode`, `faithValue`, `faithPoints`, `render()`, `sound.describe()`.
 `npcs.npcs` lists the villagers (each with `isFollower`, `stance`, `devotion` setter,
 `favourite`, `reputation`, `preachOutlook()`, `beginListen()`, `giveFishingRod()`,

@@ -210,11 +210,16 @@
             <em id="insp-train-note">teach them to stay nearer their owner · 4 Faith Points</em>
           </button>
         </aside>
-        <button id="save-chip" class="save-chip" type="button" title="Save now" aria-label="Save now">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h11l3 3v12H5z"/><path d="M8 4.5v5h7v-5M8 19.5v-6h8v6"/></svg>
-          <span class="save-chip-text" id="save-chip-text">Save</span>
-          <span class="save-chip-name" id="save-chip-name"></span>
-        </button>
+        <div class="hud-actions">
+          <button id="pause-toggle" class="pause-toggle" type="button" title="Pause (P)" aria-label="Pause" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6.2" y="5" width="4" height="14" rx="1.2"/><rect x="13.8" y="5" width="4" height="14" rx="1.2"/></svg>
+          </button>
+          <button id="save-chip" class="save-chip" type="button" title="Save now" aria-label="Save now">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h11l3 3v12H5z"/><path d="M8 4.5v5h7v-5M8 19.5v-6h8v6"/></svg>
+            <span class="save-chip-text" id="save-chip-text">Save</span>
+            <span class="save-chip-name" id="save-chip-name"></span>
+          </button>
+        </div>
         <!-- notices: the current nudge and important milestones, tucked into the bottom-right corner -->
         <aside id="notice-board" class="notice-board" aria-label="Notices">
           <div id="guidance" class="guidance" aria-live="polite"></div>
@@ -255,6 +260,23 @@
             </svg>
           </button>
         </footer>
+      </div>
+
+      <div id="pause-screen" class="pause-screen" hidden aria-hidden="true">
+        <div class="pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+          <div class="pause-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="6.2" y="4.6" width="4.2" height="14.8" rx="1.3"/><rect x="13.6" y="4.6" width="4.2" height="14.8" rx="1.3"/></svg>
+          </div>
+          <h2 class="pause-title" id="pause-title">Paused</h2>
+          <p class="pause-sub" id="pause-keeper">Keeper</p>
+          <div class="pause-actions">
+            <button id="pause-resume" class="pause-action primary" type="button">Resume</button>
+            <button id="pause-save" class="pause-action" type="button">Save now</button>
+            <button id="pause-menu" class="pause-action" type="button">Return to menu</button>
+          </div>
+          <p class="pause-note">The valley waits for you. Your keeper is saved before returning to the menu.</p>
+          <p class="pause-keys"><kbd>P</kbd> or <kbd>Esc</kbd> resumes</p>
+        </div>
       </div>
 
       <button id="cutskip" class="cutskip" type="button">skip the story</button>

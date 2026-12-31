@@ -182,7 +182,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     carryMesh.visible = false;
     g.add(carryMesh);
 
-    // a whittled fishing rod, held out over the river while its owner fishes
+    // a whittled fishing rod — parented to the rig's right hand so it sits in the
+    // fisher's grip and moves with the arm while they fish
     const rodMesh = new THREE.Group();
     {
       const stick = new THREE.Mesh(
@@ -203,11 +204,30 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       );
       float.position.set(0, 1.3, 0.0);
       rodMesh.add(float);
-      rodMesh.position.set(0.2, 0.92, 0.14);
-      rodMesh.rotation.set(1.02, 0.1, -0.1);
       rodMesh.visible = false;
       rodMesh.name = 'fishingRod';
-      g.add(rodMesh);
+      // three's GLTFLoader strips dots from node names (handslot.r → handslotr)
+      const hand = root.getObjectByName('handslotr') || root.getObjectByName('handslot.r')
+        || root.getObjectByName('handr') || root.getObjectByName('hand.r')
+        || root.getObjectByName('handslotl') || root.getObjectByName('handslot.l')
+        || root.getObjectByName('handl') || root.getObjectByName('hand.l');
+      if (hand) {
+        g.updateMatrixWorld(true);
+        const hq = new THREE.Quaternion();
+        hand.getWorldQuaternion(hq);
+        // at rest, point the rod forward and up; from then on it simply rides the hand
+        const want = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.12, 0.28, -0.12, 'YXZ'));
+        rodMesh.quaternion.copy(hq.invert().multiply(want));
+        const hs = new THREE.Vector3();
+        hand.getWorldScale(hs);
+        rodMesh.scale.setScalar(1 / Math.max(0.01, hs.x || 1));
+        rodMesh.position.set(0, 0, 0);
+        hand.add(rodMesh);
+      } else {
+        rodMesh.position.set(0.2, 0.92, 0.14);
+        rodMesh.rotation.set(1.02, 0.1, -0.1);
+        g.add(rodMesh);
+      }
     }
 
     group.add(g);

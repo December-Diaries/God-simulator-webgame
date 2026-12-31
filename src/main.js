@@ -41,6 +41,12 @@ const slotsNote = document.getElementById('slots-note');
 const saveChipEl = document.getElementById('save-chip');
 const saveChipTextEl = document.getElementById('save-chip-text');
 const saveChipNameEl = document.getElementById('save-chip-name');
+const pauseToggleEl = document.getElementById('pause-toggle');
+const pauseScreenEl = document.getElementById('pause-screen');
+const pauseKeeperEl = document.getElementById('pause-keeper');
+const pauseResumeEl = document.getElementById('pause-resume');
+const pauseSaveEl = document.getElementById('pause-save');
+const pauseMenuEl = document.getElementById('pause-menu');
 const veilProgress = document.getElementById('veil-progress');
 const hud = document.getElementById('hud');
 const soundBtn = document.getElementById('sound');
@@ -2211,6 +2217,7 @@ async function boot() {
     const now = performance.now() / 1000;
     const dt = Math.min(now - last, 0.05);
     last = now;
+    if (paused) return; // frozen: the pause screen is up, nothing moves or autosaves
     const prayer = step(dt);
     post.render(dt, sim.time, prayer, sim.night, weather.state);
     updateHud(prayer);
@@ -2498,7 +2505,7 @@ async function boot() {
     const res = saveSlot(activeSlot, { name: playerName, savedAt: new Date().toISOString(), summary, state });
     if (res.ok) {
       lastAutoSaveAt = performance.now();
-      flashSaveChip(reason === 'manual' ? 'Saved' : reason === 'begin' ? 'Saved' : 'Autosaved', 'saved');
+      flashSaveChip(reason === 'manual' || reason === 'begin' || reason === 'menu' ? 'Saved' : 'Autosaved', 'saved');
       updateSaveChip();
       return true;
     }
@@ -2509,6 +2516,8 @@ async function boot() {
   /** Begin a brand-new journey in a slot under a freshly chosen keeper name. */
   function startFresh(slot, name) {
     if (gameStarted) return false;
+    paused = false;
+    if (pauseScreenEl) { pauseScreenEl.hidden = true; pauseScreenEl.classList.remove('on'); }
     activeSlot = slot; playerName = cleanName(name) || 'Keeper';
     sound.start();
     if (canStore) setActiveSlot(slot);
@@ -2542,6 +2551,8 @@ async function boot() {
   /** Load a saved slot from the title screen. Returns true when the slot held a save. */
   function loadSlot(slot) {
     if (gameStarted) return false;
+    paused = false;
+    if (pauseScreenEl) { pauseScreenEl.hidden = true; pauseScreenEl.classList.remove('on'); }
     const rec = readStore().slots[slot];
     if (!rec || !rec.state) return false;
     activeSlot = slot; playerName = cleanName(rec.name) || 'Keeper';
@@ -2583,6 +2594,96 @@ async function boot() {
   function enter(slot = 0, name = 'Keeper') {
     return startFresh(Number(slot) || 0, name);
   }
+
+  // ---------------- pause & return to menu ----------------
+  let paused = false;
+  let pauseSaveTimer = 0;
+
+  /** Freeze or resume the whole valley (simulation, input, autosave). */
+  function setPaused(on) {
+    on = !!on;
+    if (on && !gameStarted) return false;
+    if (on === paused) return paused;
+    paused = on;
+    if (paused) {
+      if (grab.busy) grab.cancel();
+      if (placing) cancelPlacement();
+      closeAnimalMenu();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+    if (pauseScreenEl) {
+      pauseScreenEl.hidden = !paused;
+      pauseScreenEl.classList.toggle('on', paused);
+      pauseScreenEl.setAttribute('aria-hidden', paused ? 'false' : 'true');
+    }
+    if (pauseToggleEl) {
+      pauseToggleEl.setAttribute('aria-pressed', paused ? 'true' : 'false');
+      pauseToggleEl.title = paused ? 'Resume (P)' : 'Pause (P)';
+      pauseToggleEl.setAttribute('aria-label', paused ? 'Resume' : 'Pause');
+    }
+    if (paused) {
+      if (pauseKeeperEl) pauseKeeperEl.textContent = playerName ? `${playerName} · Slot ${activeSlot !== null ? activeSlot + 1 : 1}` : 'Keeper';
+      if (pauseSaveEl) pauseSaveEl.textContent = 'Save now';
+      if (pauseResumeEl) { try { pauseResumeEl.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+    }
+    return paused;
+  }
+  function togglePause() { return setPaused(!paused); }
+
+  /** Leave the valley and go back to the title / keeper menu (progress is saved first). */
+  function returnToMenu() {
+    if (!gameStarted) return false;
+    let saved = false;
+    if (activeSlot !== null && !sim.cutsceneActive && !sim.hold) saved = saveNow('menu');
+    if (grab.busy) grab.cancel();
+    if (placing) cancelPlacement();
+    if (paused) setPaused(false);
+    if (!SHOT) {
+      // A clean title screen (fresh slots, proper "new journey" state) comes from a fresh
+      // boot; the valley was just saved to this browser's storage, so nothing is lost.
+      window.location.reload();
+      return true;
+    }
+    // still / test mode: don't reload — just stop the valley and show the title overlay
+    gameStarted = false;
+    activeSlot = null;
+    sim.hold = true;
+    sim.cutsceneActive = false;
+    if (cutskipEl) cutskipEl.classList.remove('on');
+    if (hud) { hud.classList.remove('visible'); hud.setAttribute('aria-hidden', 'true'); }
+    deselect();
+    if (preachHintEl) preachHintEl.className = 'preach-hint';
+    renderSlots();
+    veil.classList.remove('hidden');
+    if (slotsEl) slotsEl.classList.add('ready');
+    return saved;
+  }
+
+  if (pauseToggleEl) pauseToggleEl.addEventListener('click', () => { togglePause(); pauseToggleEl.blur(); });
+  if (pauseResumeEl) pauseResumeEl.addEventListener('click', () => { setPaused(false); });
+  if (pauseSaveEl) pauseSaveEl.addEventListener('click', () => {
+    const ok = saveNow('manual');
+    if (pauseSaveEl) {
+      pauseSaveEl.textContent = ok ? 'Saved ✓' : 'Save failed';
+      clearTimeout(pauseSaveTimer);
+      pauseSaveTimer = setTimeout(() => { if (pauseSaveEl) pauseSaveEl.textContent = 'Save now'; }, 1600);
+    }
+  });
+  if (pauseMenuEl) pauseMenuEl.addEventListener('click', () => { returnToMenu(); });
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    const tag = e.target && e.target.tagName;
+    const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+    if (!typing && e.code === 'KeyP' && gameStarted) {
+      e.preventDefault();
+      togglePause();
+      return;
+    }
+    if (paused && e.code === 'Escape') {
+      e.preventDefault();
+      setPaused(false);
+    }
+  }, true);
 
   if (saveChipEl) saveChipEl.addEventListener('click', () => { saveNow('manual'); saveChipEl.blur(); });
   const saveOnLeave = () => { if (gameStarted && activeSlot !== null && !sim.cutsceneActive && !sim.hold) saveNow('auto'); };
@@ -2650,6 +2751,7 @@ async function boot() {
     deselect,
     pickAnimalAt,
     toggleFavourite,
+    togglePause, setPaused, get paused() { return paused; }, returnToMenu,
     favouriteSelected() { return selected ? toggleFavourite(selected) : false; },
     get favourites() { return favouriteList().map((a) => (a.getInfo ? a.getInfo() : null)).filter(Boolean); },
     get cardMode() { return cardMode; },
