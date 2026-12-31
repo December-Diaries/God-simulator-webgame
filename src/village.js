@@ -18,36 +18,43 @@ export const HUT_DOOR_IN = 0.42;   // where it ends, just inside the doorway
 
 // Five neighbours in a crescent west of the clearing, doors toward the green.
 // Huts face +Z; yaw turns them toward the fire.
-const GREEN = { x: -25.4, z: 12.0 };
+// The village sits far across the valley from the clearing (~57 m from the idol,
+// a good forest walk away) so the opening story's wanderer really does stumble
+// upon the idol by accident. The layout below keeps the same cosy little green.
+const GREEN = { x: -52.4, z: 24.0 };
 const yawTo = (x, z, tx = GREEN.x, tz = GREEN.z) => Math.atan2(tx - x, tz - z);
 
 export const VILLAGE = {
-  center: { x: -25.0, z: 12.0 },
+  center: { x: -52.0, z: 24.0 },
   radius: 16.8,                    // the forest keeps out of this disc
   green: { x: GREEN.x, z: GREEN.z, r: 2.75 },
   firepit: { x: GREEN.x, z: GREEN.z },
-  well: { x: -22.1, z: 14.1 },
-  // worn footpath from the clearing's west side to the green
+  well: { x: -49.1, z: 26.1 },
+  // long worn footpath from the clearing's west side, winding through the forest
+  // to the village green (the last stretch follows the old approach to the glade)
   trail: [
-    { x: -3.7, z: 5.6 }, { x: -6.4, z: 4.8 }, { x: -10.2, z: 5.2 }, { x: -14.6, z: 5.4 },
-    { x: -18.4, z: 7.6 }, { x: -21.8, z: 10.3 }, { x: -24.2, z: 11.9 },
+    { x: -3.7, z: 5.6 }, { x: -6.4, z: 4.8 }, { x: -10.2, z: 5.2 },
+    { x: -13.6, z: 6.0 }, { x: -17.0, z: 7.4 }, { x: -20.6, z: 8.0 },
+    { x: -24.4, z: 8.6 }, { x: -28.2, z: 8.6 }, { x: -32.0, z: 9.6 },
+    { x: -35.6, z: 11.4 }, { x: -39.0, z: 13.2 }, { x: -42.2, z: 15.4 },
+    { x: -45.4, z: 19.6 }, { x: -48.8, z: 22.3 }, { x: -51.2, z: 23.9 },
   ],
   huts: [
     { id: 'bram', name: 'Bram', role: 'woodcutter', model: 'Barbarian', tint: [1.01, 0.92, 0.82], h: 1.24,
-      x: -30.4, z: 7.0, wall: '#e4c99e', roof: '#c99b55' },
+      x: -57.4, z: 19.0, wall: '#e4c99e', roof: '#c99b55' },
     { id: 'elowen', name: 'Elowen', role: 'herbalist', model: 'Mage', tint: [0.93, 0.95, 1.0], h: 1.2,
-      x: -31.8, z: 13.6, wall: '#e8d3ad', roof: '#bd9152' },
+      x: -58.8, z: 25.6, wall: '#e8d3ad', roof: '#bd9152' },
     { id: 'garrick', name: 'Garrick', role: 'stonewright', model: 'Knight', tint: [0.88, 0.82, 0.74], h: 1.23,
-      x: -27.0, z: 18.2, wall: '#dcc098', roof: '#cfa45c' },
+      x: -54.0, z: 30.2, wall: '#dcc098', roof: '#cfa45c' },
     { id: 'tuck', name: 'Tuck', role: 'fisher', model: 'Rogue', tint: [1.0, 0.94, 0.84], h: 1.15,
-      x: -19.8, z: 16.6, wall: '#e6cea6', roof: '#b98d50' },
+      x: -46.8, z: 28.6, wall: '#e6cea6', roof: '#b98d50' },
     { id: 'nessa', name: 'Nessa', role: 'shepherd', model: 'Barbarian', tint: [0.94, 0.97, 0.9], h: 1.19,
-      x: -19.2, z: 8.2, wall: '#e1c79b', roof: '#c79c58' },
+      x: -46.2, z: 20.2, wall: '#e1c79b', roof: '#c79c58' },
     // the shopkeeper couple's own cottages, set apart from the rest
     { id: 'orrin', name: 'Orrin', role: 'shopkeeper', model: 'Rogue', tint: [1.0, 0.86, 0.74], h: 1.21,
-      x: -24.0, z: 3.5, wall: '#e6cfa8', roof: '#c79a58', shopkeeper: true, shiftIndex: 0 },
+      x: -51.0, z: 15.5, wall: '#e6cfa8', roof: '#c79a58', shopkeeper: true, shiftIndex: 0 },
     { id: 'mara', name: 'Mara', role: "shopkeeper's wife", model: 'Mage', tint: [1.02, 0.88, 0.82], h: 1.17,
-      x: -37.0, z: 9.0, wall: '#e9d2ab', roof: '#bd9152', shopkeeper: true, shiftIndex: 1 },
+      x: -64.0, z: 21.0, wall: '#e9d2ab', roof: '#bd9152', shopkeeper: true, shiftIndex: 1 },
   ],
 };
 for (const h of VILLAGE.huts) {
@@ -62,7 +69,7 @@ for (const h of VILLAGE.huts) {
 // The village shop: a small awned stall on the green, kept by Orrin in the
 // morning and his wife Mara in the afternoon; closed at night.
 export const SHOP = {
-  x: -17.5, z: -0.5,   // a clearing of its own, south-east of the green, away from cottages & routes
+  x: -44.5, z: 11.5,   // a clearing of its own, south-east of the green, away from cottages & routes
   r: 1.05,           // solid circle at the counter
   open: 8.0, close: 19.4,
   shifts: [[8.0, 13.6], [13.6, 19.4]],
@@ -84,13 +91,13 @@ SHOP.keeperOnShift = (index, tod) => {
 export const SHED_R_BIG = 1.2;    // shed (goats, cows)   3 logs
 export const SHED_R_SMALL = 0.9;  // coop (chickens)      2 logs
 const SHED_LAYOUT = {
-  bram: { shed: [-28.95, 1.7], coop: [-35.02, 4.2] },
-  elowen: { shed: [-37.04, 14.91], coop: [-34.87, 18.04] },
-  garrick: { shed: [-28.35, 23.43], coop: [-31.46, 21.24] },
-  tuck: { shed: [-15.63, 20.03], coop: [-14.4, 16.43] },
-  nessa: { shed: [-16.35, 3.8], coop: [-17.05, 12.55] },
-  orrin: { shed: [-23.12, -1.83], coop: [-26.85, -1.08] },
-  mara: { shed: [-39.2, 4.1], coop: [-38.3, 0.8] },
+  bram: { shed: [-55.95, 13.7], coop: [-62.02, 16.2] },
+  elowen: { shed: [-64.04, 26.91], coop: [-61.87, 30.04] },
+  garrick: { shed: [-55.35, 35.43], coop: [-58.46, 33.24] },
+  tuck: { shed: [-42.63, 32.03], coop: [-41.4, 28.43] },
+  nessa: { shed: [-43.35, 15.8], coop: [-44.05, 24.55] },
+  orrin: { shed: [-50.12, 10.17], coop: [-53.85, 10.92] },
+  mara: { shed: [-66.2, 16.1], coop: [-65.3, 12.8] },
 };
 VILLAGE.sheds = {};
 for (const h of VILLAGE.huts) {
@@ -112,9 +119,9 @@ for (const h of VILLAGE.huts) {
 // Reserve a few plots for NEW cottages, each in its own clear patch of the glade.
 // Villagers who grow rich enough raise a rental cottage on one; a newcomer then rents it.
 VILLAGE.plots = [
-  { id: 'plot1', x: -12.5, z: 10.5 },
-  { id: 'plot2', x: -33.5, z: -1.0 },
-  { id: 'plot3', x: -22.0, z: 24.0 },
+  { id: 'plot1', x: -39.5, z: 22.5 },
+  { id: 'plot2', x: -60.5, z: 11.0 },
+  { id: 'plot3', x: -49.0, z: 36.0 },
 ].map((p) => {
   const yaw = yawTo(p.x, p.z);
   const dx = Math.sin(yaw), dz = Math.cos(yaw);
@@ -154,8 +161,9 @@ export function onVillageDirt(x, z) {
   return false;
 }
 
-// an open meadow band links the village glade to the clearing's west side
-const GLADE_LINK = { ax: -11.0, az: 6.6, bx: VILLAGE.center.x, bz: VILLAGE.center.z, r: 7.6 };
+// an open meadow band links the clearing's west side to a little meadow knoll
+// part-way along the trail (the rest of the walk to the village is forest path)
+const GLADE_LINK = { ax: -11.0, az: 6.6, bx: -27.0, bz: 12.5, r: 7.2 };
 function distToGladeLink(x, z) {
   const vx = GLADE_LINK.bx - GLADE_LINK.ax, vz = GLADE_LINK.bz - GLADE_LINK.az;
   const l2 = vx * vx + vz * vz || 1e-9;

@@ -16,7 +16,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { Anim, STRIP } from './villagers.js';
 import { clamp, damp, dampAngle, TAU } from './util.js';
-import { createNav } from './nav.js';
+import { createNav, buildNavBase } from './nav.js';
 import { VILLAGE, SHOP, HUT_KEEPOUT } from './village.js';
 import {
   FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION, CONVERT_DEVOTION, SERMON_RADIUS,
@@ -115,6 +115,11 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
 
   // ---- shared navigation bits ----
   const staticObstacles = world.obstacles.filter((o) => !o.slab && !o.rest);
+  // every villager walks the same valley, so the static base grid is built once and copied
+  let sharedNavBase = null;
+  const navBase = () => (sharedNavBase || (sharedNavBase = buildNavBase({
+    half: 80, cell: 0.45, obstacles: staticObstacles, idolField, river: world.river,
+  })));
 
   const npcs = [];
   const blockers = [];
@@ -169,15 +174,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     const anim = new Anim(new THREE.AnimationMixer(root), tpl.clips);
     const hasJumpIdle = tpl.clips.some((c) => c.name === 'Jump_Idle');
 
-    // ---- per-villager nav grid (clearing + village, river & solids blocked) ----
-    const nav = createNav({ half: 44, cell: 0.45, obstacles: staticObstacles, idolField });
-    if (world.river) {
-      for (let iz = 0; iz < nav.n; iz++) {
-        for (let ix = 0; ix < nav.n; ix++) {
-          if (world.river.isNear(nav.cx(ix), nav.cz(iz), 0.3)) nav.base[iz * nav.n + ix] = 1;
-        }
-      }
-    }
+    // ---- per-villager nav grid (whole valley copy: clearing, forest walk & village) ----
+    const nav = createNav({ half: 80, cell: 0.45, preset: navBase() });
     const WALK_R = nav.half - 0.8;
     const isShop = !!spec.shopkeeper;
     const home = {
@@ -349,12 +347,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
 
     /** A free spot out across the meadow / forest edge for an occasional stroll. */
     function pickStrollSpot() {
-      for (let k = 0; k < 40; k++) {
+      for (let k = 0; k < 48; k++) {
+        // a ring around the village and its forest edge — strolls stay near home
         const a = Math.random() * TAU;
-        const rr = 7 + Math.random() * 27;
-        const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        const rr = 9 + Math.random() * 24;
+        const x = VILLAGE.center.x + Math.cos(a) * rr, z = VILLAGE.center.z + Math.sin(a) * rr;
         if (Math.hypot(x - VILLAGE.green.x, z - VILLAGE.green.z) < 8) continue; // out of the village itself
-        if (Math.hypot(x, z) < 5.6) continue;                                    // clear of the plinth
+        if (Math.hypot(x, z) < 8 || Math.hypot(x, z) > 71) continue;            // inside the valley, clear of the plinth
         if (world.river && world.river.isNear(x, z, 1.4)) continue;
         if (!spotFree(x, z, 0.8)) continue;
         const route = nav.findPath(pos.x, pos.z, x, z, [], 0.46, 0.45);

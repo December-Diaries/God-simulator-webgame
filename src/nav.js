@@ -12,19 +12,24 @@ const NEIGHBOURS = [
   [1, 1, SQRT2], [1, -1, SQRT2], [-1, 1, SQRT2], [-1, -1, SQRT2],
 ];
 
-export function createNav({ half = 10.6, cell = 0.42, obstacles = [], idolField = null, idolBlock = 0.12 } = {}) {
+/**
+ * Build a static nav base grid (1 = blocked): world edge, round obstacles, the
+ * idol's footprint and the river. Pass the result as `preset` to createNav() so
+ * several villagers can share one build (createNav copies the array).
+ */
+export function buildNavBase({ half = 10.6, cell = 0.42, obstacles = [], idolField = null, idolBlock = 0.12, river = null, riverPad = 0.3 } = {}) {
   const n = Math.ceil((2 * half) / cell);
-  const base = new Uint8Array(n * n); // 1 = statically blocked
+  const base = new Uint8Array(n * n);
   const cx = (ix) => -half + (ix + 0.5) * cell;
   const cz = (iz) => -half + (iz + 0.5) * cell;
 
-  // outside the working meadow
+  // outside the working valley
   for (let iz = 0; iz < n; iz++) {
     for (let ix = 0; ix < n; ix++) {
       if (Math.hypot(cx(ix), cz(iz)) > half - 0.25) base[iz * n + ix] = 1;
     }
   }
-  // round obstacles (rocks, trees, bushes, stepping stones, rest spots)
+  // round obstacles (rocks, trees, bushes, stepping stones, rest spots, buildings)
   for (const o of obstacles) {
     const r = o.r + 0.36;
     const ix0 = Math.max(0, Math.floor((o.x - r + half) / cell));
@@ -38,11 +43,14 @@ export function createNav({ half = 10.6, cell = 0.42, obstacles = [], idolField 
       }
     }
   }
-  // the idol's physical footprint (body clearance sampled on the height field)
+  // the idol's physical footprint (body clearance sampled on the height field) —
+  // only the few cells around the plinth can possibly be inside it
   if (idolField) {
-    const clear = 0.24;
-    for (let iz = 0; iz < n; iz++) {
-      for (let ix = 0; ix < n; ix++) {
+    const clear = 0.24, R = 4.2;
+    const ixA = Math.max(0, Math.floor((-R + half) / cell)), ixB = Math.min(n - 1, Math.ceil((R + half) / cell));
+    const izA = Math.max(0, Math.floor((-R + half) / cell)), izB = Math.min(n - 1, Math.ceil((R + half) / cell));
+    for (let iz = izA; iz <= izB; iz++) {
+      for (let ix = ixA; ix <= ixB; ix++) {
         if (base[iz * n + ix]) continue;
         const x = cx(ix), z = cz(iz);
         if (
@@ -55,6 +63,23 @@ export function createNav({ half = 10.6, cell = 0.42, obstacles = [], idolField 
       }
     }
   }
+  // the river is not walkable (its water and a small bank pad)
+  if (river) {
+    for (let iz = 0; iz < n; iz++) {
+      for (let ix = 0; ix < n; ix++) {
+        if (base[iz * n + ix]) continue;
+        if (river.isNear(cx(ix), cz(iz), riverPad)) base[iz * n + ix] = 1;
+      }
+    }
+  }
+  return { n, base };
+}
+
+export function createNav({ half = 10.6, cell = 0.42, obstacles = [], idolField = null, idolBlock = 0.12, river = null, preset = null } = {}) {
+  const n = Math.ceil((2 * half) / cell);
+  const base = preset && preset.n === n ? new Uint8Array(preset.base) : buildNavBase({ half, cell, obstacles, idolField, idolBlock, river }).base; // 1 = statically blocked
+  const cx = (ix) => -half + (ix + 0.5) * cell;
+  const cz = (iz) => -half + (iz + 0.5) * cell;
 
   // ---- search scratch (reused across queries) ----
   const N = n * n;

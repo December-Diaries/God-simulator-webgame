@@ -15,13 +15,13 @@ export const FOG_DENSITY = 0.0115;
 //  carves its bed and banks, and the water mesh reads the same samples.
 // --------------------------------------------------------------------------
 const RIVER_CTRL = [
-  // upper reaches: out of the north-west hills, past the village's far side
-  [-98, -44], [-84, -34], [-68, -24], [-52, -17], [-39, -8], [-30, -1.5],
+  // upper reaches: out of the north-west hills, past the far side of the valley
+  [-140, -64], [-120, -51], [-100, -43], [-82, -33], [-66, -24], [-52, -17], [-39, -8], [-30, -1.5],
   // the bend that cradles the clearing
   [-21, -8.2], [-13.2, -12.6], [-6.0, -13.2], [1.2, -14.1], [8.2, -13.0],
   [13.2, -8.3], [15.2, -1.6], [15.0, 5.4], [17.0, 11.2], [22.5, 16.0], [31.5, 20.5],
   // lower reaches: off to the south-east
-  [44, 27.5], [60, 31], [78, 40], [98, 56],
+  [44, 27.5], [60, 31], [80, 41], [100, 56], [120, 67], [140, 80],
 ];
 const RIVER = [];
 (function sampleRiver() {
@@ -123,9 +123,10 @@ function baseHeight(x, z) {
       0.19 * Math.sin(x * 0.19 + 0.5) * Math.sin(z * 0.17 + 1.1)) *
     flat;
   const ang = Math.atan2(z, x);
-  // rolling rim hills: gentle around the clearing + village (r < 28), climbing
-  // to a wooded ridge at the edge of the world (r 30 → 70)
-  const hill = smoothstep(27, 66, r);
+  // rolling rim hills: a broad gentle valley floor around the clearing, the long
+  // forest walk and the far village (r < 84), climbing to a wooded ridge at the
+  // edge of the world (r 84 → 134)
+  const hill = smoothstep(84, 134, r);
   h += hill * (3.0 + 1.7 * Math.sin(ang * 2.0 + 0.6) + 0.9 * Math.sin(ang * 5.0 + 1.1)) + hill * hill * 4.2;
   return h;
 }
@@ -297,8 +298,8 @@ export function createSky() {
 //  Terrain mesh (vertex-coloured, receives shadows; mostly hidden by grass)
 // --------------------------------------------------------------------------
 function buildTerrain() {
-  const SIZE = 190;
-  const SEG = 250;
+  const SIZE = 280;
+  const SEG = 300;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -321,7 +322,7 @@ function buildTerrain() {
     const n = 0.5 + 0.5 * Math.sin(x * 0.31 + 1.2) * Math.cos(z * 0.27 + 0.4);
     const n2 = 0.5 + 0.5 * Math.sin(x * 0.9 + z * 0.7 + 2.0);
     tmp.copy(cGrassA).lerp(cGrassB, clamp(n * 0.8 + n2 * 0.2));
-    tmp.lerp(cGrassC, smoothstep(26, 62, r) * 0.45 * n2);
+    tmp.lerp(cGrassC, smoothstep(30, 100, r) * 0.45 * n2);
     // trampled soil / moss apron around the idol's plinth
     const apron = 1.0 - smoothstep(2.5, 4.6, r + (n2 - 0.5) * 1.2);
     tmp.lerp(n > 0.5 ? cMoss : cSoil, apron * 0.85);
@@ -362,20 +363,22 @@ function buildTerrain() {
 //  Grass: one instanced draw call of wind-blown blades
 // --------------------------------------------------------------------------
 function buildGrass(rand, avoided) {
-  const MAX = 76000;
+  const MAX = 118000;
   const offsets = [];
   const data = [];
   let tries = 0;
-  while (offsets.length / 3 < MAX && tries < MAX * 6) {
+  while (offsets.length / 3 < MAX && tries < MAX * 8) {
     tries++;
-    const r = Math.sqrt(rand()) * 47.0;
+    const r = Math.sqrt(rand()) * 73.0;
     const a = rand() * TAU;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     if (r < 2.72) continue;
     if (river.isNear(x, z, 0.12)) continue; // the river & its wet edge stay bare
     if (villageFloraSkip(x, z)) continue; // trodden earth on the village green and trail
-    if (r > 27 && rand() < 0.35) continue; // thinner far out
+    // thinner far out, but keep the village glade and the forest trail lush
+    const nearVillage = Math.hypot(x - VILLAGE.center.x, z - VILLAGE.center.z) < 21;
+    if (r > 34 && !nearVillage && rand() < 0.4) continue;
     let blocked = false;
     for (let i = 0; i < avoided.length; i++) {
       const o = avoided[i];
@@ -498,7 +501,7 @@ function buildFlowers(rand, avoided) {
   const tints = [];
   const place = (x, z) => {
     const r = Math.hypot(x, z);
-    if (r < 3.05 || r > 36) return;
+    if (r < 3.05 || r > 60) return;
     if (river.isNear(x, z, 0.15)) return;
     if (villageFloraSkip(x, z)) return;
     for (const o of avoided) {
@@ -511,9 +514,9 @@ function buildFlowers(rand, avoided) {
     tints.push(pick(rand, PALETTE));
   };
   // drifts
-  for (let c = 0; c < 72; c++) {
+  for (let c = 0; c < 108; c++) {
     const a = rand() * TAU;
-    const rr = 3.6 + Math.pow(rand(), 0.78) * 30;
+    const rr = 3.6 + Math.pow(rand(), 0.78) * 51;
     const cx = Math.cos(a) * rr;
     const cz = Math.sin(a) * rr;
     const color = pick(rand, PALETTE);
@@ -529,9 +532,9 @@ function buildFlowers(rand, avoided) {
     }
   }
   // scattered singles
-  for (let i = 0; i < 580; i++) {
+  for (let i = 0; i < 880; i++) {
     const a = rand() * TAU;
-    const rr = 3.2 + Math.pow(rand(), 0.82) * 32;
+    const rr = 3.2 + Math.pow(rand(), 0.82) * 55;
     place(Math.cos(a) * rr, Math.sin(a) * rr);
   }
   const count = offsets.length / 3;
@@ -872,7 +875,7 @@ function buildTreesAndBushes(rand) {
   ];
   // hand-placed trees that would stand in the river are left out; the forest
   // generator below fills the ring in around them instead
-  const trees = BASE_TREES.filter((t) => !river.isNear(t.x, t.z, 1.9));
+  const trees = BASE_TREES.filter((t) => !river.isNear(t.x, t.z, 1.9) && !villageTreeBlocked(t.x, t.z));
 
   // ---- young forest: more broadleaf trees between the clearing and the backdrop ----
   {
@@ -883,10 +886,10 @@ function buildTreesAndBushes(rand) {
     const CLEAR_CAMS = [{ x: 5.3, z: 13.3, r: 5.0 }, { x: 3.8, z: 11.5, r: 4.0 }];
     const taken = trees.map((t) => ({ x: t.x, z: t.z, rad: Math.max(2.4, t.h * 0.34 + 1.2) }));
     let made = 0, tries = 0;
-    while (made < 105 && tries < 9000) {
+    while (made < 235 && tries < 30000) {
       tries++;
       const a = fr() * TAU;
-      const rr = 12.3 + Math.pow(fr(), 1.08) * 31.8;
+      const rr = 12.3 + Math.pow(fr(), 1.06) * 58.0;
       const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       if (river.isNear(x, z, 2.3)) continue;
       if (villageTreeBlocked(x, z)) continue; // keep the village glade and its footpath open
@@ -922,12 +925,14 @@ function buildTreesAndBushes(rand) {
     { x: -3.6, z: 8.6, palette: 3, blobs: [[0, 0.5, 0, 0.72], [0.55, 0.42, -0.2, 0.48]], leaves: 270 },
     { x: 4.6, z: -8.2, palette: 1, blobs: [[0, 0.55, 0, 0.8], [-0.65, 0.45, 0.2, 0.5], [0.5, 0.48, 0.3, 0.52]], leaves: 300 },
     { x: -12.2, z: -1.2, palette: 2, blobs: [[0, 0.55, 0, 0.8], [0.6, 0.45, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.5]], leaves: 280 },
-    // the wider meadow & village edge
+    // the wider meadow along the forest trail & the far village edge
     { x: -15.6, z: 10.4, palette: 1, blobs: [[0, 0.55, 0, 0.78], [0.6, 0.46, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.52]], leaves: 300 },
     { x: -20.6, z: 4.0, palette: 3, blobs: [[0, 0.5, 0, 0.74], [0.55, 0.44, 0.2, 0.5]], leaves: 270 },
-    { x: -34.4, z: 10.2, palette: 0, blobs: [[0, 0.55, 0, 0.8], [0.62, 0.45, 0.22, 0.5], [-0.5, 0.48, -0.15, 0.52]], leaves: 300 },
-    { x: -23.0, z: 20.2, palette: 2, blobs: [[0, 0.52, 0, 0.76], [0.58, 0.44, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.5]], leaves: 280 },
-    { x: -16.2, z: 15.4, palette: 1, blobs: [[0, 0.5, 0, 0.72], [0.5, 0.42, -0.2, 0.48], [-0.52, 0.46, 0.2, 0.5]], leaves: 280 },
+    { x: -30.0, z: 14.6, palette: 2, blobs: [[0, 0.52, 0, 0.76], [0.58, 0.44, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.5]], leaves: 280 },
+    { x: -36.6, z: 7.4, palette: 0, blobs: [[0, 0.55, 0, 0.78], [0.6, 0.46, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.52]], leaves: 290 },
+    { x: -61.4, z: 22.2, palette: 0, blobs: [[0, 0.55, 0, 0.8], [0.62, 0.45, 0.22, 0.5], [-0.5, 0.48, -0.15, 0.52]], leaves: 300 },
+    { x: -50.0, z: 32.2, palette: 2, blobs: [[0, 0.52, 0, 0.76], [0.58, 0.44, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.5]], leaves: 280 },
+    { x: -43.2, z: 27.4, palette: 1, blobs: [[0, 0.5, 0, 0.72], [0.5, 0.42, -0.2, 0.48], [-0.52, 0.46, 0.2, 0.5]], leaves: 280 },
     { x: 5.8, z: 16.6, palette: 0, blobs: [[0, 0.55, 0, 0.78], [0.6, 0.46, 0.2, 0.5], [-0.5, 0.5, -0.2, 0.52]], leaves: 300 },
   ];
 
@@ -1040,10 +1045,10 @@ function buildTreesAndBushes(rand) {
 
   // ---- distant tree line ringing the meadow (depth + softened by fog) ----
   const farRand = rng(4242);
-  const FAR_N = 112;
+  const FAR_N = 190;
   for (let i = 0; i < FAR_N; i++) {
     const a = (i / FAR_N) * TAU + (farRand() - 0.5) * 0.2;
-    const rr = 45 + Math.pow(farRand(), 0.9) * 35.0;
+    const rr = 70 + Math.pow(farRand(), 0.9) * 48.0;
     const x = Math.cos(a) * rr;
     const z = Math.sin(a) * rr;
     if (river.isNear(x, z, 2.8)) continue; // the river slips between the far trees
@@ -1587,17 +1592,20 @@ export function createWorld(scene, renderer, stoneMaps) {
 
   // ---- lights ----
   const sun = new THREE.DirectionalLight('#ffd3a0', 3.35);
-  const SUN_ANCHOR = { x: -9, y: 0, z: 3 }; // shadow frustum centred between clearing and village
-  sun.target.position.set(SUN_ANCHOR.x, SUN_ANCHOR.y, SUN_ANCHOR.z);
-  sun.position.copy(SUN_DIR).multiplyScalar(46).add(sun.target.position);
+  const sunFocus = { x: -9, y: 0, z: 3 }; // shadow frustum follows whatever the camera looks at
+  sun.target.position.set(sunFocus.x, sunFocus.y, sunFocus.z);
+  sun.position.copy(SUN_DIR).multiplyScalar(62).add(sun.target.position);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(3072, 3072);
-  sun.shadow.camera.left = -30;
-  sun.shadow.camera.right = 30;
-  sun.shadow.camera.top = 30;
-  sun.shadow.camera.bottom = -30;
-  sun.shadow.camera.near = 8;
-  sun.shadow.camera.far = 96;
+  // one big, soft shadow box that follows the camera's view: covers the whole visible
+  // valley (clearing, long forest walk & far village) with no shadow-map seam
+  const SHADOW_HALF = 108;
+  sun.shadow.mapSize.set(4096, 4096);
+  sun.shadow.camera.left = -SHADOW_HALF;
+  sun.shadow.camera.right = SHADOW_HALF;
+  sun.shadow.camera.top = SHADOW_HALF;
+  sun.shadow.camera.bottom = -SHADOW_HALF;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 220;
   sun.shadow.bias = -0.00035;
   sun.shadow.normalBias = 0.035;
   sun.shadow.radius = 3.5;
@@ -1677,6 +1685,7 @@ export function createWorld(scene, renderer, stoneMaps) {
     [-3.4, 9.8, 0.85, 0.78], [5.2, 6.2, 0.62, 0.72], [-7.9, 7.6, 0.55, 0.65], [8.1, -1.2, 0.7, 0.74],
     [-4.2, -8.3, 0.95, 0.7], [4.8, -7.2, 0.5, 0.62], [-12.8, 6.9, 0.8, 0.75], [13.4, 1.8, 0.7, 0.7],
     [0.6, -10.4, 0.9, 0.72], [-15.6, -6.3, 0.85, 0.7], [9.4, 10.2, 0.66, 0.68],
+    [-24.5, 14.2, 0.85, 0.72], [-36.8, 8.2, 0.7, 0.7], [-48.5, 34.0, 0.8, 0.74], [-62.5, 32.8, 0.75, 0.7],
   ];
   for (let i = 0; i < rockSpecs.length; i++) {
     const [x, z, radius, squash] = rockSpecs[i];
@@ -1760,6 +1769,7 @@ export function createWorld(scene, renderer, stoneMaps) {
     ['sunCol', 'uSunColor'], ['cloudLight', 'uCloudLight'], ['cloudShade', 'uCloudShade'],
   ];
   const c1 = new THREE.Color(), c2 = new THREE.Color(), cTint = new THREE.Color();
+  const camDir = new THREE.Vector3();
 
   function applyLook() {
     if (!sample) return;
@@ -1799,7 +1809,7 @@ export function createWorld(scene, renderer, stoneMaps) {
     const ky = Math.max(key.y, 0.1);
     const hl = Math.hypot(key.x, key.z) || 1e-4;
     const hk = Math.sqrt(Math.max(0.0001, 1 - ky * ky)) / hl;
-    sun.position.set(key.x * hk * 46 + SUN_ANCHOR.x, ky * 46 + SUN_ANCHOR.y, key.z * hk * 46 + SUN_ANCHOR.z);
+    sun.position.set(key.x * hk * 62 + sunFocus.x, ky * 62 + sunFocus.y, key.z * hk * 62 + sunFocus.z);
     sun.color.copy(s.keyColor).lerp(PAL.beamSun, beam * 0.32 * (1 - 0.5 * nk));
     sun.intensity = s.keyIntensity * Math.max(0, 1 - 0.68 * overcast - 0.15 * storm) * (1 + 0.18 * beam);
 
@@ -1858,6 +1868,23 @@ export function createWorld(scene, renderer, stoneMaps) {
   }
 
   function update(dt, time, camera) {
+    // keep the sun's shadow box centred on the camera's view (the valley is large now):
+    // cast the view ray to the ground plane, clamp it inside the playable valley, snap to
+    // a fine grid so the shadow map doesn't shimmer while panning
+    if (camera) {
+      camera.getWorldDirection(camDir);
+      const fy = camDir.y;
+      const k = fy < -0.06 ? Math.min(52, camera.position.y / -fy) : 14;
+      let fx = camera.position.x + camDir.x * k;
+      let fz = camera.position.z + camDir.z * k;
+      fx = clamp(Math.round(fx * 2) / 2, -36, 36);
+      fz = clamp(Math.round(fz * 2) / 2, -36, 36);
+      if (fx !== sunFocus.x || fz !== sunFocus.z) {
+        sunFocus.x = fx; sunFocus.z = fz;
+        sun.target.position.set(fx, 0, fz);
+        applyLook();
+      }
+    }
     sky.uniforms.uTime.value = time;
     grass.material.uniforms.uTime.value = time;
     grass.material.uniforms.uCamPos.value.copy(camera.position);

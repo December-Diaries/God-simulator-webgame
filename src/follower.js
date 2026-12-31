@@ -146,22 +146,14 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   group.add(carryMesh);
 
   // ---------------- state ----------------
-  // the walkable map: clearing, village and the forest lane between them (r ≤ 44)
+  // the walkable map: the clearing, the long forest trail and the far village (r ≤ 80)
   const nav = createNav({
-    half: 44, cell: 0.45,
+    half: 80, cell: 0.45,
     obstacles: world.obstacles.filter((o) => !o.slab && !o.rest),
     idolField,
+    river: world.river, // the river is not walkable — dropped in, they wade out to the bank
   });
   const WALK_R = nav.half - 0.8;
-  // the river is not walkable — except when the god drops the follower in, in which
-  // case they wade straight out to the bank and pick up their route from there
-  if (world.river) {
-    for (let iz = 0; iz < nav.n; iz++) {
-      for (let ix = 0; ix < nav.n; ix++) {
-        if (world.river.isNear(nav.cx(ix), nav.cz(iz), 0.3)) nav.base[iz * nav.n + ix] = 1;
-      }
-    }
-  }
 
   const y0 = Math.atan2(-start.x, -start.z); // facing the idol
   const S = {

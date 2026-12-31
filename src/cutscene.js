@@ -1,7 +1,15 @@
-// Opening cutscene: at dusk a lone wanderer follows the old path through the
-// forest and finds the sleeping idol. They reach out — the ember wakes, the
-// night rolls back into first light, and the wanderer becomes the god's first
-// follower (the halo mark appears above their head).
+// Opening cutscene: at dusk a lone wanderer — far from any village — follows
+// the old path through the forest and stumbles upon the sleeping idol. They
+// reach out — the ember wakes, the night rolls back into first light, and the
+// wanderer becomes the god's first follower (the halo mark appears above them).
+//
+// Shots (hard cuts between them, glides within each):
+//   0.0– 2.6  wide dusk establishing shot of the clearing and the wanderer arriving
+//   2.6– 5.5  close-up tracking shot of the first follower walking up the path
+//   5.5– 7.4  close two-shot: the follower at the plinth reaching out to the idol
+//   7.4– 9.0  over-the-shoulder close-up of the idol as its ember ignites
+//   9.0–12.6  dawn two-shot of the new follower (halo) and the idol, pulling back
+//  12.6–17.2  glide back to the god's home framing
 //
 // The cutscene only drives the camera, the follower's scripted walk/prayer and
 // two values the rest of the game reads every frame: `state.tod` and
@@ -11,7 +19,7 @@ import { clamp, lerp, smoothstep } from './util.js';
 
 export const DUSK_TOD = 18.95;   // last light — twilight purple over the clearing
 export const DAWN_TOD = 6.35;    // first light — where the game's first morning starts
-export const CUTSCENE_LENGTH = 15.6;
+export const CUTSCENE_LENGTH = 17.2;
 const AWAKEN_T = 8.4;
 const MARK_T = 9.15;
 const DAWN_START = 8.4, DAWN_END = 12.0;
@@ -33,24 +41,59 @@ export function createCutscene({ camera, rig, follower, home }) {
   let onEvent = null;
   const emit = (name, data) => { if (onEvent) onEvent(name, data); };
 
-  // Camera stays inside the clearing (the wide shots hug the tree line).
-  const keys = [
-    { t: 0.0, az: 0.42, el: 0.36, dist: 12.6, tx: 0.5, ty: 1.8, tz: 2.6 },
-    { t: 6.2, az: 0.32, el: 0.17, dist: 10.8, tx: 0.1, ty: 2.15, tz: 1.5 },
-    { t: AWAKEN_T, az: 0.16, el: 0.11, dist: 8.6, tx: 0.06, ty: 2.15, tz: 1.5 },
-    { t: DAWN_END, az: 0.05, el: 0.11, dist: 8.4, tx: 0.0, ty: 2.2, tz: 1.2 },
-    { t: CUTSCENE_LENGTH, az: home.az, el: home.el, dist: home.dist, tx: 0.0, ty: 2.05, tz: 2.3 },
+  // Camera shots (hard cuts between them, eased glides inside each). `follow` shots
+  // track the wanderer: their tx/ty/tz are offsets from the follower's feet.
+  const SHOTS = [
+    { // 1) wide dusk establishing shot of the clearing, the idol and the arriving wanderer
+      t0: 0.0, t1: 2.6,
+      a: { az: 0.42, el: 0.36, dist: 12.6, tx: 0.5, ty: 1.8, tz: 2.6 },
+      b: { az: 0.35, el: 0.29, dist: 11.2, tx: 0.3, ty: 1.85, tz: 2.4 },
+    },
+    { // 2) close-up tracking shot of the first follower walking up the path
+      t0: 2.6, t1: 5.5, cut: true, follow: true,
+      a: { az: -2.30, el: 0.12, dist: 3.4, tx: 0.0, ty: 0.92, tz: 0.0 },
+      b: { az: -2.62, el: 0.12, dist: 3.0, tx: 0.0, ty: 0.92, tz: 0.0 },
+    },
+    { // 3) close two-shot: the follower arrives at the plinth and reaches out to the idol
+      t0: 5.5, t1: 7.4, cut: true,
+      a: { az: -0.74, el: 0.06, dist: 8.2, tx: 0.42, ty: 1.72, tz: 1.05 },
+      b: { az: -0.66, el: 0.09, dist: 7.8, tx: 0.38, ty: 1.7, tz: 1.0 },
+    },
+    { // 4) close-up of the idol's face and ember as it ignites
+      t0: 7.4, t1: 9.0, cut: true,
+      a: { az: 0.24, el: 0.12, dist: 6.1, tx: 0.0, ty: 3.2, tz: 0.3 },
+      b: { az: 0.08, el: 0.09, dist: 5.6, tx: 0.0, ty: 3.25, tz: 0.3 },
+    },
+    { // 5) dawn two-shot of the new follower (halo) and the idol, pulling back
+      t0: 9.0, t1: 12.6, cut: true,
+      a: { az: -0.55, el: 0.10, dist: 8.7, tx: 0.1, ty: 2.12, tz: 0.75 },
+      b: { az: -0.12, el: 0.24, dist: 11.3, tx: 0.0, ty: 1.95, tz: 1.3 },
+    },
+    { // 6) glide back to the god's home framing
+      t0: 12.6, t1: CUTSCENE_LENGTH,
+      a: { az: -0.15, el: 0.26, dist: 10.5, tx: 0.0, ty: 1.7, tz: 1.7 },
+      b: { az: home.az, el: home.el, dist: home.dist, tx: 0.0, ty: 2.05, tz: 2.3 },
+    },
   ];
 
   let walkStarted = false, arrived = false, awakened = false, marked = false, ended = false;
 
   function placeCamera(t) {
-    let i = 0;
-    while (i < keys.length - 2 && t > keys[i + 1].t) i++;
-    const a = keys[i], b = keys[i + 1];
-    const u = ease((t - a.t) / (b.t - a.t));
+    let shot = SHOTS[SHOTS.length - 1];
+    for (let i = 0; i < SHOTS.length; i++) {
+      if (t >= SHOTS[i].t0 && t < SHOTS[i].t1) { shot = SHOTS[i]; break; }
+    }
+    const u = ease((t - shot.t0) / (shot.t1 - shot.t0));
+    const a = shot.a, b = shot.b;
     const az = lerp(a.az, b.az, u), el = lerp(a.el, b.el, u), dist = lerp(a.dist, b.dist, u);
-    const tx = lerp(a.tx, b.tx, u), ty = lerp(a.ty, b.ty, u), tz = lerp(a.tz, b.tz, u);
+    let tx, ty, tz;
+    if (shot.follow) {
+      // tracking shot: target rides on the follower's chest
+      const fx = lerp(a.tx, b.tx, u), fy = lerp(a.ty, b.ty, u), fz = lerp(a.tz, b.tz, u);
+      tx = follower.pos.x + fx; ty = follower.pos.y + fy; tz = follower.pos.z + fz;
+    } else {
+      tx = lerp(a.tx, b.tx, u); ty = lerp(a.ty, b.ty, u); tz = lerp(a.tz, b.tz, u);
+    }
     const ce = Math.cos(el), se = Math.sin(el);
     camera.position.set(tx + Math.sin(az) * ce * dist, ty + se * dist, tz + Math.cos(az) * ce * dist);
     camera.lookAt(tx, ty, tz);

@@ -118,12 +118,12 @@ move between devices) or a cloud backend without changing the slot model.
 | Save chip (top-right) | Save now into the active slot (autosave runs every 30 s too) | same |
 
 **Roaming the valley in god view:** the god's camera is free — it passes straight through
-trees and canopies, with no collision against them. The focus point can roam up to 60 m from
-the idol with `WASD`/arrows or right-drag (the village is ~28 m west of the clearing); its
-height follows the terrain (hills lift the view). Only the ground (the camera never sinks
-below it) and the edge of the terrain mesh (r 88) contain it; zoom reaches 34 m. Near home,
-leaving the camera alone for a few seconds lets it drift slowly on its own again; far away
-it leaves your framing alone.
+trees and canopies, with no collision against them. The focus point can roam up to 78 m from
+the idol with `WASD`/arrows or right-drag (the village is ~57 m west-south-west of the
+clearing, down a long forest trail); its height follows the terrain (hills lift the view).
+Only the ground (the camera never sinks below it) and the edge of the terrain mesh (r 104)
+contain it; zoom reaches 34 m. Near home, leaving the camera alone for a few seconds lets it
+drift slowly on its own again; far away it leaves your framing alone.
 The opening story can be skipped with `Esc`, `Space`, `Enter`, a click, or the *skip the
 story* pill.
 
@@ -141,8 +141,8 @@ them. A press that moves less than 4 px is a **click** instead, and opens the fo
 inspector. The ring moves to the drop spot: released, they fall with gravity, land and
 carry on with their day. Dropping
 somewhere solid is refused gently: the drop spot is pushed clear of the idol's plinth,
-trees, rocks, cottages, the hut and the other solid obstacles and clamped to r ≤ 42 (the
-whole walkable valley, including the village). Over water is allowed — they land with a
+trees, rocks, cottages, the hut and the other solid obstacles and clamped to r ≤ 72 (the
+whole walkable valley, including the far village). Over water is allowed — they land with a
 splash, lose a little devotion (−0.03) and wade straight out to the nearest bank.
 While carrying, a small pill appears above the hint bar when the follower could preach to
 someone standing nearby (`E · nudge to preach here`); press `E` and it changes to *will
@@ -192,16 +192,22 @@ disabled (*needs 50% devotion*, *bring them near someone who does not yet believ
 
 ### The opening cutscene (`src/cutscene.js`)
 
-On a normal first load, after choosing your keeper in an empty slot (**Begin**), a ~16 s
-in-engine story plays at dusk (loading a saved keeper skips it):
+On a normal first load, after choosing your keeper in an empty slot (**Begin**), a ~17 s
+in-engine story plays at dusk (loading a saved keeper skips it). It is cut as a little
+sequence of hard-cut shots (glides within each shot):
 
-1. A wide dusk view of the clearing, the idol cold and dark. A lone wanderer walks up the
-   stepping-stone path toward it while the camera drifts in.
-2. They stop in front of the plinth and reach out. The ember ignites with a flare (light,
-   bloom, a cream bloom overlay, a low swell and chimes), the night passes into dawn in a
-   few seconds, and the wanderer kneels in prayer.
-3. A small golden halo appears above their head — the mark of a follower — and the camera
-   rises back to the god's-eye view as the HUD fades in and Faith I is announced.
+1. **0.0–2.6 s — wide dusk establishing shot** of the clearing, the idol cold and dark; a
+   lone wanderer (far from any village) walks up the stepping-stone path toward it.
+2. **2.6–5.5 s — close-up tracking shot of the first follower**: the camera rides beside
+   Mira as she walks up the path toward the plinth.
+3. **5.5–7.4 s — close two-shot of the follower and the idol**: Mira arrives in front of
+   the plinth and reaches out; she and the idol share the frame.
+4. **7.4–9.0 s — close-up of the idol** as the ember ignites (at 8.4 s) with a flare (light,
+   bloom, a cream bloom overlay), the night passes into dawn in a few seconds.
+5. **9.0–12.6 s — dawn two-shot** of the new follower (a small golden halo appearing at
+   9.15 s) and the idol in first light, pulling back.
+6. **12.6–17.2 s — glide back to the god's-eye view** as the HUD fades in and Faith I is
+   announced.
 
 `?skipintro=1` skips the story when a new keeper begins (first morning, follower already
 marked); `?cutscene=1` forces the story (also in `shot` mode, e.g. `?shot=1&cutscene=1&t=9`).
@@ -365,20 +371,22 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   shader — deep teal-blue in the channel, paler in the shallows, flow-driven ripples and
   streaks, drifting glints, a sky sheen at grazing angles and soft foam where the current
   meets the banks. Grass, flowers, trees, rocks and bushes all keep out of the water. The
-  the river flows off the map edge on both ends (NW upper reaches, SE lower reaches); the
-  pilgrim may wade it and roam the whole valley (bounds r ≤ 41); the god camera simply
+  river flows off the map edges on both ends (far NW upper reaches, far SE lower reaches);
+  the pilgrim may wade it and roam the whole valley (bounds r ≤ 72); the god camera simply
   flies over it.
-- **The valley** — the terrain mesh is 190 m across (was 120), with gentle ground out to
-  r ≈ 28 and rolling wooded rim hills from r 27 to 66 so the clearing and the village sit in
-  one soft bowl. Grass (76k instanced blades) reaches r 47 with thinning far out, flowers
-  reach r 36, pollen and fireflies follow. The sun's shadow frustum is centred between
-  clearing and village (±30 m, 3072² map) so cottages and villagers cast shadows too.
-- **The forest** — 110 broadleaf trees: the hand-placed ones kept clear of the river plus a
-  seeded generator (`rng(9071)`) filling r 12.3–44 m with young trees, skipping the river,
-  the village glade, its open meadow link to the clearing and the footpath, and keeping the
-  home god-camera and cutscene sightlines open. A 112-tree backdrop band (r 45–80) closes
-  the horizon. Every playable-area tree still carries its trunk hit circle for the pilgrim,
-  the herd, the villagers and nav routes.
+- **The valley** — the terrain mesh is 280 m across, with gentle ground out to r ≈ 84 and
+  rolling wooded rim hills from r 84 to 134 so the clearing, the long forest walk and the
+  far village all sit in one soft bowl. Grass (~118k instanced blades) reaches r 73 with
+  thinning far out (dense in the village glade), flowers reach r 60, pollen and fireflies
+  follow. The sun's shadow box follows the camera's view (clamped to ±36 m around the
+  looked-at ground, half-size 108 m, 4096² map) so shadows stay seamless across the whole
+  visible valley — clearing, forest trail and village alike.
+- **The forest** — 237 broadleaf trees: the hand-placed ones around the clearing kept clear
+  of the river plus a seeded generator (`rng(9071)`) filling r 12.3–70 m with young trees,
+  skipping the river, the far village glade, the little meadow knoll west of the clearing
+  and the long footpath, and keeping the home god-camera and cutscene sightlines open. A
+  190-tree backdrop band (r 70–118) closes the horizon. Every playable-area tree still
+  carries its trunk hit circle for the pilgrim, the herd, the villagers and nav routes.
 - **Day/night (`src/daylight.js`)** — 480 s per day. A stop table keyed on sun elevation
   drives the sun arc (sunrise 05:54 east, sunset 18:51 west), a low moon behind the idol
   (rises 19:18, sets 05:24), sky colours, stars, light rig, fog, environment, exposure,
@@ -413,8 +421,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 
 ### The village & its people (`src/village.js`, `src/npc.js`)
 
-A worn footpath leaves the clearing's west side and climbs gently to a green in the woods,
-~28 m from the idol. **Seven thatched cottages** stand around a campfire and a roofed well
+A long worn footpath leaves the clearing's west side, crosses a small meadow knoll and
+winds through the forest to a green in the woods ~57 m from the idol (down a red-stone
+stepping-stone trail) — far enough that the opening's wanderer really does stumble upon the
+idol by accident. **Seven thatched cottages** stand around a campfire and a roofed well
 (every villager — including the shopkeepers — has their own assigned hut and goes inside at
 night; a few sometimes stay out at the campfire). All construction keeps clear space from
 existing buildings, door-front routes and the footpath: 14 shed/coop plots sit out behind
@@ -582,7 +592,7 @@ so timings there are not representative of a real GPU.
 index.html            markup for stage, veil (keeper slots), HUD (faith panel, save chip, inspector, guidance, toast), cutscene skip
 src/main.js           boot, loop, cutscene wiring, faith/abilities, save slots & state capture/load, HUD, shot/debug flags
 src/save.js           three named save slots in the browser profile (localStorage), safe read/write/rename/delete
-src/cutscene.js       the opening story: camera keys, scripted walk, dusk→dawn, idol waking
+src/cutscene.js       the opening story: hard-cut shots (wide → close-up Mira → two-shot → idol ember → dawn two-shot), scripted walk, dusk→dawn, idol waking
 src/follower.js       Mira, the first follower: model, halo mark, needs, task AI, nav, preaching, lifted/dropped states, inspector info, cutscene hooks
 src/npc.js            five villagers + Orrin & Mara (shopkeepers): needs, conversion, preaching, sheds/coops, loans, produce, cooking & sharing, shop shifts, coins
 src/faith.js          Faith from followers' devotion, tiers & permanent unlocks, Faith Points
@@ -593,7 +603,7 @@ src/heightfield.js    top-down solid height field rasterised from the idol's tri
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
 src/daylight.js       clock → sun/moon positions, sky palette, light rig, grade, labels
 src/idol.js           idol shading (stone, ember, runes, lights, sparks, awake level) + hitbox
-src/world.js          sky, lights, 190 m terrain, river carve + water shader, grass, flowers, forest, bushes, rain, sunbeams, fireflies
+src/world.js          sky, lights, 280 m terrain, extended river carve + water shader, grass, flowers, forest, bushes, camera-following shadow box, rain, sunbeams, fireflies
 src/village.js        village layout + keep-outs (pure data), procedural cottages, campfire, well, trail, shop, shed/coop meshes
 src/avatar.js         the player's golden pilgrim: input, physics, height-field collision, soft others (skips a lifted follower)
 src/grab.js           the god's hand (god view): screen-space picking, click-vs-drag, carry & drop, hover/grab cursors

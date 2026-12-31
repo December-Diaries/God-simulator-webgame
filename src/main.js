@@ -210,8 +210,8 @@ async function boot() {
     autoDrift: !SHOT,
     groundAt: (x, z) => world.groundHeight(x, z),
     // the god's camera passes freely through the trees and canopies (no collisions)
-    panRadius: 60,
-    camMaxRadius: 88,
+    panRadius: 78,
+    camMaxRadius: 104,
   });
   rig.update(0.016);
 
@@ -484,7 +484,7 @@ async function boot() {
 
   /** Push a requested spawn spot to somewhere valid (not in water, on the plinth, in a tree…) or null. */
   function resolveSpawn(x, z, kind, animal) {
-    const rMax = kind === 'logs' ? 40 : (animal === 'cow' ? 30 : 34);
+    const rMax = kind === 'logs' ? 70 : (animal === 'cow' ? 68 : 70);
     const minR = kind === 'logs' ? 4.3 : 4.0;
     const pad = kind === 'logs' ? 0.55 : (animal === 'cow' ? 0.95 : animal === 'chicken' ? 0.42 : 0.62);
     for (let pass = 0; pass < 4; pass++) {
@@ -1177,7 +1177,7 @@ async function boot() {
   // the forest edges and the village — kept clear of the idol's plinth, trees, rocks,
   // cottages, the hut and other solid things, and inside the follower's walkable
   // radius. Water is allowed: they land with a splash and wade out to the bank.
-  const DROP_R = 42;
+  const DROP_R = 72;
   function resolveDrop(x, z) {
     for (let pass = 0; pass < 4; pass++) {
       let r = Math.hypot(x, z) || 1e-4;

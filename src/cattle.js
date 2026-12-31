@@ -89,7 +89,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   function blockedSpot(x, z, pad = 0.6, g = null) {
     const r = Math.hypot(x, z);
     if (r < 3.45 + pad * 0.5) return true; // the idol's plinth
-    if (r > 41) return true;
+    if (r > 72) return true;
     if (world.river && world.river.isNear(x, z, 0.5)) return true;
     for (const o of (world.walkObstacles || world.obstacles)) {
       if (Math.hypot(x - o.x, z - o.z) < o.r + pad * (g ? Math.min(1, g.cfg.radius / 0.4) : 1)) return true;
@@ -358,8 +358,8 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     if (!Array.isArray(list)) return;
     for (const s of list.slice(0, max)) {
       const kind = SPECIES[s.kind] ? s.kind : 'goat';
-      const x = Number.isFinite(s.x) ? clamp(s.x, -41, 41) : 4;
-      const z = Number.isFinite(s.z) ? clamp(s.z, -41, 41) : 5;
+      const x = Number.isFinite(s.x) ? clamp(s.x, -72, 72) : 4;
+      const z = Number.isFinite(s.z) ? clamp(s.z, -72, 72) : 5;
       if (Math.hypot(x, z) < 3.4) continue;
       const g = spawnAt(kind, { x, z });
       if (!g) continue;
@@ -516,7 +516,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
         }
         // stay inside the valley
         rr = Math.hypot(nx, nz) || 0.001;
-        if (rr > 41) { nx *= 41 / rr; nz *= 41 / rr; }
+        if (rr > 72) { nx *= 72 / rr; nz *= 72 / rr; }
         g.pos.x = nx; g.pos.z = nz;
       }
 
