@@ -148,7 +148,7 @@ async function boot() {
   setStatus('settling the clearing');
   const homestead = createHomestead({
     world, scene,
-    onLogLand: () => sound.thunk(0.9),
+    onLogLand: (log) => { sound.thunk(0.9); assignLogOwner(log); },
   });
 
   setStatus('raising the village');
@@ -423,6 +423,101 @@ async function boot() {
   let ownerHighlight = null;
   function highlightKeeper(owner) { ownerHighlight = { agent: owner, until: sim.time + 6 }; ownerRing.visible = true; }
 
+  // ---------------- claiming things dropped in the valley ----------------
+  // A dropped animal or bundle of logs belongs to whoever is within sight of it: the
+  // nearest villager (or Mira) inside CLAIM_SIGHT when it lands, or whoever it is dropped
+  // at the feet of. Dropped out of everyone's sight it stays unclaimed (a "stray" goat,
+  // loose logs) until someone wanders within range and discovers it.
+  const CLAIM_SIGHT = 9.0;
+
+  /** Can this villager / Mira notice and claim something on the ground right now? */
+  function claimantReady(a) {
+    if (!a) return false;
+    if (a === follower) {
+      if (a.held || a.falling || a.wading || a.scripted) return false;
+      const act = a.act;
+      return !(act && (act.type === 'sleep' || act.type === 'shelter'));
+    }
+    const S = a.debug;
+    if (!S || S.held || S.falling || S.wading || S.script) return false;
+    return !(S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert'));
+  }
+
+  /** Nearest available claimant to (x, z) within maxDist, or null. */
+  function nearestClaimant(x, z, maxDist = CLAIM_SIGHT, forLogs = false) {
+    let best = null, bd = maxDist;
+    for (const n of npcs.npcs) {
+      if (!claimantReady(n)) continue;
+      const d = Math.hypot(n.pos.x - x, n.pos.z - z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    // Mira claims animals at any time, and logs only while her own shelter is unfinished
+    if (claimantReady(follower) && (!forLogs || !homestead.built)) {
+      const d = Math.hypot(follower.pos.x - x, follower.pos.z - z);
+      if (d < bd) { bd = d; best = follower; }
+    }
+    return best;
+  }
+
+  /** A free spot near Mira's hut for her animals to roam around (null → stay where dropped). */
+  function miraYard() {
+    const site = homestead.site;
+    for (let rr = 2.4; rr <= 4.4; rr += 0.5) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2 + rr;
+        const x = site.x + Math.cos(a) * rr, z = site.z + Math.sin(a) * rr;
+        const rad = Math.hypot(x, z);
+        if (rad < 4.4 || rad > 26) continue;
+        if (world.river && world.river.isNear(x, z, 1.2)) continue;
+        let ok = true;
+        for (const o of (world.walkObstacles || world.obstacles)) {
+          if (Math.hypot(x - o.x, z - o.z) < o.r + 1.0) { ok = false; break; }
+        }
+        if (ok) return { x, z, roam: 2.6 };
+      }
+    }
+    return null;
+  }
+
+  /** Hand a stray animal to a villager or Mira: nameplate, home yard and a little reaction. */
+  function claimAnimal(g, owner, loud = true) {
+    if (!g || g.ownerId || !owner) return false;
+    const near = Math.hypot(owner.pos.x - g.pos.x, owner.pos.z - g.pos.z) < 4.0;
+    let yard;
+    if (owner === follower) yard = miraYard();
+    else yard = { x: owner.home.x + owner.home.dx * 2.6, z: owner.home.z + owner.home.dz * 2.6, roam: 2.8 };
+    cattle.setOwner(g, owner.id, owner.name, yard);
+    if (owner.claimAnimal) owner.claimAnimal(g, near);
+    highlightKeeper(owner);
+    sound.chime(5, loud ? 0.28 : 0.15, 0, loud ? 0.6 : 0.45);
+    return true;
+  }
+
+  /** Give a freshly landed (or restored) log to the nearest keeper within sight, if any. */
+  function assignLogOwner(log) {
+    if (!log || log.ownerId || log.state !== 'rest') return null;
+    const a = nearestClaimant(log.x, log.z, CLAIM_SIGHT, true);
+    if (!a) return null;
+    log.ownerId = a.id; log.ownerName = a.name;
+    return a;
+  }
+
+  // Every quarter second, let anyone who has wandered close notice unclaimed things.
+  let claimScanT = 0;
+  function scanClaims(dt) {
+    claimScanT -= dt;
+    if (claimScanT > 0) return;
+    claimScanT = 0.25;
+    for (const l of homestead.logs) {
+      if (l.state === 'rest' && !l.claimed && !l.ownerId) assignLogOwner(l);
+    }
+    for (const g of cattle.goats) {
+      if (g.ownerId || g.state === 'arrive') continue; // still falling
+      const a = nearestClaimant(g.pos.x, g.pos.z, CLAIM_SIGHT, false);
+      if (a) claimAnimal(g, a, false);
+    }
+  }
+
   /** Push a requested spawn spot to somewhere valid (not in water, on the plinth, in a tree…) or null. */
   function resolveSpawn(x, z, kind, animal) {
     const rMax = kind === 'logs' ? 40 : (animal === 'cow' ? 30 : 34);
@@ -647,22 +742,15 @@ async function boot() {
     return { ok: true, cost, animalKey: key === 'cattle' ? (animalKey || selectedAnimal) : null };
   }
 
-  /** Claim an animal for the nearest village keeper (dropping it at their feet highlights them). */
+  /** Spawn an animal; whoever is within sight of the spot claims it, otherwise it is a stray. */
   function spawnAnimalAt(animalKey, x, z) {
     const a = ANIMALS[animalKey] || ANIMALS.goat;
     let g = null;
     if (Number.isFinite(x) && Number.isFinite(z)) g = cattle.spawnAnimal(a.key, x, z);
     else g = cattle.spawn(1, a.key)[0] || null;
     if (!g) return null;
-    const owner = npcs.nearestKeeper ? npcs.nearestKeeper(g.pos.x, g.pos.z, 80) : null;
-    if (owner) {
-      const near = Math.hypot(owner.pos.x - g.pos.x, owner.pos.z - g.pos.z) < 4.0;
-      const yard = { x: owner.home.x + owner.home.dx * 2.6, z: owner.home.z + owner.home.dz * 2.6, roam: 2.8 };
-      cattle.setOwner(g, owner.id, owner.name, yard);
-      if (owner.claimAnimal) owner.claimAnimal(g, near);
-      highlightKeeper(owner);
-      sound.chime(5, 0.28, 0, 0.6);
-    }
+    const owner = nearestClaimant(g.pos.x, g.pos.z, CLAIM_SIGHT, false);
+    if (owner) claimAnimal(g, owner, true);
     return g;
   }
 
@@ -1437,6 +1525,7 @@ async function boot() {
     npcs.update(dt, sim.time, npcEnv);
     homestead.update(dt);
     village.update(dt, daytime.night);
+    scanClaims(dt);
     // the herd keeps clear of people (unless one is being carried by the god) and of logs
     const avoid = [aBlock];
     if (followerBlock) avoid.push(followerBlock);
@@ -1895,6 +1984,8 @@ async function boot() {
     get selectedAnimal() { return selectedAnimal; },
     setAnimal(k) { return chooseAnimal(k); },
     get abilityCooldowns() { return { ...abilityCd }; },
+    claimSight: CLAIM_SIGHT,
+    nearestClaimant,
     skipCutscene() { if (sim.cutsceneActive) cutscene.skip(); },
     resolveDrop,
     get selected() { return selected ? selected.getInfo() : null; },

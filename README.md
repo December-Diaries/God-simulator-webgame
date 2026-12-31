@@ -287,19 +287,25 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 ### What the powers do
 
 - **Spawn Resources (5, 14 s)** — three logs bundle down from the sky wherever you chose
-  (the meadow or right beside a villager's cottage). Logs stay where they land and are
-  saved with the valley; Mira gathers them for her shelter, villagers fetch them for
-  firewood and sheds.
+  (the meadow or right beside a villager's cottage). Each log belongs to whoever is within
+  **sight range** of where it lands — the nearest villager (or Mira, while her own shelter
+  is unfinished) claims it, so dropping at someone's feet gives them the wood. Logs left
+  out of everyone's sight stay loose until a villager wanders close enough to discover
+  them. Logs stay where they land and are saved with the valley (owner included).
 - **Spawn Animals (5–10, 12 s, picker)** — Goat (tier I, 7 pts), Chicken (tier III, 5 pts),
   Cow (tier V, 10 pts), placed where you choose. Models are Mint's animated brown goat kid,
   white leghorn chicken and dairy cow (Idle / LookAround / Walk / Eat / Call / Jump …), with
   bleats, clucks and moos. Goats and cows give **milk** (1 and 2 per milking, ~36 s / 46 s);
   chickens lay **eggs** (~28 s). In rain or after dusk an animal with a shelter sleeps
   inside and wakes at dawn.
-- **Ownership** — the nearest village keeper (one of the five cottage owners) claims a newly
-  dropped animal; dropping it within ~4 m of someone gives it to them and a golden ring
-  pulses under that keeper. A floating nameplate over the animal reads *“Bram's cow · milk
-  ready”*. The owner (and only the owner) collects its eggs/milk into their own basket.
+- **Ownership** — whoever is within **sight range** (9 m) of the drop — the nearest of the
+  villagers **or Mira** — claims a newly dropped animal; dropping it at someone's feet
+  gives it to them and a golden ring pulses under that keeper. Dropped out of sight of
+  everyone it is a **stray** (nameplate *“stray goat”*) until a villager or Mira wanders
+  within 9 m and discovers it. A floating nameplate over an owned animal reads *“Bram's cow
+  · milk ready”* or *“Mira's goat · milk ready”*; the owner (and only the owner) collects
+  its eggs/milk. Mira milks/collects from her own animals too and the follower inspector
+  lists them under *Keeps*.
 - **Sheds & coops** — an owned animal needs a shelter the keeper builds themselves: a
   **chicken coop** (2 logs) or an **animal shed** (3 logs) on the reserved plot behind their
   cottage. They use the logs in their own hearth pile; if they are short they **borrow from a
@@ -428,7 +434,7 @@ head in the same style as the animals' nameplates — villagers and newcomers in
 followers with a gold-edged pill and a ✦ after their name (Mira ✦, Bram ✦). Labels hide
 while someone is asleep or sheltering inside their hut and come back when they step out.
 
-**Their day:** villagers potter around the green, sit by the fire at dusk, sleep inside
+**Their day:** villagers potter around the green, take an occasional stroll out into the meadow / forest edge (which is how dropped things far from the village get discovered), sit by the fire at dusk, sleep inside
 their cottage at night (in through the doorway, out again at dawn), hurry home when it
 rains, and every so often walk the footpath to the clearing to stand and watch the idol for
 a few minutes. The first time one of them does, they think your follower is a **fanatic**
@@ -453,9 +459,10 @@ What fills devotion:
   to the clearing to share the milk of a ready goat (+0.16, the goat then needs ~36 s);
   a villager who wants **firewood** (their hearth runs low every ~70 s, first after ~45 s)
   claims a felled log lying in the clearing, carries it over their shoulder all the way
-  home, stacks it on their cottage pile (+0.15) and both needs reset. Logs are only fair
-  game for villagers once Mira's own shelter is finished, so the first timber still goes
-  to her. A hungrier villager eats before fetching wood.
+  home, stacks it on their cottage pile (+0.15) and both needs reset. A villager only
+  fetches logs that belong to them (claimed when the logs landed within sight, or when
+  they first wandered within 9 m of loose logs); a hungrier villager eats before fetching
+  wood.
 - **Sermons** — see below.
 - **Neglect** — hunger, rain without shelter, a cold hearth, or simply being ignored cools
   a curious/drawn villager and erodes a follower's faith (−0.00085/s base, more when hungry
@@ -548,7 +555,10 @@ info), `nudgeSelectedToPreach()`, `preachNudge`, `mode`, `faithValue`, `faithPoi
 `npcs.loans`, `npcs.snapshotEconomy()` are handy for tests. Ability helpers:
 `castAbility(key, { at: { x, z }, animal: 'goat' | 'chicken' | 'cow' })`,
 `beginPlacement({ kind: 'logs' } | { kind: 'animal', animal })`, `placeAt(x, z)`,
-`cancelPlacement()`, `placing`, `abilityCooldowns`, `toggleAnimalMenu()`. Animal helpers:
+`cancelPlacement()`, `placing`, `abilityCooldowns`, `toggleAnimalMenu()`.
+Claiming helpers: `claimSight` (9 m), `nearestClaimant(x, z, r, forLogs)` (villagers plus
+Mira, skipping sleepers / held / scripted folk); logs carry `ownerId`/`ownerName` and
+stray animals have no `ownerId` (their nameplate reads *“stray goat”*). Animal helpers:
 `cattle.spawnAnimal(kind, x, z)`, `cattle.snapshot()`, `cattle.setOwner(...)`,
 `cattle.pet(animal)`, `cattle.nearestAny(x, z, r)`.
 

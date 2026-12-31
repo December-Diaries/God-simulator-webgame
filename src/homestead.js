@@ -190,7 +190,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
     mesh.position.set(x, groundY + 0.115, z);
     mesh.rotation.set(0, yaw, 0);
     root.add(mesh);
-    return { mesh, x, z, restY: groundY + 0.115, yaw, spin: 0, state: 'rest', t: 1, landed: true, claimed: false };
+    return { mesh, x, z, restY: groundY + 0.115, yaw, spin: 0, state: 'rest', t: 1, landed: true, claimed: false, ownerId: null, ownerName: null };
   }
 
   function spawnLogs(count = 3, avoid = [], at = null) {
@@ -235,7 +235,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
         mesh, x: mesh.position.x, z: mesh.position.z,
         restY: groundY + 0.115, yaw: Math.random() * Math.PI,
         spin: (Math.random() - 0.5) * 2.2,
-        state: 'falling', t: 0, landed: false, claimed: false,
+        state: 'falling', t: 0, landed: false, claimed: false, ownerId: null, ownerName: null,
       };
       logs.push(log);
       added.push(log);
@@ -245,7 +245,10 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
 
   /** Logs lying on the grass (for saving); logs mid-air or claimed are skipped. */
   function snapshotLogs() {
-    return logs.filter((l) => l.state === 'rest' && !l.claimed).map((l) => ({ x: +l.x.toFixed(2), z: +l.z.toFixed(2), yaw: +l.yaw.toFixed(3) }));
+    return logs.filter((l) => l.state === 'rest' && !l.claimed).map((l) => ({
+      x: +l.x.toFixed(2), z: +l.z.toFixed(2), yaw: +l.yaw.toFixed(3),
+      ownerId: l.ownerId || null, ownerName: l.ownerName || null,
+    }));
   }
 
   function restoreLogs(list = []) {
@@ -255,7 +258,9 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
     for (const s of list) {
       const x = Number(s.x) || 0, z = Number(s.z) || 0;
       if (Math.hypot(x, z) < 3.3) continue;
-      logs.push(makeRestingLog(x, z, Number(s.yaw) || 0, world.groundHeight(x, z) - 0.015));
+      const l = makeRestingLog(x, z, Number(s.yaw) || 0, world.groundHeight(x, z) - 0.015);
+      if (s.ownerId && s.ownerName) { l.ownerId = s.ownerId; l.ownerName = s.ownerName; }
+      logs.push(l);
     }
   }
 

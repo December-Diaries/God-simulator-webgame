@@ -281,13 +281,18 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       const cow = cattle.nearestReady(pos.x, pos.z);
       if (cow) return { type: 'eat', cow, target: { x: cow.pos.x, z: cow.pos.z } };
     }
+    // milk / collect from the animals that are hers (dropped near her or found out wandering)
+    if (cattle.nearestReadyFor) {
+      const mine = cattle.nearestReadyFor('first', pos.x, pos.z, 30);
+      if (mine) return { type: 'collect', animal: mine, target: { x: mine.pos.x, z: mine.pos.z } };
+    }
     if (wet && homestead.built) {
       return { type: 'shelter', target: { x: homestead.inside.x, z: homestead.inside.z } };
     }
     if (!homestead.built && homestead.logs.length) {
       let best = null, bd = 1e9;
       for (const l of homestead.logs) {
-        if (l.state !== 'rest' || l.claimed) continue;
+        if (l.state !== 'rest' || l.claimed || l.ownerId !== 'first') continue;
         const d = Math.hypot(l.x - pos.x, l.z - pos.z);
         if (d < bd) { bd = d; best = l; }
       }
@@ -355,6 +360,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     } else if (t.type === 'eat') {
       faceTowards(t.cow.pos.x, t.cow.pos.z);
       beginAct('eat', 2.0, 'Use_Item');
+    } else if (t.type === 'collect') {
+      faceTowards(t.animal.pos.x, t.animal.pos.z);
+      beginAct('collect', 1.9, 'Use_Item');
     } else if (t.type === 'pray') {
       faceTowards(0, 0);
       S.praying = true;
@@ -406,6 +414,11 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.devotion = clamp(S.devotion + 0.06, 0, 1);
       emit('eat');
       enterThink(0.5);
+    } else if (a.type === 'collect') {
+      if (t && t.animal) env.cattle.tend(t.animal);
+      S.devotion = clamp(S.devotion + 0.03, 0, 1);
+      emit('collect');
+      enterThink(0.5);
     } else if (a.type === 'pray') {
       S.praying = false;
       S.devotion = clamp(S.devotion + 0.085, 0, 1);
@@ -430,7 +443,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     const { wx, homestead, cattle } = env;
     if (S.preachPending && S.devotion >= PREACH_MIN_DEVOTION) return true;
     if (S.preachTrip && S.devotion >= PREACH_MIN_DEVOTION && env.npcs && env.npcs.nonFollowerCount() > 0) return true;
-    if (homestead.logs.some((l) => l.state === 'rest' && !l.claimed) && !homestead.built) return true;
+    if (homestead.logs.some((l) => l.state === 'rest' && !l.claimed && l.ownerId === 'first') && !homestead.built) return true;
     if ((wx.rain > 0.3 || wx.storm > 0.15) && homestead.built) return true;
     if (S.hunger > 0.72 && cattle.nearestReady(pos.x, pos.z)) return true;
     return false;
@@ -478,12 +491,21 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         if (!S.paused) planPath();
       }
     }
+    if (task.type === 'collect' && task.animal) {
+      const an = task.animal;
+      if (!an.ready && !(Math.hypot(pos.x - an.pos.x, pos.z - an.pos.z) < 1.25)) { enterThink(0.3); return; }
+      if (Math.hypot(an.pos.x - task.target.x, an.pos.z - task.target.z) > 0.7) {
+        task.target.x = an.pos.x; task.target.z = an.pos.z;
+        if (!S.paused) planPath();
+      }
+    }
 
     // arrival checks (not while a doorway leg is still under way)
     let arrived = false;
     const dGoal = legGoalD;
     if (task.leg !== 'toDoor' && task.leg !== 'outDoor') {
       if (task.type === 'eat') arrived = Math.hypot(pos.x - task.cow.pos.x, pos.z - task.cow.pos.z) < 1.05 || dGoal < 0.28;
+      else if (task.type === 'collect') arrived = (task.animal && Math.hypot(pos.x - task.animal.pos.x, pos.z - task.animal.pos.z) < 1.05) || dGoal < 0.28;
       else if (task.type === 'preach') arrived = dGoal < 0.34 || (task.listener && Math.hypot(pos.x - task.listener.pos.x, pos.z - task.listener.pos.z) < 2.9);
       else if (task.type === 'getLog') arrived = dGoal < 0.28;
       else if (task.type === 'deliver' || task.type === 'shelter' || task.type === 'sleep') arrived = dGoal < 0.32;
@@ -739,10 +761,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     else if (S.script) word = S.script.type === 'pray' ? 'praying' : 'walking the path';
     else if (S.state === 'think') word = S.hunger > 0.75 ? 'hungry' : 'looking around';
     else if (S.state === 'act') {
-      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', pray: 'praying', preach: 'preaching', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
+      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', collect: 'tending her animals', pray: 'praying', preach: 'preaching', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
       word = m[S.act ? S.act.type : ''] || 'busy';
     } else if (S.state === 'walk' && S.task) {
-      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a goat', pray: 'to pray', preach: 'to preach', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
+      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a goat', collect: 'to her animals', pray: 'to pray', preach: 'to preach', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
       word = m[S.task.type] || 'walking';
     }
     S.activity = word;
@@ -818,6 +840,18 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     name: 'Mira',
     role: 'the first follower',
     id: 'first',
+    /** An animal dropped near Mira (or found out on a wander) becomes hers. */
+    claimAnimal(g, near = false) {
+      if (S.held || S.falling || S.script) return;
+      S.targetYaw = Math.atan2(g.pos.x - pos.x, g.pos.z - pos.z);
+      S.devotion = clamp(S.devotion + (near ? 0.03 : 0.02), 0, 1);
+      const calm = S.state === 'think' || (S.state === 'act' && S.act && S.act.type === 'idle');
+      if (calm) {
+        S.task = { type: 'wander' }; S.path = null; S.navGoal = null; S.praying = false;
+        S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.5, clip: 'Cheer' };
+        anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
+      }
+    },
     /** On-foot greeting from the pilgrim: face them, maybe cheer back, warm a little. */
     greet(ax, az, time = 0) {
       if (S.held || S.falling || S.script) return { ok: false };
@@ -912,7 +946,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         devotion: S.devotion,
         faith: FOLLOWERS_BASE + FOLLOWERS_DEVOTION * S.devotion,
         mood, desires: wants.slice(0, 3), activity: S.activity, state: S.state,
-        coins: 0, inv: { eggs: 0, milk: 0, meals: 0 }, keeps: [],
+        coins: 0, inv: { eggs: 0, milk: 0, meals: 0 },
+        keeps: S.env && S.env.cattle ? S.env.cattle.goats.filter((g) => g.ownerId === 'first')
+          .map((g) => ({ kind: g.kindName, ready: !!g.ready, sleeping: !!g.sleeping, hasShed: !!g.hasShed, produces: g.cfg.noun })) : [],
         canPreach: canP,
         preachReason: !S.isFollower ? 'notfollower' : S.devotion < PREACH_MIN_DEVOTION ? 'devotion' : (S.act && S.act.type === 'sleep') ? 'asleep' : S.preachCooldown > 0 ? 'resting' : 'ok',
       };

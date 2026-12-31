@@ -1,6 +1,8 @@
 // The farm animals: Mint's animated goat kid, white leghorn chicken and dairy cow.
-// The god spawns them anywhere in the valley; the nearest village keeper claims
-// each one (dropping it at someone's feet gives it to them and highlights them).
+// The god spawns them anywhere in the valley. Whoever is within sight range of the
+// drop claims the animal (villagers and Mira); dropped far from everyone it stays a
+// stray — shown with a plain label — until someone wanders close enough to find and
+// claim it (main.js runs that sight check every moment).
 //
 // Goats and cows give milk, chickens lay eggs (timers per animal). An owner can
 // collect the produce once its shed/coop is built; at night or in rain animals
@@ -182,20 +184,24 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   }
   function drawTag(g) {
     if (!g.tag) return;
-    const txt = g.ownerName
+    // owned: "Garrick's goat [· milk ready]"; unclaimed: a plain "stray goat" pill
+    const owned = !!g.ownerName;
+    const txt = owned
       ? `${g.ownerName}'s ${g.kindName}${g.sleeping ? ' · sleeping' : g.ready ? ` · ${g.cfg.noun} ready` : ''}`
-      : '';
+      : `stray ${g.kindName}`;
     if (txt === g.tagKey) return;
     g.tagKey = txt;
-    g.tag.visible = !!txt && !g.sleeping;
-    if (!txt) return;
+    g.tag.visible = !g.sleeping;
+    g.tag.userData.text = txt;
+    g.tag.userData.ownerId = g.ownerId || null;
+    g.tag.userData.stray = !owned;
     const c = g.tagCanvas.getContext('2d');
     c.clearRect(0, 0, 256, 80);
     c.font = '600 26px "Cormorant Garamond", Georgia, serif';
     const w = Math.min(248, c.measureText(txt).width + 34);
     const x0 = (256 - w) / 2;
-    c.fillStyle = 'rgba(38, 26, 14, 0.72)';
-    c.strokeStyle = g.ready ? 'rgba(255, 214, 140, 0.85)' : 'rgba(255, 240, 214, 0.38)';
+    c.fillStyle = owned ? 'rgba(38, 26, 14, 0.72)' : 'rgba(38, 26, 14, 0.56)';
+    c.strokeStyle = owned && g.ready ? 'rgba(255, 214, 140, 0.85)' : 'rgba(255, 240, 214, 0.38)';
     c.lineWidth = 2;
     const rr = 17;
     c.beginPath();
@@ -204,7 +210,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     c.lineTo(x0 + rr, 64); c.quadraticCurveTo(x0, 64, x0, 64 - rr);
     c.lineTo(x0, 16 + rr); c.quadraticCurveTo(x0, 16, x0 + rr, 16); c.closePath();
     c.fill(); c.stroke();
-    c.fillStyle = g.ready ? '#ffe9bf' : '#f6ead6';
+    c.fillStyle = owned && g.ready ? '#ffe9bf' : '#f6ead6';
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(txt, 128, 41, 232);
     g.tag.material.map.needsUpdate = true;
@@ -242,6 +248,8 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       phase: Math.random() * 10, startle: 0, tag: null,
     };
     goats.push(g);
+    makeTag(g);      // every animal carries a label: "stray goat" until someone claims it
+    drawTag(g);
     setState(g, 'arrive');
     return g;
   }

@@ -207,7 +207,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       stance: 'fanatic', scoffed: false, wantConvert: false,
       carrying: false, claimedLog: null,
       woodNeed: false, woodIn: 46 + index * 9, woodT: 0,
-      visitIn: 20 + index * 13, sinceHomePray: 20 + index * 5, sinceIdolPray: 40 + index * 17,
+      visitIn: 20 + index * 13, strollIn: 36 + index * 15, sinceHomePray: 20 + index * 5, sinceIdolPray: 40 + index * 17,
       autoPreachIn: 34 + index * 10, preachPending: false, preachCooldown: 0,
       aweT: 0, aweLook: null, aweBy: null,
       praying: false, preaching: false, sheltered: false,
@@ -335,14 +335,34 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     }
 
     function pickLog(env) {
-      if (!env || !env.homestead || !env.homestead.built) return null;
+      if (!env || !env.homestead) return null;
+      // Only the logs that belong to this household: main.js gives a fallen log to
+      // whoever was within sight of it when it landed (or first walked near it).
       let best = null, bd = 1e9;
       for (const l of env.homestead.logs) {
-        if (l.state !== 'rest' || l.claimed) continue;
+        if (l.state !== 'rest' || l.claimed || l.ownerId !== S.id) continue;
         const d = dist2(l.x, l.z);
         if (d < bd) { bd = d; best = l; }
       }
       return best;
+    }
+
+    /** A free spot out across the meadow / forest edge for an occasional stroll. */
+    function pickStrollSpot() {
+      for (let k = 0; k < 40; k++) {
+        const a = Math.random() * TAU;
+        const rr = 7 + Math.random() * 27;
+        const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        if (Math.hypot(x - VILLAGE.green.x, z - VILLAGE.green.z) < 8) continue; // out of the village itself
+        if (Math.hypot(x, z) < 5.6) continue;                                    // clear of the plinth
+        if (world.river && world.river.isNear(x, z, 1.4)) continue;
+        if (!spotFree(x, z, 0.8)) continue;
+        const route = nav.findPath(pos.x, pos.z, x, z, [], 0.46, 0.45);
+        if (route.blocked) continue;
+        if (Math.hypot(route.goal.x - x, route.goal.z - z) > 1.2) continue;
+        return { x, z };
+      }
+      return null;
     }
 
     function idolSpot() {
@@ -485,6 +505,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.visits = (S.visits || 0) + 1;
         return { type: 'visit', target: { x: sp.x, z: sp.z } };
       }
+      // and every so often they take a stroll out into the meadow / forest edge,
+      // which is how wood or a stray animal dropped far away gets discovered
+      if (S.strollIn <= 0 && !wet && night < 0.45) {
+        S.strollIn = 52 + Math.random() * 55;
+        const sp = pickStrollSpot();
+        if (sp) return { type: 'stroll', target: sp };
+      }
       const vs = pickVillageSpot(env);
       return { type: 'wander', target: { x: vs.x, z: vs.z }, sit: vs.sit };
     }
@@ -522,7 +549,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       pilgrimage: 'on a pilgrimage', preach: 'to preach', visit: 'to see the idol', wander: 'strolling home',
       buildShed: 'to build a shelter for the animals', collect: 'to tend their animals', sell: 'to the shop',
       cook: 'to cook a meal', share: 'to share a meal', tendShop: 'to the stall',
-      fireNight: 'to the campfire', buildHouse: 'to build a cottage',
+      fireNight: 'to the campfire', buildHouse: 'to build a cottage', stroll: 'wandering the meadow',
     };
 
     function startArrivalAct(task, env) {
@@ -962,6 +989,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (S.woodIn <= 0 && !S.woodNeed) { S.woodNeed = true; S.woodIn = 9999; S.woodT = 0; }
       if (S.woodNeed) S.woodT += dt;
       S.visitIn -= dt;
+      S.strollIn -= dt;
       if (S.isFollower) S.sinceHomePray += dt;
       S.sinceIdolPray += dt;
       S.preachCooldown = Math.max(0, S.preachCooldown - dt);
