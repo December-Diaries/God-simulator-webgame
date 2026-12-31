@@ -70,7 +70,7 @@ export const SPECIES_ORDER = ['dog', 'cat', 'duck', 'goat', 'chicken', 'cow'];
 export const GOAT_HEIGHT = SPECIES.goat.height;
 export const GOAT_RADIUS = SPECIES.goat.radius;
 
-export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [], onCall = null, onSpawn = null, ownerOf = null, peopleOf = null, onLeave = null }) {
+export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [], onCall = null, onSpawn = null, ownerOf = null, peopleOf = null, onLeave = null, firepit = null }) {
   const loader = new GLTFLoader();
   const templates = {};
   await Promise.all(SPECIES_ORDER.map(async (kind) => {
@@ -109,6 +109,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
   const goats = [];          // every animal (all species), kept name for compatibility
   const leavingOut = new Set(); // pets slipping away this frame (no home built in time)
   const blockerList = [];    // { x, z, r } circles shared with the avatar (and follower avoidance)
+  const FIRE = firepit ? { x: firepit.x, z: firepit.z } : null; // village campfire — pets without a home gather here at night
 
   const gy = (x, z) => world.groundHeight(x, z) - 0.015;
   const kindOf = (g) => g.cfg;
@@ -146,17 +147,37 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     try { return ownerOf(g.ownerId) || null; } catch (e) { return null; }
   }
 
+  /** A pet going inside its shelter loses its solid hit box; it gets it back on waking. */
+  function hideAnimal(g) {
+    g.root.visible = false;
+    const i = blockerList.indexOf(g.blocker);
+    if (i >= 0) blockerList.splice(i, 1);
+  }
+  function showAnimal(g) {
+    g.root.visible = true;
+    if (blockerList.indexOf(g.blocker) < 0) blockerList.push(g.blocker);
+  }
+  /** A futilely homeless pet finally gives up and runs off into the wilds. */
+  function startLeaving(g) {
+    const ang = Math.random() * TAU, r = 24 + Math.random() * 8;
+    g.leaveTarget = { x: clamp(g.pos.x + Math.cos(ang) * r, -70, 70), z: clamp(g.pos.z + Math.sin(ang) * r, -70, 70) };
+    g.leaving = 9; g.visit = null; g.atFire = false; g.target = g.leaveTarget; g.stateT = 9;
+    setState(g, 'flee');
+  }
+
   function pickTarget(g) {
     let ax = g.home.x, az = g.home.z;
-    if (g.cfg.pet && g.ownerId && (!g.visit)) {
+    const atFire = g.cfg.pet && g.atFire && FIRE;
+    if (atFire) { ax = FIRE.x; az = FIRE.z; } // homeless pets potter around the campfire
+    else if (g.cfg.pet && g.ownerId && (!g.visit)) {
       const own = ownerOfPet(g);
       if (own && own.pos) { ax = own.pos.x; az = own.pos.z; } // pets potter around their owner
     }
     const owned = g.cfg.pet && g.ownerId;
-    const range = owned ? petRange(g) : g.roam;
+    const range = atFire ? 2.6 : (owned ? petRange(g) : g.roam);
     for (let k = 0; k < 18; k++) {
       const a = Math.random() * TAU;
-      const rr = owned ? (1.0 + Math.random() * Math.max(0.5, range - 1.0)) : (0.6 + Math.random() * range);
+      const rr = (owned && !atFire) ? (1.0 + Math.random() * Math.max(0.5, range - 1.0)) : (0.9 + Math.random() * Math.max(0.4, range - 0.9));
       const x = ax + Math.cos(a) * rr, z = az + Math.sin(a) * rr;
       if (Math.hypot(x - ax, z - az) > range + 0.4) continue;
       if (blockedSpot(x, z, 0.55, g)) continue;
@@ -224,6 +245,8 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     if (g.held) return 'suspended in the god\'s hand';
     if (g.sleeping) return cfg.shed === 'coop' ? 'sleeping in the coop' : 'sleeping in the shelter';
     if (g.state === 'arrive') return 'dropping in from the sky';
+    if (cfg.pet && g.petRest && g.hasShed && !g.sleeping) return 'heading into the ' + (cfg.shed === 'coop' ? 'coop' : 'shelter');
+    if (cfg.pet && g.atFire) return g.state === 'walk' ? 'heading for the campfire' : 'warming by the campfire';
     const map = cfg.pet ? PET_DOING[g.kind] : FARM_DOING;
     const verb = map && map[g.state];
     if (verb) return verb;
@@ -264,6 +287,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       held: !!g.held, falling: !!g.falling,
       training: g.training || 0, trainingLabel: TRAINING_LABELS[Math.max(0, Math.min(3, g.training || 0))],
       petRange: cfg.pet ? +petRange(g).toFixed(1) : 0,
+      affection: Math.round(g.affection ?? 60), hasHome: !!g.hasShed, atFire: !!g.atFire,
     };
   }
   function makeTag(g) {
@@ -365,6 +389,9 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       socialIn: 16 + Math.random() * 28, visit: null, lostT: 0,
       checkIn: 0, checkInIn: 10 + Math.random() * 18, training: 0,
       leaving: 0, leaveTarget: null, homelessT: 0, leaveAfter: 480 + Math.random() * 480,
+      // night routine: walk to the coop/shelter and go in (hit box removed), or — with no
+      // home — warm up around the campfire and lose a little affection for the owner
+      shelter: null, affection: 60, petRest: false, wasRest: false, atFire: false, bedT: 0,
     };
     g.isAnimal = true;
     g.getInfo = () => animalInfo(g);
@@ -372,7 +399,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     g.toggleFavourite = () => { g.favourite = !g.favourite; return g.favourite; };
     if (cfg.pet) {
       // ---- the god's hand: pets (dog, cat, duck) can be lifted and carried like villagers ----
-      g.canGrab = () => !!(cfg.pet && !g.held && !g.falling);
+      g.canGrab = () => !!(cfg.pet && !g.held && !g.falling && !g.sleeping && !g.leaving);
       g.grabCenter = (out = new THREE.Vector3()) => out.set(g.pos.x, g.pos.y + cfg.height * 0.55, g.pos.z);
       g.grab = () => {
         if (g.held || g.falling) return true;
@@ -442,9 +469,14 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       if (g.ownerId !== ownerId || g.cfg.shed !== shedKind) continue;
       if (g.cfg.pet) {
         // a pet's anchor is its owner; the shed/coop is simply its warm bed (and saves it
-        // from wandering off). Building one never moves the pet away from its owner.
+        // from wandering off). `shelter` is the spot in front of it the pet walks to at night.
         g.hasShed = !!home;
+        g.shelter = home ? { x: home.x, z: home.z } : null;
         if (home) g.homelessT = 0;
+        if (!home) {
+          g.sleeping = false; g.sleepingWithOwner = false;
+          if (!g.root.visible || blockerList.indexOf(g.blocker) < 0) showAnimal(g);
+        }
       } else if (home) {
         g.hasShed = true; g.home = { x: home.x, z: home.z }; g.roam = home.roam || g.cfg.roam * 0.7;
       } else {
@@ -525,6 +557,8 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       g.readyT = Math.max(0, Number(s.readyT) || 0);
       g.hasShed = !!s.hasShed;
       g.training = Math.max(0, Math.min(3, Math.floor(Number(s.training) || 0)));
+      g.affection = Number.isFinite(Number(s.affection)) ? clamp(Number(s.affection), 0, 100) : 60;
+      g.shelter = s.shelter && Number.isFinite(Number(s.shelter.x)) && Number.isFinite(Number(s.shelter.z)) ? { x: Number(s.shelter.x), z: Number(s.shelter.z) } : null;
       g.homelessT = Math.max(0, Number(s.homelessT) || 0);
       g.leaveAfter = Number.isFinite(Number(s.leaveAfter)) ? Math.max(120, Number(s.leaveAfter)) : 480 + Math.random() * 480;
       g.state = 'idle'; g.stateT = 1 + Math.random() * 2; g.landed = true;
@@ -577,19 +611,62 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     }
     const owner = ownerOfPet(g);
     const anchor = owner && owner.pos ? owner.pos : g.home;
+
+    // ---- bedtime / bad weather: walk into their own shelter, or gather at the campfire ----
+    if (g.petRest) {
+      g.visit = null; g.checkIn = 0;
+      if (g.hasShed) {
+        // walk over to the coop/shelter first, then slip inside (hit box removed while in)
+        const sh = g.shelter || g.home;
+        const dx = sh.x - g.pos.x, dz = sh.z - g.pos.z;
+        const d = Math.hypot(dx, dz);
+        g.bedT = (g.bedT || 0) + dt;
+        if (d < 1.05 || g.bedT > 14) {
+          g.sleeping = true; g.atFire = false; g.bedT = 0; g.speed = 0;
+          g.pos.x = sh.x; g.pos.z = sh.z; g.pos.y = gy(sh.x, sh.z);
+          g.blocker.x = sh.x; g.blocker.z = sh.z;
+          hideAnimal(g); // no invisible hit box left standing where it vanished
+          return;
+        }
+        g.chasingOwner = true; // hurry (reuses the faster pet walk speed)
+        g.target = { x: sh.x, z: sh.z };
+        if (g.state !== 'walk' && g.state !== 'flee') setState(g, 'walk');
+        g.stateT = 3; g.targetYaw = Math.atan2(dx, dz);
+        return;
+      }
+      g.bedT = 0;
+      if (FIRE) {
+        // no home: don't vanish — go and potter about the village campfire instead
+        g.atFire = true;
+        const dx = g.pos.x - FIRE.x, dz = g.pos.z - FIRE.z;
+        const d = Math.hypot(dx, dz) || 1e-3;
+        if (d > 3.0) {
+          const a = Math.atan2(dz, dx) + Math.sin(g.phase * 1.7) * 0.25;
+          const rr = 1.9 + (Math.sin(g.phase * 2.3) + 1) * 0.3;
+          const tx = FIRE.x + Math.cos(a) * rr, tz = FIRE.z + Math.sin(a) * rr;
+          if (!blockedSpot(tx, tz, 0.2, g)) {
+            g.chasingOwner = true;
+            g.target = { x: tx, z: tz };
+            if (g.state !== 'walk' && g.state !== 'flee') setState(g, 'walk');
+            g.stateT = 2.5; g.targetYaw = Math.atan2(tx - g.pos.x, tz - g.pos.z);
+          }
+        }
+        return;
+      }
+      return;
+    }
+    g.atFire = false; g.bedT = 0;
+
     if (g.ownerId && !g.hasShed) {
       g.homelessT = (g.homelessT || 0) + dt;
       if (g.homelessT >= (g.leaveAfter || 600)) {
-        const ang = Math.random() * TAU, r = 24 + Math.random() * 8;
-        g.leaveTarget = { x: clamp(g.pos.x + Math.cos(ang) * r, -70, 70), z: clamp(g.pos.z + Math.sin(ang) * r, -70, 70) };
-        g.leaving = 9; g.visit = null; g.target = g.leaveTarget; g.stateT = 9;
-        setState(g, 'flee');
+        startLeaving(g);
         return;
       }
     } else if (g.ownerId && g.hasShed) {
       g.homelessT = 0;
     }
-    if (!owner) { g.visit = null; return; } // strays simply potter around where they were left
+    if (!owner) { g.visit = null; return; } // strays with no fire to go to simply potter about
 
     // ---- social visit: go and meet another pet or a person, then head home ----
     if (g.visit) {
@@ -742,27 +819,54 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
         if (g.readyT <= 0) { g.ready = true; g.callIn = Math.min(g.callIn, 1.2 + Math.random() * 2.5); g.tagKey = ''; }
       }
 
-      // ---- sleeping in the shed / coop at night or in bad weather ----
+      // ---- pets: is this a rest period (night, storm/rain, or owner turned in)? ----
+      let petRest = false;
+      if (C0.pet) {
+        petRest = sleepTime || ownerResting(g);
+        if (petRest && !g.wasRest && g.ownerId) {
+          // once each night / rainy spell: a sheltered pet grows fond of its owner,
+          // a homeless one loses affection
+          if (g.hasShed) g.affection = Math.min(100, (g.affection ?? 60) + 6);
+          else {
+            g.affection = Math.max(0, (g.affection ?? 60) - 12);
+            if (g.affection <= 0 && !g.leaving) startLeaving(g);
+          }
+        }
+        g.wasRest = petRest;
+        g.petRest = petRest;
+      }
+
+      // ---- sleeping in the shed / coop / shelter ----
       if (g.sleeping) {
-        g.blocker.x = g.home.x; g.blocker.z = g.home.z;
-        if (wakeTime) {
+        const homePt = C0.pet && g.shelter ? g.shelter : g.home;
+        g.blocker.x = homePt.x; g.blocker.z = homePt.z;
+        const wakeNow = C0.pet ? !petRest : wakeTime;
+        if (wakeNow) {
           g.sleeping = false;
-          g.root.visible = true;
-          const own = g.cfg.pet ? ownerOfPet(g) : null;
-          const wx = own && own.pos ? own.pos.x + Math.sin(g.phase) * 1.0 : g.home.x + Math.sin(g.phase) * 0.6;
-          const wz = own && own.pos ? own.pos.z + Math.cos(g.phase) * 1.0 : g.home.z + Math.cos(g.phase) * 0.6;
+          let wx, wz;
+          if (C0.pet) {
+            // step back out from the coop/shelter on the next morning (or when the rain ends)
+            const sh = g.shelter || g.home;
+            const a = g.phase % TAU;
+            wx = sh.x + Math.cos(a) * 0.5; wz = sh.z + Math.sin(a) * 0.5;
+            if (blockedSpot(wx, wz, 0.15, g)) { wx = sh.x; wz = sh.z; }
+            g.atFire = false; g.bedT = 0; g.visit = null; g.sleepingWithOwner = false;
+          } else {
+            wx = g.home.x + Math.sin(g.phase) * 0.6; wz = g.home.z + Math.cos(g.phase) * 0.6;
+          }
           g.pos.set(wx, gy(wx, wz), wz);
-          g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
+          g.blocker.x = wx; g.blocker.z = wz;
+          showAnimal(g); // hit box comes back only now that it is visible again
           setState(g, 'idle');
         }
         drawTag(g, time);
         continue;
       }
-      // a pet with a home goes inside its own coop/shelter whenever its owner turns in
-      if (g.hasShed && (sleepTime || (C0.pet && ownerResting(g))) && g.state !== 'arrive') {
+      // livestock without the pet routine sleep inside their shed at night or in bad weather
+      if (!C0.pet && g.hasShed && sleepTime && g.state !== 'arrive') {
         g.sleeping = true;
-        g.root.visible = false;
         g.blocker.x = g.home.x; g.blocker.z = g.home.z;
+        hideAnimal(g);
         drawTag(g, time);
         continue;
       }
@@ -789,7 +893,15 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       g.startle = Math.max(0, g.startle - dt);
 
       // ---- pets: follow the owner, visit friends, or slip away when no home is built ----
-      if (C.pet) petTick(g, dt, time);
+      if (C.pet) {
+        petTick(g, dt, time);
+        if (g.sleeping) {
+          const homePt = g.shelter || g.home;
+          g.blocker.x = homePt.x; g.blocker.z = homePt.z;
+          drawTag(g, time);
+          continue;
+        }
+      }
 
       // ---- state machine ----
       g.stateT -= dt;
@@ -940,6 +1052,8 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       ownerId: g.ownerId, ownerName: g.ownerName,
       hx: +g.home.x.toFixed(2), hz: +g.home.z.toFixed(2), roam: g.roam, hasShed: !!g.hasShed,
       favourite: !!g.favourite, training: g.training || 0,
+      affection: Math.round(g.affection ?? 60),
+      shelter: g.shelter ? { x: +g.shelter.x.toFixed(2), z: +g.shelter.z.toFixed(2) } : null,
       homelessT: Math.round((g.homelessT || 0) * 10) / 10, leaveAfter: Math.round(g.leaveAfter || 600),
     }));
   }

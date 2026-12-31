@@ -102,6 +102,7 @@ move between devices) or a cloud backend without changing the slot model.
 | --- | --- | --- |
 | `Tab` / mode pill | Walk the meadow | Return to the sky |
 | `P` / pause button (top-right) | Pause / resume the valley — the pause screen also has **Resume**, **Save now** and **Return to menu** (`Esc` resumes) | same |
+| Locate (`F`, card / inspector crosshair) | Fly the god's eye to the follower / favourite / selected agent — the camera then **follows them** as they move until you press `WASD`/arrows or drag the mouse/touch | — |
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop — clears low boulders (their hit box is only as tall as the stone, never more) |
@@ -205,11 +206,21 @@ word + a line) and, once their heart is open:
 
 **Pause & return to menu.** While playing, the small round **pause** button beside the Save chip
 (top-right) — or the `P` key — freezes the whole valley: no simulation, no input, no
-autosave, while the HUD blurs behind a **Paused** card showing the keeper and slot. From
-there: **Resume** (`P` or `Esc` also resumes), **Save now** (writes the slot and says
-*Saved ✓*), or **Return to menu** — which **saves first**, then reloads into the title /
-keeper picker so another slot can be loaded or a new journey begun; nothing is lost. (In
-`?shot=1` still mode there is no reload; the title overlay simply returns in place.)
+autosave, while a **Paused** card shows the keeper and slot. The card is **translucent
+frosted glass in black & white** (dark, slightly transparent panes with a blur over the
+live valley, white text and glass buttons — no solid black box). From there: **Resume**
+(`P` or `Esc` also resumes), **Save now** (writes the slot and says *Saved ✓*), or
+**Return to menu** — which **saves first**, then reloads into the title / keeper picker so
+another slot can be loaded or a new journey begun; nothing is lost. (In `?shot=1` still
+mode there is no reload; the title overlay simply returns in place.)
+
+**Camera follow on Locate.** Pressing **Locate** (the crosshair on the follower/favourites
+card or the inspector, or `F`) selects that follower / favourite / selected villager or pet
+and locks the god-view camera's focus onto them in real time — it keeps tracking them as
+they walk, even across the valley. The follow ends the moment you take the camera back:
+any `WASD`/arrow key press, a mouse/touch drag on the world (pan or orbit), or when the
+followed agent becomes invalid (e.g. goes indoors to sleep, a pet slips into its shelter
+or leaves, or the opening story starts). `C`/`Home` recenter also releases it.
 
 **The creature card (any animal):** click a goat, chicken, cow, dog, cat or duck in the
 world to open a slim inspector card for it. It shows the nameplate name (*Nessa's cat*,
@@ -390,6 +401,17 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   dropped wherever you like and continues from there. Animals keep a body-sized gap from
   each other (a separation pass runs every frame, so pets no longer clip through one
   another even when standing still).
+- **Pet nights, shelters & affection.** When night falls (or rain/storm, or the owner turns
+  in), a pet **with a home walks to its own coop/shelter first** — it only disappears once
+  it reaches the door, and at that moment its **hit box is removed** too (no invisible
+  blocker left behind; it is no longer pickable while inside). Next morning it **steps back
+  out of the shelter** at the door and resumes its day. A pet **without a shelter never
+  vanishes** — it heads to the village **campfire** and potters around it until morning,
+  and it **loses affection** with its owner for every night spent out (−12; a sheltered pet
+  gains +6 instead, cap 60→100). If affection hits 0 the pet runs off for good (on top of
+  the 1–2-day no-home timer). The creature card shows **Affection NN/100** and whether it
+  has a home; its Doing line reads *heading into the shelter/coop*, *sleeping in the
+  shelter*, *heading for the campfire* or *warming by the campfire* as appropriate.
 - **Sheds & coops** — an owned animal needs a shelter the keeper builds themselves: a
   **chicken coop** (2 logs) or an **animal shed** (3 logs) on the reserved plot behind their
   cottage. They use the logs in their own hearth pile; if they are short they **borrow from a
@@ -787,7 +809,8 @@ follower), `giveRodSelected()` (spend 5 Faith Points on a fisher's fishing-rod w
 `canStealNow()` (returns `{ ok, till, watchers, risky }`), `toggleFavourite(agent)` /
 `favouriteSelected()`, `favourites`, `cardMode`, `setCardMode('followers' | 'favourites')`,
 `cardAgent`, `cycleCard(dir)`, `cycleFavourite(dir)`, `pickAnimalAt(clientX, clientY)`,
-`togglePause()`, `setPaused(bool)`, `paused`, `returnToMenu()`,
+`togglePause()`, `setPaused(bool)`, `paused`, `returnToMenu()`, `rig.setFollow(agent)` /
+`rig.follow` (camera follow lock)
 `preachNudge`, `mode`, `faithValue`, `faithPoints`, `render()`, `sound.describe()`.
 `npcs.npcs` lists the villagers (each with `isFollower`, `stance`, `devotion` setter,
 `favourite`, `reputation`, `preachOutlook()`, `beginListen()`, `giveFishingRod()`,

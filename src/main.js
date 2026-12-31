@@ -11,7 +11,7 @@ import { loadIdol } from './idol.js';
 import { loadFollower, PRAY_SPOT } from './follower.js';
 import { loadAvatar } from './avatar.js';
 import { createHomestead } from './homestead.js';
-import { createVillage, SHOP } from './village.js';
+import { createVillage, SHOP, VILLAGE } from './village.js';
 import { loadVillagers } from './npc.js';
 import { loadCattle } from './cattle.js';
 import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, ANIMALS, ANIMAL_ORDER, START_POINTS, FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
@@ -221,8 +221,8 @@ async function boot() {
       onPreachEvent(name, data);
     } else if (name === 'built') {
       // Mira's shelter is home to her pets too
-      cattle.refreshShelter('first', 'shed', { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
-      cattle.refreshShelter('first', 'coop', { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
+      cattle.refreshShelter('first', 'shed', { x: homestead.door.x, z: homestead.door.z, roam: 2.2 });
+      cattle.refreshShelter('first', 'coop', { x: homestead.door.x, z: homestead.door.z, roam: 2.2 });
     }
   };
 
@@ -235,6 +235,7 @@ async function boot() {
     ownerOf: (id) => (id === 'first' ? follower : (npcs.npcs.find((n) => n.id === id) || null)),
     peopleOf: () => [follower, ...npcs.npcs],
     onLeave: (g, info) => onPetLeft(info),
+    firepit: VILLAGE.firepit, // pets without a home gather around the campfire at night
   });
 
   /** A pet whose owner never built it a home has just slipped away into the wilds. */
@@ -255,8 +256,8 @@ async function boot() {
       }
     }
     if (homestead && homestead.built) {
-      cattle.refreshShelter('first', 'shed', { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
-      cattle.refreshShelter('first', 'coop', { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
+      cattle.refreshShelter('first', 'shed', { x: homestead.door.x, z: homestead.door.z, roam: 2.2 });
+      cattle.refreshShelter('first', 'coop', { x: homestead.door.x, z: homestead.door.z, roam: 2.2 });
     }
   }
 
@@ -572,7 +573,7 @@ async function boot() {
     if (g.cfg && g.cfg.shed) {
       const sf = village.sheds && village.sheds[owner.id] && village.sheds[owner.id][g.cfg.shed];
       if (owner === follower && homestead.built) {
-        cattle.refreshShelter('first', g.cfg.shed, { x: homestead.site.x, z: homestead.site.z, roam: 2.2 });
+        cattle.refreshShelter('first', g.cfg.shed, { x: homestead.door.x, z: homestead.door.z, roam: 2.2 });
       } else if (sf && sf.built && sf.front) {
         cattle.refreshShelter(owner.id, g.cfg.shed, { x: sf.front.x, z: sf.front.z, roam: 1.6 });
       }
@@ -997,6 +998,9 @@ async function boot() {
     rig.setFocus(agent.pos.x, agent.pos.z);
     // if the camera is very far out, come in a little so the figure is easy to see
     if (rig.state.tDist > 21) rig.setView(rig.state.tAz, Math.min(Math.max(rig.state.tEl, 0.3), 0.5), 18);
+    // locate also locks the god camera on to them: it follows as they walk until the
+    // player takes the camera back with WASD/arrows or a mouse/touch drag
+    rig.setFollow(agent);
     return true;
   }
 
@@ -1604,7 +1608,12 @@ async function boot() {
     const detail = [];
     if (info.note) detail.push(info.note.charAt(0).toUpperCase() + info.note.slice(1) + '.');
     else if (info.pet && info.ownerName) detail.push('A beloved companion.');
-    if (info.pet) detail.push(`Training: ${info.trainingLabel} (${info.training}/3) — stays within about ${info.petRange} m of ${info.ownerName || 'their home'}.`);
+    if (info.pet) {
+      detail.push(`Training: ${info.trainingLabel} (${info.training}/3) — stays within about ${info.petRange} m of ${info.ownerName || 'their home'}.`);
+      detail.push(info.hasHome
+        ? `Affection: ${info.affection}/100 — has a ${info.kind === 'duck' ? 'coop' : 'shelter'} to sleep in.`
+        : `Affection: ${info.affection}/100 — no home yet; sleeps by the campfire and loses heart.`);
+    }
     setText(inspMoodLineEl, 'moodLine', info.ownerName
       ? `Lives with ${info.ownerName}.${detail.length ? ' ' + detail.join(' ') : ''}`
       : 'No one has taken them in yet — bring them near a villager or Mira.');

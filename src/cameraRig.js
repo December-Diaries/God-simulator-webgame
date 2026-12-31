@@ -44,6 +44,7 @@ export function createCameraRig(camera, dom, opts = {}) {
     pointers: new Map(),
     pinchDist: 0,
     autoDrift: opts.autoDrift ?? true,
+    follow: null,        // agent the focus is locked to (locate): cleared by WASD / mouse drag
   };
 
   const LIMITS = { elMin: 0.07, elMax: 1.12, dMin: 7.5, dMax: 34 };
@@ -163,6 +164,13 @@ export function createCameraRig(camera, dom, opts = {}) {
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
 
+  function followValid(a) {
+    if (!a || !a.pos || !Number.isFinite(a.pos.x) || !Number.isFinite(a.pos.z)) return false;
+    if (a.group && a.group.visible === false) return false;        // e.g. asleep indoors
+    if (a.isAnimal && (a.sleeping || a.leaving || !a.root || a.root.visible === false)) return false;
+    return true;
+  }
+
   function update(dt) {
     if (!state.enabled) return;
     state.idle += dt;
@@ -174,6 +182,22 @@ export function createCameraRig(camera, dom, opts = {}) {
       f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
       r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     }
+
+    // ---- camera follow (after Locate): keep the focus on that agent until the player
+    //      takes the camera back with WASD/arrows or a mouse/touch drag ----
+    if (state.follow) {
+      if (active || state.dragging) {
+        state.follow = null; // manual camera input releases the lock
+      } else if (!followValid(state.follow)) {
+        state.follow = null;
+      } else {
+        state.tx = state.follow.pos.x;
+        state.tz = state.follow.pos.z;
+        clampFocus();
+        state.idle = 0;
+      }
+    }
+
     if (f || r) {
       const l = Math.hypot(f, r) || 1;
       const speed = clamp(state.tDist * 0.55, 5, 15) * (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1.9 : 1);
@@ -242,12 +266,14 @@ export function createCameraRig(camera, dom, opts = {}) {
         state.pointers.clear();
         state.dragging = false;
         state.dragMode = null;
+        state.follow = null;
         clearKeys();
         dom.classList.remove('grabbing', 'panning');
       }
     },
     /** Glide back to the home framing (az/el/dist/focus). */
     recenter(instant = false) {
+      state.follow = null;
       state.tx = home.x; state.tz = home.z;
       state.tAz = home.az; state.tEl = home.el; state.tDist = home.dist;
       state.idle = 0;
@@ -257,6 +283,9 @@ export function createCameraRig(camera, dom, opts = {}) {
         target.set(home.x, home.y + (groundAt ? groundAt(home.x, home.z) : 0), home.z);
       }
     },
+    /** Lock the camera focus onto an agent (or pass null to release). */
+    setFollow(agent) { state.follow = agent || null; state.idle = 0; return state.follow; },
+    get follow() { return state.follow; },
     /** Jump the focus point (used by tests / cutscene hand-off). */
     setFocus(x, z, instant = false) {
       state.tx = x; state.tz = z;
