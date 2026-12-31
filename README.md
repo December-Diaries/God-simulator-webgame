@@ -325,14 +325,20 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   With a single, fully devoted follower Faith tops out at 60 (Tier IV); a whole village of
   six followers can carry Faith to ~360 and Tier IX.
 - **Faith Points** are the spendable currency — and deliberately scarce, so each point
-  counts. They are produced steadily at `0.035 + 0.0025 × F` points per second, where `F`
+  counts. Every new journey **starts with 20 Faith Points** (`START_POINTS`; `?points=`
+  overrides it for tests). They are produced **passively and continuously** at
+  `0.035 + 0.0025 × F` points per second — this is not prayer: any Faith above zero simply
+  ticks points up while the world runs, whether or not you do anything. `F`
   is Faith up to 60 and then grows logarithmically (`60 + 18 × log2(Faith / 60)`): about
   **0.07/s** with Mira at the start, ~0.15/s with one devoted follower and ~0.29/s at
   Faith 320. (History: the original `0.25 + 0.11×F` was cut to `0.06 + 0.008×F` and then
   to this.) **There is no hard 60-point cap**: capacity is `60 + 20 × Faith tiers reached`
   (60 at the start, 80 after Tier I, … 240 at Tier IX) so there is room to save up as
   more things get costlier. Spending points never reduces Faith; a follower's fulfilled
-  whim returns a small **+2 Faith Points** bonus.
+  whim returns a small **+2 Faith Points** bonus. Followers praying (by their door or on a
+  pilgrimage) does not itself pay points — it nudges their devotion a little, which nudges
+  Faith, which nudges the passive rate slightly (devotion also drifts down slowly on its
+  own).
 - **Abilities** (buttons + keys `1`–`5`): **Spawn Resources 12** · **Spawn Animals**
   8–20 (**Goat 14**, **Dog 12**, **Cat 10**, **Duck 8**, **Chicken 10**, **Cow 20**) ·
   **Rain 14** · **Sunbeam 11** · **Storm 24**. Nudging costs Faith Points too: **Nudge to
