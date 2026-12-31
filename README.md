@@ -108,7 +108,7 @@ move between devices) or a cloud backend without changing the slot model.
 | `Space` | — | Hop — clears low boulders (their hit box is only as tall as the stone, never more) |
 | Left-drag | Pan the focus point (ground follows the cursor) — or **press on a follower to lift them** / click the meadow to place spawns | — (left-drag no longer turns the camera on foot) |
 | Click any villager / creature | Open the inspector: villagers show mood and — once their heart is open — trust/faith, desires, purse & keeps. Followers get *Nudge to preach* (4 Faith Points); a revealed stranger with a steal desire gets *Nudge to steal* (6 Faith Points). Animals open the creature card (Doing verb, star, Affection for pets). Clicking a pet or villager then dragging lifts them | — |
-| Drag any villager or pet (god view) | Pick them up — followers, strangers, shopkeepers and pets (dog, cat, duck) — carry them anywhere in the valley, release to drop (`Esc` sets them down gently). Livestock are inspect-only | — |
+| Drag any villager or pet (god view) | Pick them up — followers, strangers, shopkeepers and pets (dog, cat, duck) — carry them anywhere in the valley, release to drop (`Esc` sets them down gently). **While carrying, right-drag still rotates the camera** around them (releasing right keeps holding; only releasing left drops them). Livestock are inspect-only | — |
 | `E` while carrying a follower / revealed thief | Nudge them once set down (costs Faith Points): a follower preaches (devotion ≥ 50%, a non-believer in earshot, 4 FP); a thief slips off to steal (till not empty, 6 FP) | — |
 | `E` on foot | — | Greet the nearest villager (they cheer back) or pet the nearest animal |
 | ‹ › on the follower card | Switch between followers and open their inspector | — |
@@ -220,6 +220,8 @@ live valley, white text and glass buttons — no solid black box). From there: *
 **Return to menu** — which **saves first**, then reloads into the title / keeper picker so
 another slot can be loaded or a new journey begun; nothing is lost. (In `?shot=1` still
 mode there is no reload; the title overlay simply returns in place.)
+
+**Carry & rotate.** While holding a villager or pet in the god's hand, a **right-mouse drag** orbits the camera as usual (the held figure keeps hovering under the pointer, the carry is not interrupted when the right button is released; only the left button's release drops them). A plain right-drag without carrying still orbits, and left-drag still pans.
 
 **Camera follow on Locate.** Pressing **Locate** (the crosshair on the follower/favourites
 card or the inspector, or `F`) selects that follower / favourite / selected villager or pet

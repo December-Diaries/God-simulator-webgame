@@ -2032,7 +2032,9 @@ async function boot() {
     onClick: (t) => selectAgent(t),
   });
   // while a press lands on a follower, or a lift is in progress, the camera must not orbit
-  pointerHub.claim = (e) => grab.busy || grab.wouldGrab(e);
+  // While carrying someone (grab.busy) the god's hand keeps every left-button press, but a
+  // right-mouse press is left to the camera rig so the view can still be rotated mid-carry.
+  pointerHub.claim = (e) => !(e && e.pointerType === 'mouse' && e.button === 2) && (grab.busy || grab.wouldGrab(e));
 
   // a left-press on the meadow (not a follower, not the HUD) closes the inspector;
   // right/middle-drag panning and the wheel keep it open

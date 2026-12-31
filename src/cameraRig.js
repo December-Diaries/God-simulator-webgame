@@ -74,7 +74,31 @@ export function createCameraRig(camera, dom, opts = {}) {
     state.idle = 0;
   }
   function onMove(e) {
-    if (!state.enabled || !state.pointers.has(e.pointerId)) return;
+    if (!state.enabled) return;
+    if (!state.pointers.has(e.pointerId)) {
+      // A right-button drag that starts while another handler already owns the pointer
+      // (the god's hand carrying a villager or pet keeps the left button): some browsers
+      // don't send us a second pointerdown, so pick the orbit up from the move itself.
+      if (e.pointerType === 'mouse' && (e.buttons & 2)) {
+        state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        state.dragging = true;
+        state.dragMode = 'orbit';
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        dom.classList.add('grabbing');
+        state.idle = 0;
+      }
+      return;
+    }
+    // ...and end that chorded orbit as soon as the right button is no longer held, even if
+    // its pointerup never arrived (the left button is still down carrying the target).
+    if (state.dragging && state.dragMode === 'orbit' && e.pointerType === 'mouse' && (e.buttons & 2) === 0) {
+      state.pointers.delete(e.pointerId);
+      state.dragging = false;
+      state.dragMode = null;
+      dom.classList.remove('grabbing', 'panning');
+      return;
+    }
     state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     state.idle = 0;
     if (state.pointers.size === 1 && state.dragging) {

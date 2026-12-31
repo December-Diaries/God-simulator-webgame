@@ -169,6 +169,9 @@ export function createGrab({ camera, dom, getTargets, enabled, resolve, onHover,
   }
 
   function onUp(e) {
+    // a right-button release (e.g. right-dragging to orbit the camera while holding a
+    // creature) must not end the carry — only the primary button drops what we hold
+    if (e && e.type === 'pointerup' && e.pointerType === 'mouse' && e.button !== 0) return;
     // touch / pen have no persistent hover once the finger lifts
     if (e && e.pointerType && e.pointerType !== 'mouse') lastPointer = null;
     if (pending) {
