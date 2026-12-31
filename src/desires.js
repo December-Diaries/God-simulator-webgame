@@ -24,11 +24,9 @@
 // devotion and return a few Faith Points.
 
 export const INSIGHT_COST = 8;       // Faith Points to read a stranger's heart (permanent)
-export const BLESS_COST = 6;         // Faith Points to bless a follower (+devotion)
 export const ROD_COST = 5;           // Faith Points to give a fisher a fishing rod (item wish)
 export const PREACH_COST = 4;        // Faith Points to nudge a follower to go and preach
 export const NUDGE_STEAL_COST = 6;   // Faith Points to nudge a would-be thief toward the till
-export const TRAIN_COST = 4;         // Faith Points to train a pet one level (they stay closer to their owner)
 export const TRUST_MAX = 100;
 export const TRUST_CONVERT = 100;    // at this trust a villager starts believing
 

@@ -20,7 +20,7 @@ import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
 import { readStore, saveSlot, deleteSlot, renameSlot, setActiveSlot, cleanName, storageAvailable, SLOT_COUNT } from './save.js';
 import { Soundscape } from './audio.js';
-import { INSIGHT_COST, BLESS_COST, ROD_COST, PREACH_COST, NUDGE_STEAL_COST, TRAIN_COST, traitLabel, describeDesire } from './desires.js';
+import { INSIGHT_COST, ROD_COST, PREACH_COST, NUDGE_STEAL_COST, traitLabel, describeDesire } from './desires.js';
 import { createCameraRig } from './cameraRig.js';
 import { createPost } from './post.js';
 import { DAY_LENGTH, makeDaylightSample, sampleDaylight } from './daylight.js';
@@ -107,13 +107,8 @@ const inspRevealBtn = document.getElementById('insp-reveal');
 const inspPreachBtn = document.getElementById('insp-preach');
 const inspPreachLabelEl = document.getElementById('insp-preach-label');
 const inspPreachNoteEl = document.getElementById('insp-preach-note');
-const inspBlessBtn = document.getElementById('insp-bless');
-const inspBlessNoteEl = document.getElementById('insp-bless-note');
 const inspGiveRodBtn = document.getElementById('insp-give-rod');
 const inspGiveRodNoteEl = document.getElementById('insp-give-rod-note');
-const inspTrainBtn = document.getElementById('insp-train-pet');
-const inspTrainNoteEl = document.getElementById('insp-train-note');
-const inspTrainLabelEl = document.getElementById('insp-train-label');
 const inspPurseBlockEl = document.getElementById('insp-purse-block');
 const inspPurseEl = document.getElementById('insp-purse');
 const inspGoodsEl = document.getElementById('insp-goods');
@@ -1341,7 +1336,7 @@ async function boot() {
         return 'Desires reveal what each villager wants — fulfil them to earn trust. At 100 trust they will believe.';
       }
       if (nf > 0) return `${total - nf} of ${total} villagers believe. Fulfil desires to earn the others' trust; nudge followers to preach.`;
-      return 'The whole village believes. Bless them, keep their faith warm, and share their joys.';
+      return 'The whole village believes. Keep their faith warm, and share their joys.';
     }
     if (faith.state.tier < 3 && wx.weather === 'clear') return 'Rain answers Faith now (3). A sunbeam waits at Faith 38.';
     if (faith.state.tier < 4 && wx.weather === 'clear') return 'Sunbeam (4) can warm them on grey days. Faith 55 wakes the storm.';
@@ -1591,7 +1586,6 @@ async function boot() {
     onway: 'already on their way to the till',
     banished: 'banished from the village',
   };
-  const blessReadyAt = new Map(); // agent id → performance.now() when Bless is ready again
 
   /** A creature (goat, chicken, cow, dog, cat, duck) is selected: a slim card with a star toggle. */
   function updateAnimalInspector() {
@@ -1609,7 +1603,6 @@ async function boot() {
     if (info.note) detail.push(info.note.charAt(0).toUpperCase() + info.note.slice(1) + '.');
     else if (info.pet && info.ownerName) detail.push('A beloved companion.');
     if (info.pet) {
-      detail.push(`Training: ${info.trainingLabel} (${info.training}/3) — stays within about ${info.petRange} m of ${info.ownerName || 'their home'}.`);
       detail.push(info.hasHome
         ? `Affection: ${info.affection}/100 — has a ${info.kind === 'duck' ? 'coop' : 'shelter'} to sleep in.`
         : `Affection: ${info.affection}/100 — no home yet; sleeps by the campfire and loses heart.`);
@@ -1621,25 +1614,8 @@ async function boot() {
     if (inspPurseBlockEl) inspPurseBlockEl.hidden = true;
     if (inspDesiresBlockEl) inspDesiresBlockEl.hidden = true;
     if (inspPreachBtn) inspPreachBtn.hidden = true;
-    if (inspBlessBtn) inspBlessBtn.hidden = true;
     if (inspGiveRodBtn) inspGiveRodBtn.hidden = true;
     if (inspRevealBtn) inspRevealBtn.hidden = true;
-    if (inspTrainBtn) {
-      const canTrain = !!info.pet && info.training < 3;
-      inspTrainBtn.hidden = !canTrain;
-      if (canTrain) {
-        const can = faith.state.points >= TRAIN_COST;
-        inspTrainBtn.disabled = !can;
-        const nextLabel = ['Learning', 'Well-trained', 'Devoted companion'][info.training] || 'trained';
-        if (inspTrainLabelEl) inspTrainLabelEl.textContent = info.training === 0 ? 'Train' : 'Train further';
-        if (inspTrainNoteEl) inspTrainNoteEl.textContent = can
-          ? `teach ${info.name} — ${nextLabel} · ${TRAIN_COST} Faith Points`
-          : `needs ${TRAIN_COST} Faith Points (you have ${Math.floor(faith.state.points)})`;
-        inspTrainBtn.title = can
-          ? `Train ${info.name}: ${nextLabel} — they will stay closer to ${info.ownerName || 'their home'} (${TRAIN_COST} Faith Points)`
-          : `Training costs ${TRAIN_COST} Faith Points`;
-      }
-    }
     if (inspFavEl) {
       const on = !!info.favourite;
       if (uiCache.fav !== on) {
@@ -1661,7 +1637,6 @@ async function boot() {
     }
     if (!show) return;
     if (selected.isAnimal) { updateAnimalInspector(); return; }
-    if (inspTrainBtn) inspTrainBtn.hidden = true;
     const info = selected.getInfo();
     const isF = !!info.isFollower;
     const open = isF || !!info.revealed;
@@ -1813,21 +1788,6 @@ async function boot() {
           : `A fishing rod costs ${ROD_COST} Faith Points`;
       }
     }
-
-    // blessing: followers only — spend Faith Points for a lasting boost to devotion
-    if (inspBlessBtn) {
-      inspBlessBtn.hidden = !isF;
-      if (isF) {
-        const now = performance.now();
-        const left = Math.max(0, Math.ceil(((blessReadyAt.get(selected.id) || 0) - now) / 1000));
-        const can = left <= 0 && faith.state.points >= BLESS_COST;
-        if (inspBlessNoteEl) inspBlessNoteEl.textContent = left > 0 ? `resting · ${left}s` : `deepen their faith (+15%) · ${BLESS_COST} Faith Points`;
-        if (inspBlessBtn.disabled !== !can) {
-          inspBlessBtn.disabled = !can;
-          inspBlessBtn.title = left > 0 ? `A blessing is resting (${left}s)` : faith.state.points < BLESS_COST ? `Blessing costs ${BLESS_COST} Faith Points` : `Bless ${info.name} — +15% devotion`;
-        }
-      }
-    }
   }
 
   function selectAgent(t) {
@@ -1857,9 +1817,7 @@ async function boot() {
   if (inspClose) inspClose.addEventListener('click', () => { deselect(); inspClose.blur(); });
   if (inspPreachBtn) inspPreachBtn.addEventListener('click', () => { if (selected) tryNudge(selected, false); inspPreachBtn.blur(); });
   if (inspRevealBtn) inspRevealBtn.addEventListener('click', () => { revealSelected(); inspRevealBtn.blur(); });
-  if (inspBlessBtn) inspBlessBtn.addEventListener('click', () => { blessSelected(); inspBlessBtn.blur(); });
   if (inspGiveRodBtn) inspGiveRodBtn.addEventListener('click', () => { giveRodSelected(); inspGiveRodBtn.blur(); });
-  if (inspTrainBtn) inspTrainBtn.addEventListener('click', () => { trainSelectedPet(); inspTrainBtn.blur(); });
 
   /** Spend Faith Points to read a stranger's heart — their trust & desires open for good. */
   function revealSelected() {
@@ -1876,45 +1834,6 @@ async function boot() {
     if (selected.reveal) selected.reveal();
     uiCache.desires = null; uiCache.faithNote = null; uiCache.pct = null; uiCache.barLabel = null; uiCache.purse = null; uiCache.goods = null;
     flashPreach(`${selected.name}'s heart opens — trust and desires revealed`, false);
-    updatePowersHud(); updateInspector();
-    return true;
-  }
-
-  /** Bless a follower: spend Faith Points for a lasting boost to their devotion. */
-  function blessSelected() {
-    if (!selected || !selected.isFollower) return false;
-    const now = performance.now();
-    if ((blessReadyAt.get(selected.id) || 0) > now) return false;
-    if (faith.state.points < BLESS_COST) {
-      flashPreach(`A blessing costs ${BLESS_COST} Faith Points`, true);
-      return false;
-    }
-    faith.state.points -= BLESS_COST;
-    faith.state.lastSpend = 0.9;
-    selected.devotion = clamp(selected.devotion + 0.15, 0, 1);
-    if (selected.debug) selected.debug.blessing = 60;
-    blessReadyAt.set(selected.id, now + 45000);
-    flashPreach(`You bless ${selected.name} — their devotion deepens`, false);
-    updatePowersHud(); uiCache.faithNote = null; uiCache.pct = null; updateInspector();
-    return true;
-  }
-
-  /** Train a selected pet one level: they learn to stay within a tighter radius of their owner. */
-  function trainSelectedPet() {
-    if (!selected || !selected.isAnimal) return false;
-    const info = selected.getInfo();
-    if (!info || !info.pet || info.training >= 3 || !selected.train) return false;
-    if (faith.state.points < TRAIN_COST) {
-      flashPreach(`Training costs ${TRAIN_COST} Faith Points — you have ${Math.floor(faith.state.points)}`, true);
-      updatePowersHud();
-      return false;
-    }
-    faith.state.points -= TRAIN_COST;
-    faith.state.lastSpend = 0.9;
-    const lvl = selected.train();
-    const info2 = selected.getInfo();
-    flashPreach(`${info.name} is now ${info2.trainingLabel} (${lvl}/3) — they will stay within about ${info2.petRange} m of their owner`, false);
-    uiCache.moodLine = null; uiCache.fav = null;
     updatePowersHud(); updateInspector();
     return true;
   }
@@ -2781,7 +2700,7 @@ async function boot() {
     cycleFavourite,
     get cardAgent() { return cardAgent(); },
     nudgeSelectedToPreach() { return selected ? tryNudge(selected, false) : false; },
-    revealSelected, blessSelected, giveRodSelected, trainSelectedPet, canStealNow: () => npcs.canStealNow(),
+    revealSelected, giveRodSelected, canStealNow: () => npcs.canStealNow(),
     get preachNudge() { return preachNudge; },
     setView(az, el, dist) { rig.setView(az, el, dist); },
     /** Jump the clock to a given hour (0..24) and apply it immediately. */

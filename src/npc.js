@@ -272,7 +272,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       revealed: false,              // heart read with Faith Points (followers always true)
       desire: null, desireCooldown: 0.6 + index * 0.8, lastFulfilled: null,
       desirePath: { pet: 0, meal: 0, steal: 0 }, trait: null,
-      stealPending: false, blessing: 0,
+      stealPending: false,
       // work & tools: Tuck the fisher longs for a fishing rod; once given he fishes the river (placeholder)
       hasRod: false, fishIn: 40 + index * 7, rodWished: false, fishFirst: false, fishing: false,
       // standing among neighbours (0..1): kind acts raise it, pestering listeners and
@@ -1532,7 +1532,6 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       S.sinceIdolPray += dt;
       S.preachCooldown = Math.max(0, S.preachCooldown - dt);
       S.emitT = Math.max(0, S.emitT - dt);
-      S.blessing = Math.max(0, S.blessing - dt);
       if (S.house && S.house.wait > 0) S.house.wait = Math.max(0, S.house.wait - dt);
       // the town slowly forgets: suspicion & a grudge against your faith fade over days
       if (S.suspicion > 0) S.suspicion = Math.max(0, S.suspicion - dt * 0.0006);
@@ -1582,7 +1581,6 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         if (wet && !S.sheltered) dDev -= 0.0035 + 0.002 * wx.storm;
         if (S.sheltered && wet) dDev += 0.0015;
         if (S.woodNeed && S.woodT > 40) dDev -= 0.001;
-        if (S.blessing > 0) dDev += 0.0012;
         S.devotion = clamp(S.devotion + dDev * dt, 0, 1);
       } else if (S.stance !== 'fanatic') {
         let dT = S.stance === 'curious' ? -0.0015 : -0.003; // points per second (≈ -0.09 / -0.18 per minute)
@@ -2041,7 +2039,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.desirePath = { pet: 0, meal: 0, steal: 0, ...(d.desirePath && typeof d.desirePath === 'object' ? d.desirePath : {}) };
         S.trait = d.trait && traitLabel(d.trait) ? d.trait : null;
         S.lastFulfilled = d.lastFulfilledType ? { type: d.lastFulfilledType } : null;
-        S.stealPending = false; S.blessing = 0;
+        S.stealPending = false;
         S.hunger = clamp(Number(d.hunger) || 0, 0, 1);
         S.woodNeed = !!d.woodNeed;
         S.woodIn = S.woodNeed ? 9999 : (Number.isFinite(d.woodIn) ? d.woodIn : 60 + index * 8);

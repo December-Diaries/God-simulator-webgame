@@ -107,7 +107,7 @@ move between devices) or a cloud backend without changing the slot model.
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop — clears low boulders (their hit box is only as tall as the stone, never more) |
 | Left-drag | Pan the focus point (ground follows the cursor) — or **press on a follower to lift them** / click the meadow to place spawns | — (left-drag no longer turns the camera on foot) |
-| Click any villager / creature | Open the inspector: villagers show mood and — once their heart is open — trust/faith, desires, purse & keeps. Followers get *Nudge to preach* (4 Faith Points) + *Bless* (6 Faith Points); a revealed stranger with a steal desire gets *Nudge to steal* (6 Faith Points). Animals open the creature card (Doing verb, star, **Train** for pets). Clicking a pet or villager then dragging lifts them | — |
+| Click any villager / creature | Open the inspector: villagers show mood and — once their heart is open — trust/faith, desires, purse & keeps. Followers get *Nudge to preach* (4 Faith Points); a revealed stranger with a steal desire gets *Nudge to steal* (6 Faith Points). Animals open the creature card (Doing verb, star, Affection for pets). Clicking a pet or villager then dragging lifts them | — |
 | Drag any villager or pet (god view) | Pick them up — followers, strangers, shopkeepers and pets (dog, cat, duck) — carry them anywhere in the valley, release to drop (`Esc` sets them down gently). Livestock are inspect-only | — |
 | `E` while carrying a follower / revealed thief | Nudge them once set down (costs Faith Points): a follower preaches (devotion ≥ 50%, a non-believer in earshot, 4 FP); a thief slips off to steal (till not empty, 6 FP) | — |
 | `E` on foot | — | Greet the nearest villager (they cheer back) or pet the nearest animal |
@@ -192,9 +192,9 @@ button). The choice is saved with the valley (`state.animal`).
 marks them on the grass; the top-left card mirrors followers). It shows their **mood** (a
 word + a line) and, once their heart is open:
 - **followers** — *Faith* (devotion % + how much Faith they add), their trait, purse/goods &
-  keeps, their current whim/needs, **Nudge to preach** (4 Faith Points; the note names the
-  listener and whether they have heard enough lately), and **Bless** (6 Faith Points for
-  +15% devotion; 45 s rest);
+  keeps, their current whim/needs and **Nudge to preach** (4 Faith Points; the note names
+  the listener and whether they have heard enough lately). Devotion is earned only
+  organically — there is no button to buy it with Faith Points;
 - **revealed strangers** — **Trust** (`NN / 100`, bar fills to 100), their current **desire**
   with reward and substitute note, urgent needs, purse/goods/keeps and — when the desire is
   a theft — **Nudge to steal** (6 Faith Points; allowed while the till holds coins; the note
@@ -228,12 +228,11 @@ world to open a slim inspector card for it. It shows the nameplate name (*Nessa'
 animal's current action (*trotting around*, *sniffing the grass*, *purring softly*,
 *dabbling in the grass*, *grazing*, *calling out*, *sleeping in the shelter*,
 *suspended in the god's hand* …), a short note (lives with / milk ready / no shelter yet)
-and the same **star** button for favourites. Pets (dog, cat, duck) also show
-**Training: Untrained / Learning / Well-trained / Devoted companion (n/3)** and a **Train**
-button (4 Faith Points per level; each level tightens the radius they are happy to roam
-around their owner — see *Pets at home*). Pets can also be **lifted and carried** in god
-view: drag them like a villager, drop them anywhere, and they settle there (dropped in the
-river they hop to the bank). Livestock cannot be lifted — only inspected and starred.
+and the same **star** button for favourites. Pets (dog, cat, duck) also show their
+**Affection NN/100** and home status (see *Pets at home*). Pets can also be **lifted and
+carried** in god view: drag them like a villager, drop them anywhere, and they settle there
+(dropped in the river they hop to the bank). Livestock cannot be lifted — only inspected
+and starred.
 
 Clicking the meadow closes the card; `Esc` does too.
 
@@ -293,8 +292,7 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   to listen (*listening to Mira*). Mira also decides to preach on her own every minute or
   two when someone nearby does not yet believe — and, if no one is near and the weather is
   fair, she makes the ~30 s walk west to the village to preach there.
-- **Blessing & companions** — inspectors can **Bless** any follower (Mira or a convert):
-  6 Faith Points for +15% devotion (45 s rest). Followers (and Mira) can also take in pets
+- **Companions** — followers (and Mira) can take in pets
   dropped near them — *Mira's dog* wanders her yard — and Mira gains +5% devotion when a pet
   chooses her. Converted followers additionally get wholesome whims of their own (below).
 - **Soft footing** — bushes are foliage with no hit boxes, so the follower strolls straight
@@ -342,8 +340,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 - **Abilities** (buttons + keys `1`–`5`): **Spawn Resources 12** · **Spawn Animals**
   8–20 (**Goat 14**, **Dog 12**, **Cat 10**, **Duck 8**, **Chicken 10**, **Cow 20**) ·
   **Rain 14** · **Sunbeam 11** · **Storm 24**. Nudging costs Faith Points too: **Nudge to
-  preach 4**, **Nudge to steal 6**. Other spends: Read their heart 8 · Bless 6 · Give a
-  fishing rod 5 · Train a pet 4. Every ability has a **cooldown** (Resources 14 s, Animals
+  preach 4**, **Nudge to steal 6**. Other spends: Read their heart 8 · Give a fishing rod 5.
+  **Devotion cannot be bought** — there is no Bless button any more; devotion only grows
+  organically (wishes fulfilled, prayers, pilgrimages, sermons, miracles, needs met).
+  Every ability has a **cooldown** (Resources 14 s, Animals
   12 s, Rain 48 s, Sunbeam 38 s, Storm 75 s) shown as a counting badge and an amber fill on
   the button; cooldowns tick in the simulation and are saved with the valley, so reloading
   a save cannot dodge them. Locked abilities show a padlock and a tooltip naming their
@@ -394,17 +394,16 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   its eggs/milk. Mira milks/collects from her own animals too and the follower inspector
   lists them under *Keeps*.
 - **Pets at home.** A pet doesn't need to be under its owner's feet: each pet has a
-  **comfortable radius** around its owner (**Dog 7.2 m**, **Cat 6.2 m**, **Duck 5.4 m** at
-  training 0) and is happy pottering anywhere inside it; it only hurries after the owner
+  **comfortable radius** around its owner (**Dog 7.2 m**, **Cat 6.2 m**, **Duck 5.4 m**)
+  and is happy pottering anywhere inside it; it only hurries after the owner
   when they leave that radius (and slips back in if hopelessly separated). Now and then it
   **checks in** — walks right up to its owner for a few seconds — and then wanders off
   again within the radius. Every so often it also goes to **meet another pet or a person**
   for 11–21 s before heading home to its owner. When the owner turns in (sleeps in the hut
-  at night, or shelters from rain) the pet **goes inside its own coop or shelter** too and
-  comes back out at dawn beside its owner. **Training** (creature card, 4 Faith Points per
-  level, max 3) shrinks the radius (Dog 7.2 → 6.1 → 4.9 → 3.8 m; Cat 6.2 → 3.1; Duck 5.4
-  → 2.0, floored at 2.4 m) and makes check-ins more frequent. A pet lifted by the god is
-  dropped wherever you like and continues from there. Animals keep a body-sized gap from
+  at night, or shelters from rain) the pet walks into its own coop or shelter and comes
+  back out at the door next morning (see *Pet nights, shelters & affection* below).
+  A pet lifted by the god is dropped wherever you like and continues from there.
+  Animals keep a body-sized gap from
   each other (a separation pass runs every frame, so pets no longer clip through one
   another even when standing still).
 - **Pet nights, shelters & affection.** When night falls (or rain/storm, or the owner turns
@@ -678,13 +677,13 @@ is shown after their role in the inspector (e.g. *woodcutter · Shadow-touched*)
 
 **Followers' own lives after conversion:** their trust is spent — they run on **devotion**
 again, starting at 70%. They keep living in their cottages, get **whims** (pet / meal / a
-fisher's fishing-rod wish; fulfilling one gives **+10% devotion and +2 Faith Points**), can
-be **Blessed** (6 Faith Points → +15% devotion, 45 s rest), nudged to preach (4 Faith
-Points), lifted, and can keep pets. Devotion drifts down slowly and is topped up by praying by their own door
+fisher's fishing-rod wish; fulfilling one gives **+10% devotion and +2 Faith Points**),
+nudged to preach (4 Faith Points), lifted, and can keep pets. Devotion is **only earned
+organically** — it drifts down slowly and is topped up by praying by their own door
 (~every minute, +0.075), pilgrimages to the idol (+0.11), a sermon someone listened to
-(+0.03), miracles (+0.018–0.03), blessings (+0.0012/s for 60 s) and having needs met (+0.09
-eating, +0.07 firewood). Their devotion is what feeds Faith — a neglected follower adds
-less (down to the base 12).
+(+0.03), miracles (+0.018–0.03) and having needs met (+0.09 eating, +0.07 firewood).
+There is no way to buy devotion with Faith Points. Their devotion is what feeds Faith — a
+neglected follower adds less (down to the base 12).
 
 **Preaching is a conversation, not a pulpit.** A follower with devotion ≥ 50% can preach.
 The god nudges them with the inspector's **Nudge to preach** button (4 Faith Points, a
@@ -808,10 +807,8 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `/ deselect()`, `selected` (the inspector's current info: `trust`, `revealed`, `desire`,
 `desireInfo`, `traitLabel`, `favourite`, `hasRod`, `desires`, …),
 `nudgeSelectedToPreach()` (preach for followers, steal for a revealed thief),
-`revealSelected()` (spend 8 Faith Points), `blessSelected()` (spend 6 Faith Points on a
-follower), `giveRodSelected()` (spend 5 Faith Points on a fisher's fishing-rod wish),
-`trainSelectedPet()` (spend 4 Faith Points to train the selected pet one level),
-`npcs.getVigilance()` / `npcs.setVigilance(v)` (town vigilance 0..1),
+`revealSelected()` (spend 8 Faith Points), `giveRodSelected()` (spend 5 Faith Points on a
+fisher's fishing-rod wish), `npcs.getVigilance()` / `npcs.setVigilance(v)` (town vigilance 0..1),
 `canStealNow()` (returns `{ ok, till, watchers, risky }`), `toggleFavourite(agent)` /
 `favouriteSelected()`, `favourites`, `cardMode`, `setCardMode('followers' | 'favourites')`,
 `cardAgent`, `cycleCard(dir)`, `cycleFavourite(dir)`, `pickAnimalAt(clientX, clientY)`,
@@ -834,8 +831,9 @@ Mira, skipping sleepers / held / scripted folk); logs carry `ownerId`/`ownerName
 stray animals have no `ownerId` (their nameplate reads *“stray goat”*). Animal helpers:
 `cattle.spawnAnimal(kind, x, z)`, `cattle.snapshot()`, `cattle.setOwner(...)`,
 `cattle.setFavourite(animal, bool)`, `cattle.animalInfo(animal)` (includes `doing`,
-`training`, `trainingLabel`, `petRange`), `cattle.displayName(animal)`, `cattle.pet(animal)`,
-`cattle.nearestAny(x, z, r)`; pets expose `train()`, `canGrab()`, `grab()`, `release()`.
+`petRange`, `affection`, `hasHome`, `atFire`), `cattle.displayName(animal)`,
+`cattle.pet(animal)`, `cattle.nearestAny(x, z, r)`; pets expose `canGrab()`, `grab()`,
+`release()`.
 
 Dev helpers (need Playwright + Chromium; set `PLAYWRIGHT_MODULE` if not resolvable from
 this folder): `tools/shoot.mjs` (headless screenshot at a query string; `SG_BASE`
@@ -893,9 +891,10 @@ tools/blender/        build_idol.py — source of truth for the idol mesh
 8. **Atmosphere & feel polish** — palette tuning per time of day and weather, camera
    framing, sound balance; optional save export/import for moving a valley between devices.
 9. ~~Trust-based conversion, desires (pets / dishes / theft / weather wishes / fishing-rod
-   item), reading hearts, Bless, favourites & Favourites card, one-to-one preaching with
+   item), reading hearts, favourites & Favourites card, one-to-one preaching with
    reputation, catchable shop theft, real dog/cat models, tighter Faith-Point economy~~ —
-   done. Later additions: pet radius/check-ins/training & shelters, pet homes (leave if
+   done (the Faith-Point Bless button and pet training were later removed on request).
+   Later additions: pet radius/check-ins & shelters, pet homes (leave if
    none in 1–2 days), log claiming by the nearest character anywhere and fetching before
    other errands, a reworked Faith-Point economy (lower generation, growing capacity,
    12-point resources, costlier animals, paid preach/steal nudges), crime & suspicion with

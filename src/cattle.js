@@ -260,12 +260,9 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     if (cfg.shed && !g.hasShed) return 'no shelter built yet';
     return '';
   }
-  // Pet training: 0 untrained → 3 devoted. Each level tightens how far a pet strays
-  // from its owner (its comfortable radius) and how often it comes back to check in.
-  const TRAINING_LABELS = ['Untrained', 'Learning', 'Well-trained', 'Devoted companion'];
+  // How far a pet is happy to stray from its owner (its comfortable radius).
   function petRange(g) {
-    const base = g.cfg.range || 6.5;
-    return Math.max(2.4, base - 1.15 * Math.max(0, Math.min(3, g.training || 0)));
+    return Math.max(2.4, g.cfg.range || 6.5);
   }
   function ownerResting(g) {
     const own = g.cfg.pet ? ownerOfPet(g) : null;
@@ -285,7 +282,6 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       doing, status: doing, note: animalNote(g),
       sleeping: !!g.sleeping, ready: !!g.ready, pet: !!cfg.pet, produces: cfg.noun || '',
       held: !!g.held, falling: !!g.falling,
-      training: g.training || 0, trainingLabel: TRAINING_LABELS[Math.max(0, Math.min(3, g.training || 0))],
       petRange: cfg.pet ? +petRange(g).toFixed(1) : 0,
       affection: Math.round(g.affection ?? 60), hasHome: !!g.hasShed, atFire: !!g.atFire,
     };
@@ -385,9 +381,9 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       favourite: false, favStar: null,
       held: false, falling: false, vy: 0, holdX: 0, holdZ: 0, lift: 2.0,
       // pet life: potter around the owner, check in now and then, visit friends, or
-      // leave if no home is built. `training` 0..3 shrinks their comfortable radius.
+      // leave if no home is built.
       socialIn: 16 + Math.random() * 28, visit: null, lostT: 0,
-      checkIn: 0, checkInIn: 10 + Math.random() * 18, training: 0,
+      checkIn: 0, checkInIn: 10 + Math.random() * 18,
       leaving: 0, leaveTarget: null, homelessT: 0, leaveAfter: 480 + Math.random() * 480,
       // night routine: walk to the coop/shelter and go in (hit box removed), or — with no
       // home — warm up around the campfire and lose a little affection for the owner
@@ -414,11 +410,6 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       };
       g.holdTo = (x, z) => { if (g.held) { g.holdX = x; g.holdZ = z; } };
       g.release = () => { if (!g.held) return; g.held = false; g.falling = true; g.vy = 0; };
-      g.train = () => {
-        g.training = Math.max(0, Math.min(3, (g.training || 0) + 1));
-        g.checkInIn = Math.min(Number.isFinite(g.checkInIn) ? g.checkInIn : 8, 6);
-        return g.training;
-      };
     }
     goats.push(g);
     makeTag(g);      // every animal carries a label: "stray goat" until someone claims it
@@ -556,7 +547,6 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       g.ready = g.cfg.produces ? s.ready !== false : false;
       g.readyT = Math.max(0, Number(s.readyT) || 0);
       g.hasShed = !!s.hasShed;
-      g.training = Math.max(0, Math.min(3, Math.floor(Number(s.training) || 0)));
       g.affection = Number.isFinite(Number(s.affection)) ? clamp(Number(s.affection), 0, 100) : 60;
       g.shelter = s.shelter && Number.isFinite(Number(s.shelter.x)) && Number.isFinite(Number(s.shelter.z)) ? { x: Number(s.shelter.x), z: Number(s.shelter.z) } : null;
       g.homelessT = Math.max(0, Number(s.homelessT) || 0);
@@ -710,7 +700,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       if (g.checkIn > 0) {
         if (time >= g.checkIn) {
           g.checkIn = 0;
-          g.checkInIn = Math.max(8, 24 + Math.random() * 30 - 6 * (g.training || 0));
+          g.checkInIn = 24 + Math.random() * 30;
         } else {
           const dx = g.pos.x - anchor.x, dz = g.pos.z - anchor.z;
           const d = Math.hypot(dx, dz) || 1e-3;
@@ -1051,7 +1041,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       ready: !!g.ready, readyT: Math.max(0, g.readyT),
       ownerId: g.ownerId, ownerName: g.ownerName,
       hx: +g.home.x.toFixed(2), hz: +g.home.z.toFixed(2), roam: g.roam, hasShed: !!g.hasShed,
-      favourite: !!g.favourite, training: g.training || 0,
+      favourite: !!g.favourite,
       affection: Math.round(g.affection ?? 60),
       shelter: g.shelter ? { x: +g.shelter.x.toFixed(2), z: +g.shelter.z.toFixed(2) } : null,
       homelessT: Math.round((g.homelessT || 0) * 10) / 10, leaveAfter: Math.round(g.leaveAfter || 600),
