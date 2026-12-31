@@ -987,7 +987,9 @@ function buildTreesAndBushes(rand) {
 
   for (const t of trees) {
     const gy = groundHeight(t.x, t.z);
-    obstacles.push({ x: t.x, z: t.z, r: 0.62 + t.r });
+    // collision circle matches the visible trunk (makeTubeGeometry base radius t.r * 1.15),
+    // not an inflated keep-away ring around the foliage
+    obstacles.push({ x: t.x, z: t.z, r: t.r * 1.15, tree: true });
     // trunk + branches
     const topX = t.x + t.lean[0] * 0.9, topZ = t.z + t.lean[1] * 0.9;
     const trunkPts = [

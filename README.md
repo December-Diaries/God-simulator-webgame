@@ -519,6 +519,8 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   clears low boulders (and can even land on top of one) — big rocks still stop you.
   **No invisible hit boxes**: reserved shed/coop plots only become solid once the shed is
   visibly built, and legacy sitter spots / empty plots never block a walking pilgrim.
+  **Tree hit boxes match the visible trunk** (`t.r × 1.15`, the trunk mesh's base radius)
+  instead of an inflated ring around the foliage.
   **The idol's hitbox is its own sculpture**: a 3.5 cm top-down height field (158×158)
   rasterised from the idol's triangles below 2.45 m (`src/heightfield.js`). The pilgrim can
   walk up tiers 1–2, hop onto tier 3 and the top platform and stand beside the robe; the
