@@ -303,7 +303,8 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   ]);
 
   // ---- sword & combat ----
-  const SWING_CLIPS = ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Chop'];
+  // the two horizontal slashes only — the vertical overhead Chop read poorly from the third-person camera
+  const SWING_CLIPS = ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal'];
   function applySwordVisibility() {
     const vis = !!(state.hasSword && state.wielding && !state.downed);
     for (const o of swordNodes) o.visible = vis;
