@@ -938,6 +938,12 @@ function buildTreesAndBushes(rand) {
 
   const obstacles = []; // {x, z, r} to steer villagers / block stones
   const barkGeos = [];
+  const barkTreeIds = []; // per-vertex tree index for the cuttable trees (-1 = bushes / far ring)
+  const pushBark = (geo, id) => {
+    barkGeos.push(geo);
+    const n = geo.attributes.position.count;
+    for (let i = 0; i < n; i++) barkTreeIds.push(id);
+  };
   const leafMatrices = [];
   const leafColors = [];
   const dummy = new THREE.Object3D();
@@ -985,11 +991,19 @@ function buildTreesAndBushes(rand) {
     }
   };
 
+  let treeSerial = 0;
   for (const t of trees) {
     const gy = groundHeight(t.x, t.z);
+    // per-tree identity + chopping state (axe hits blink the whole tree, 0 hp fells it)
+    t.id = treeSerial++;
+    t.maxHp = t.h >= 5.2 ? 4 : 3;
+    t.hp = t.maxHp; t.alive = true; t.hitT = 0; t.reservedBy = null;
     // collision circle matches the visible trunk (makeTubeGeometry base radius t.r * 1.15),
     // not an inflated keep-away ring around the foliage
-    obstacles.push({ x: t.x, z: t.z, r: t.r * 1.15, tree: true });
+    const treeObstacle = { x: t.x, z: t.z, r: t.r * 1.15, tree: true };
+    obstacles.push(treeObstacle);
+    t._obstacle = treeObstacle;
+    t.leafStart = leafMatrices.length;
     // trunk + branches
     const topX = t.x + t.lean[0] * 0.9, topZ = t.z + t.lean[1] * 0.9;
     const trunkPts = [
@@ -1005,7 +1019,7 @@ function buildTreesAndBushes(rand) {
       const s = tc.getX(i);
       tc.setXYZ(i, 0.21 * s + 0.04, 0.155 * s + 0.03, 0.105 * s + 0.02);
     }
-    barkGeos.push(trunkGeo);
+    pushBark(trunkGeo, t.id);
     // branches to the lower canopy blobs
     for (let bi = 1; bi < Math.min(t.blobs.length, 4); bi++) {
       const b = t.blobs[bi];
@@ -1019,9 +1033,10 @@ function buildTreesAndBushes(rand) {
         const s = bc.getX(i);
         bc.setXYZ(i, 0.20 * s + 0.04, 0.15 * s + 0.03, 0.10 * s + 0.02);
       }
-      barkGeos.push(bGeo);
+      pushBark(bGeo, t.id);
     }
     addLeaves(t.x, gy, t.z, t.blobs, t.leaves, t.palette);
+    t.leafCount = leafMatrices.length - t.leafStart;
   }
 
   for (const b of bushes) {
@@ -1041,7 +1056,7 @@ function buildTreesAndBushes(rand) {
         const sh = bc.getX(i);
         bc.setXYZ(i, 0.22 * sh + 0.03, 0.16 * sh + 0.025, 0.10 * sh + 0.02);
       }
-      barkGeos.push(g);
+      pushBark(g, -1);
     }
   }
 
@@ -1078,17 +1093,74 @@ function buildTreesAndBushes(rand) {
       const s = tc.getX(k);
       tc.setXYZ(k, 0.21 * s + 0.04, 0.155 * s + 0.03, 0.105 * s + 0.02);
     }
-    barkGeos.push(trunkGeo);
+    pushBark(trunkGeo, -1);
     addLeaves(x, gy, z, blobs, 380 + Math.floor(h * 36), i % 4);
   }
 
   // ---- bark mesh ----
   const barkGeo = mergeGeometries(barkGeos, false);
+  barkGeo.setAttribute('aTreeId', new THREE.BufferAttribute(new Float32Array(barkTreeIds), 1));
+  // per-tree state texture sampled in the bark shader: R = alive, G = hit flash
+  const TREE_TEX_W = 1024;
+  const treeStateData = new Uint8Array(TREE_TEX_W * 4);
+  for (let i = 0; i < TREE_TEX_W; i++) { treeStateData[i * 4] = 255; treeStateData[i * 4 + 3] = 255; }
+  const treeStateTex = new THREE.DataTexture(treeStateData, TREE_TEX_W, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  treeStateTex.magFilter = THREE.NearestFilter; treeStateTex.minFilter = THREE.NearestFilter;
+  treeStateTex.generateMipmaps = false; treeStateTex.needsUpdate = true;
+  const treeUniforms = {
+    uTreeState: { value: treeStateTex },
+    uTreeTexW: { value: TREE_TEX_W },
+    uTreeTime: { value: 0 },
+  };
   const barkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.0, envMapIntensity: 0.3 });
+  barkMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTreeState = treeUniforms.uTreeState;
+    shader.uniforms.uTreeTexW = treeUniforms.uTreeTexW;
+    shader.uniforms.uTreeTime = treeUniforms.uTreeTime;
+    shader.vertexShader = 'attribute float aTreeId;\nuniform sampler2D uTreeState;\nuniform float uTreeTexW;\nuniform float uTreeTime;\nvarying float vTreeHit;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float tAlive = 1.0;
+        float tHit = 0.0;
+        if (aTreeId >= 0.0) {
+          vec4 ts = texture2D(uTreeState, vec2((aTreeId + 0.5) / uTreeTexW, 0.5));
+          tAlive = ts.r;
+          tHit = ts.g;
+        }
+        vTreeHit = tHit;
+        if (tAlive > 0.5 && tHit > 0.004) {
+          // hit blink: the whole tree shudders and flashes
+          float hh = max(0.0, transformed.y);
+          float sway = sin(uTreeTime * 52.0 + transformed.x * 3.3 + transformed.z * 2.9) * tHit * 0.34 * (0.22 + hh * 0.06);
+          transformed.x += sway;
+          transformed.z += sway * 0.6;
+        }`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        if (tAlive < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`);
+    shader.fragmentShader = 'varying float vTreeHit;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.9, 0.6), clamp(vTreeHit * 1.05, 0.0, 1.0));`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.0, 0.74, 0.32) * vTreeHit * 1.45;`);
+  };
+  barkMat.customProgramCacheKey = () => 'sg-tree-bark-v1';
   const bark = new THREE.Mesh(barkGeo, barkMat);
   bark.castShadow = true;
   bark.receiveShadow = true;
   bark.name = 'TreeBark';
+  // the same collapse for the shadow pass, so felled trunks don't cast ghost shadows
+  const barkDepthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  barkDepthMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTreeState = treeUniforms.uTreeState;
+    shader.uniforms.uTreeTexW = treeUniforms.uTreeTexW;
+    shader.vertexShader = 'attribute float aTreeId;\nuniform sampler2D uTreeState;\nuniform float uTreeTexW;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float tdAlive = 1.0;
+        if (aTreeId >= 0.0) tdAlive = texture2D(uTreeState, vec2((aTreeId + 0.5) / uTreeTexW, 0.5)).r;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        if (tdAlive < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);`);
+  };
+  barkDepthMat.customProgramCacheKey = () => 'sg-tree-bark-depth-v1';
+  bark.customDepthMaterial = barkDepthMat;
 
   // ---- leaf geometry: a slightly folded diamond, length along X, width along Y, normal +Z ----
   const leafPos = [
@@ -1193,7 +1265,7 @@ function buildTreesAndBushes(rand) {
   leaves.frustumCulled = false;
   leaves.name = 'Leaves';
 
-  return { bark, leaves, obstacles, trees };
+  return { bark, leaves, obstacles, trees, leafBaseMats: leafMatrices, treeStateData, treeStateTex, treeUniforms };
 }
 
 // --------------------------------------------------------------------------
@@ -1713,7 +1785,7 @@ export function createWorld(scene, renderer, stoneMaps) {
   scene.add(water.mesh);
 
   // ---- trees & bushes ----
-  const { bark, leaves, obstacles, trees } = buildTreesAndBushes(rand);
+  const { bark, leaves, obstacles, trees, leafBaseMats, treeStateData, treeStateTex, treeUniforms } = buildTreesAndBushes(rand);
   scene.add(bark);
   scene.add(leaves);
   for (const o of obstacles) avoided.push({ x: o.x, z: o.z, r: o.r * 0.7 });
@@ -1747,6 +1819,135 @@ export function createWorld(scene, renderer, stoneMaps) {
   // step around them, but a person can simply walk over them. Legacy rest spots
   // (no visible object) and reserved shed plots (not built yet) never block a walker.
   const walkObstacles = allObstacles.slice(N_SLABS).filter((o) => !o.slab && !o.rest && !o.shedReserved);
+
+  // ---------------- trees: axe hits, whole-tree blink & felling ----------------
+  const TREE_HIT_FLASH = 0.4; // seconds of blink/shudder after an axe hit
+  const leafBaseColors = leaves.instanceColor ? new Float32Array(leaves.instanceColor.array) : null;
+  const zeroLeafMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+  const blinkingTrees = new Set();
+
+  function writeTreeState(t) {
+    const i = (t.id | 0) * 4;
+    if (i < 0 || i + 3 >= treeStateData.length) return;
+    treeStateData[i] = t.alive ? 255 : 0;
+    treeStateData[i + 1] = t.hitT > 0 ? Math.max(0, Math.min(255, Math.round(Math.min(1, t.hitT / TREE_HIT_FLASH) * 255))) : 0;
+    treeStateData[i + 2] = 0;
+    treeStateData[i + 3] = 255;
+    treeStateTex.needsUpdate = true;
+  }
+  function paintTreeLeaves(t, k, dead) {
+    if (!leaves || !leaves.instanceColor || !leafBaseColors) return;
+    const arr = leaves.instanceColor.array;
+    const s = t.leafStart | 0, n = t.leafCount | 0;
+    if (dead) {
+      for (let i = s; i < s + n; i++) leaves.setMatrixAt(i, zeroLeafMatrix);
+      leaves.instanceMatrix.needsUpdate = true;
+      return;
+    }
+    if (k > 0) {
+      for (let i = s; i < s + n; i++) {
+        const j = i * 3;
+        const br = leafBaseColors[j], bg = leafBaseColors[j + 1], bb = leafBaseColors[j + 2];
+        arr[j] = br + (1.35 - br) * k;
+        arr[j + 1] = bg + (1.10 - bg) * k;
+        arr[j + 2] = bb + (0.55 - bb) * k;
+      }
+    } else {
+      for (let i = s; i < s + n; i++) {
+        const j = i * 3;
+        arr[j] = leafBaseColors[j]; arr[j + 1] = leafBaseColors[j + 1]; arr[j + 2] = leafBaseColors[j + 2];
+      }
+    }
+    leaves.instanceColor.needsUpdate = true;
+  }
+  function restoreTreeLeaves(t) {
+    if (!leaves || !leafBaseMats) return;
+    const s = t.leafStart | 0, n = t.leafCount | 0;
+    for (let i = s; i < s + n; i++) leaves.setMatrixAt(i, leafBaseMats[i]);
+    leaves.instanceMatrix.needsUpdate = true;
+    paintTreeLeaves(t, 0, false);
+  }
+  function removeTreeObstacle(t) {
+    const o = t._obstacle; if (!o) return;
+    let i = allObstacles.indexOf(o); if (i >= 0) allObstacles.splice(i, 1);
+    i = walkObstacles.indexOf(o); if (i >= 0) walkObstacles.splice(i, 1);
+  }
+  function addTreeObstacle(t) {
+    const o = t._obstacle; if (!o) return;
+    if (allObstacles.indexOf(o) < 0) allObstacles.push(o);
+    if (walkObstacles.indexOf(o) < 0) walkObstacles.push(o);
+  }
+  function updateTreeFx(dt) {
+    if (!blinkingTrees.size) return;
+    for (const t of Array.from(blinkingTrees)) {
+      t.hitT = Math.max(0, t.hitT - dt);
+      const k = Math.min(1, t.hitT / TREE_HIT_FLASH);
+      writeTreeState(t);
+      if (k > 0) paintTreeLeaves(t, k, false);
+      else { paintTreeLeaves(t, 0, false); blinkingTrees.delete(t); }
+    }
+  }
+  function cutTree(tree) {
+    if (!tree || !tree.alive) return false;
+    tree.alive = false; tree.hp = 0; tree.hitT = 0; tree.reservedBy = null;
+    blinkingTrees.delete(tree);
+    writeTreeState(tree);
+    paintTreeLeaves(tree, 0, true);
+    removeTreeObstacle(tree);
+    return true;
+  }
+  function reviveTree(tree, hp = tree.maxHp) {
+    if (!tree) return;
+    tree.alive = true; tree.hp = Math.max(1, Math.min(tree.maxHp, hp)); tree.hitT = 0; tree.reservedBy = null;
+    writeTreeState(tree);
+    restoreTreeLeaves(tree);
+    addTreeObstacle(tree);
+    blinkingTrees.delete(tree);
+  }
+  /** An axe hit: blink + shudder the whole tree; at 0 hp it is felled and its obstacle is removed. */
+  function hitTree(treeOrId, dmg = 1) {
+    const tree = typeof treeOrId === 'object' ? treeOrId : trees.find((t) => t.id === treeOrId);
+    if (!tree || !tree.alive) return { hit: false, cut: false, hp: 0, maxHp: tree ? tree.maxHp : 0, tree: tree || null };
+    const d = Math.max(1, Math.floor(Number(dmg) || 1));
+    tree.hp = Math.max(0, tree.hp - d);
+    if (tree.hp <= 0) {
+      cutTree(tree);
+      return { hit: true, cut: true, hp: 0, maxHp: tree.maxHp, tree };
+    }
+    tree.hitT = TREE_HIT_FLASH;
+    blinkingTrees.add(tree);
+    writeTreeState(tree);
+    paintTreeLeaves(tree, 1, false);
+    return { hit: true, cut: false, hp: tree.hp, maxHp: tree.maxHp, tree };
+  }
+  function nearestTree(x, z, maxR = 60, filter = null) {
+    let best = null, bd = maxR;
+    for (const t of trees) {
+      if (!t.alive) continue;
+      if (filter && !filter(t)) continue;
+      const d = Math.hypot(t.x - x, t.z - z);
+      if (d < bd) { bd = d; best = t; }
+    }
+    return best;
+  }
+  function resetTrees() { for (const t of trees) reviveTree(t, t.maxHp); }
+  function snapshotTrees() {
+    const out = [];
+    for (const t of trees) if (!t.alive || t.hp < t.maxHp) out.push({ id: t.id, hp: t.alive ? t.hp : 0 });
+    return out;
+  }
+  function restoreTrees(list = []) {
+    resetTrees();
+    if (!Array.isArray(list)) return;
+    for (const e of list) {
+      const t = trees.find((x) => x.id === Number(e && e.id));
+      if (!t) continue;
+      const hp = Number(e.hp);
+      if (!(hp > 0)) cutTree(t);
+      else { t.hp = Math.max(1, Math.min(t.maxHp, Math.round(hp))); t.alive = true; }
+    }
+  }
+  for (const t of trees) writeTreeState(t);
 
   // ---- time of day + weather ----
   // Applies a sample from daylight.js (sky palette, stars + moon, key light —
@@ -1898,6 +2099,8 @@ export function createWorld(scene, renderer, stoneMaps) {
     flowers.material.uniforms.uCamPos.value.copy(camera.position);
     leaves.material.uniforms.uTime.value = time;
     leaves.material.uniforms.uCamPos.value.copy(camera.position);
+    treeUniforms.uTreeTime.value = time;
+    updateTreeFx(dt);
     motes.material.uniforms.uTime.value = time;
     motes.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     fireflies.material.uniforms.uTime.value = time;
@@ -1937,6 +2140,7 @@ export function createWorld(scene, renderer, stoneMaps) {
     obstacles: allObstacles,
     walkObstacles, // solid things only (no stepping stones) — used by the avatar
     trees,
+    hitTree, nearestTree, snapshotTrees, restoreTrees, resetTrees,
     river,
     waterMat,
     mats: { idolStoneMat, pathStoneMat, boulderMat },

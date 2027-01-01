@@ -87,8 +87,9 @@ including the Dog / Cat / Duck pets); each villager (position, trust, whether th
 revealed, current desire, desire cooldown, path counts & follower trait, follower or not,
 devotion, hunger, firewood need/timers, prayer timers, coins, eggs/milk/meals + dish held,
 bonds); each cottage's firewood
-pile; built sheds & coops; wood-loan ledger and the shop till; ability cooldowns; logs
-lying on the grass. **What is not:** where the camera was looking, who was selected in the inspector,
+pile; built sheds & coops; wood-loan ledger, the shop till/wood stock/abandoned state;
+ability cooldowns; logs lying on the grass; cut & damaged trees and the woodcutter's axe.
+**What is not:** where the camera was looking, who was selected in the inspector,
 half-finished errands, loose logs on the grass, or anything mid-air — villagers are placed
 back on their doorsteps if they were asleep inside, loose logs are cleared, and the
 pilgrim — with their position, facing and follow-camera framing — waits in the valley as a
@@ -629,6 +630,17 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   and the long footpath, and keeping the home god-camera and cutscene sightlines open. A
   190-tree backdrop band (r 70–118) closes the horizon. Every playable-area tree still
   carries its trunk hit circle for the pilgrim, the herd, the villagers and nav routes.
+  **Axes, felling & logs:** the **237 playable-area trees are cuttable resources** — the
+  woodcutter **Bram** (and any later woodcutter settler, e.g. Corwin) spawns with an **axe
+  mesh in hand** and `hasAxe = true`. Each axe hit makes the **whole tree blink and
+  shudder** for 0.4 s — bark flashes warm gold + wobbles in the shader, the leaves light
+  up in sync (like an enemy hit-flash) — and takes 3–4 hits by size. When it breaks, the
+  tree vanishes (leaves hidden, trunk clipped from the main and shadow passes, trunk
+  collision removed) and **drops 2–3 logs** at its base (owned by the chopper, scattered
+  clear of the stump). Woodcutters fell **one tree per day** while the shop is open and
+  has coins, gather each log one by one and carry it to the shop, **selling every log for
+  3 coins** from the till (the shop keeps a wood stock); any other axe-bearer chops when
+  short of firewood. Felled/damaged trees, dropped logs and the axe survive saves.
 - **Day/night (`src/daylight.js`)** — 480 s per day. A stop table keyed on sun elevation
   drives the sun arc (sunrise 05:54 east, sunset 18:51 west), a low moon behind the idol
   (rises 19:18, sets 05:24), sky colours, stars, light rig, fog, environment, exposure,
@@ -710,7 +722,7 @@ Each villager:
 
 | Cottage | Villager | Role | Rig |
 | --- | --- | --- | --- |
-| Bram | **Bram** | woodcutter | KayKit Barbarian (rust) |
+| Bram | **Bram** | woodcutter — starts with an axe, fells one tree a day and sells the logs at the shop | KayKit Barbarian (rust) |
 | Elowen | **Elowen** | herbalist | KayKit Mage (blue) |
 | Garrick | **Garrick** | stonewright | KayKit Knight (earthy) |
 | Tuck | **Tuck** | fisher | KayKit Rogue |
@@ -989,6 +1001,8 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 (`wilds.wilds`, `spawnAt(kind, x, z)`, `hurtBySword(g, dmg, x, z, env)`, `snapshot()`,
 `restore(list)`; each wild has `grab()`, `holdTo(x, z)`, `release()`, `canGrab()`),
 `spawnAvatar()` / `summonAvatar()` / `avatarDowned` / `avatarFreeAt`,
+`world.trees` (`id, x, z, r, h, hp, maxHp, alive, hitT, reservedBy`) / `world.hitTree(tree|id, dmg)` / `world.nearestTree(x, z, maxR)` / `world.snapshotTrees()` / `world.restoreTrees(list)` / `world.resetTrees()`;
+`forest.nearestChop(x, z, maxR, selfId)` / `forest.hitTree(tree, dmg, npc)` / `forest.alive(tree)`;
 `avatar.hp` / `avatar.maxHp` / `avatar.downed` / `avatar.hasSword` / `avatar.wielding` /
 `avatar.descending` / `avatar.ascending` / `avatar.tryAttack()` / `avatar.toggleSword()` /
 `avatar.hurt(dmg)` / `avatar.spawnFromSky(x, z, yaw)` / `avatar.beginPetrify()` /

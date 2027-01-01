@@ -83,6 +83,15 @@ doubt, ask before building; **repeat these back when asked what is still pending
 
 ## Notes on newer requests (already built — kept here so the reasoning is not lost)
 
+- **Cuttable trees, axes & the woodcutter** — all 237 playable-area trees are now
+  choppable (3–4 axe hits by size). Every axe hit blinks & shudders the whole tree
+  (bark shader flash + wobble, leaves brighten in sync, 0.4 s); a broken tree disappears
+  (leaves hidden, trunk clipped in main + shadow pass, collision circle removed) and
+  drops 2–3 logs owned by the chopper. Bram the woodcutter starts with an axe in hand
+  (`hasAxe`, persisted); once per day while the shop is open and has coins he fells a
+  tree, gathers its logs and sells each for 3 coins from the till (shop keeps a wood
+  stock). Other woodcutter settlers (Corwin) spawn with axes too; any axe-bearer chops
+  when short of firewood. Tree damage/felled state and the axe are saved.
 - **Recent events feed & chronicle; shop succession/looting; rarer malice** — a
   right-hand **Recent events** card shows the five newest of conversions, thefts/caught
   thieves/banishments, deaths, newcomers/settlers and shop news with a category icon and

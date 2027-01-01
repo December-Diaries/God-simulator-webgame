@@ -212,6 +212,71 @@ async function boot() {
     onLogLand: (log) => { assignLogOwner(log); },
   });
 
+  // ---------------- axes & trees: felling a tree drops logs for the chopper ----------------
+  /** A free spot beside a tree for the woodcutter to swing from. */
+  function forestStandPoint(tree, fromX, fromZ) {
+    const base = Math.atan2(fromZ - tree.z, fromX - tree.x);
+    const standR = tree.r * 1.15 + 0.92;
+    return { x: tree.x + Math.cos(base) * standR, z: tree.z + Math.sin(base) * standR };
+  }
+  /** Nearest living, unreserved tree with room to stand and swing (null if none). */
+  function forestFindChop(x, z, maxR = 55, selfId = null) {
+    const list = world.trees || [];
+    const cands = [];
+    for (const t of list) {
+      if (!t.alive || t.hp <= 0) continue;
+      if (t.reservedBy && t.reservedBy !== selfId) continue;
+      const d = Math.hypot(t.x - x, t.z - z);
+      if (d > maxR || d < 0.8) continue;
+      cands.push({ t, d });
+    }
+    cands.sort((a, b) => a.d - b.d);
+    for (const { t } of cands.slice(0, 48)) {
+      const base = Math.atan2(z - t.z, x - t.x);
+      const standR = t.r * 1.15 + 0.92;
+      for (let k = 0; k < 10; k++) {
+        const a = base + (k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.5);
+        const sx = t.x + Math.cos(a) * standR, sz = t.z + Math.sin(a) * standR;
+        const rr = Math.hypot(sx, sz);
+        if (rr > 71 || rr < 3.8) continue;
+        if (world.river && world.river.isNear(sx, sz, 0.55)) continue;
+        let ok = true;
+        for (const o of (world.walkObstacles || world.obstacles)) {
+          if (o === t._obstacle || o.tree) continue; // other trunks are checked just below
+          if (Math.hypot(sx - o.x, sz - o.z) < o.r + 0.35) { ok = false; break; }
+        }
+        if (ok) {
+          for (const t2 of list) {
+            if (t2 === t || !t2.alive) continue;
+            if (Math.hypot(sx - t2.x, sz - t2.z) < t2.r * 1.15 + 0.42) { ok = false; break; }
+          }
+        }
+        if (ok) return { tree: t, x: sx, z: sz };
+      }
+    }
+    return null;
+  }
+  /** One axe hit: blink the tree; when it falls, drop 2-3 logs that belong to the chopper. */
+  function forestHitTree(tree, dmg = 1, npc = null) {
+    const res = world.hitTree(tree, dmg);
+    if (!res.hit) return res;
+    if (res.cut) {
+      const count = tree.h >= 5.2 ? 3 : 2;
+      const dropped = homestead.spawnLogs(count, [{ x: tree.x, z: tree.z, r: tree.r + 0.55 }], { x: tree.x, z: tree.z });
+      for (const l of dropped) {
+        if (npc) { l.ownerId = npc.id; l.ownerName = npc.name; }
+      }
+      try { window.dispatchEvent(new CustomEvent('tree-felled', { detail: { tree, npc, logs: dropped.length } })); } catch (err) { /* ignore */ }
+    }
+    return res;
+  }
+  const forest = {
+    nearestChop: (x, z, maxR, selfId) => forestFindChop(x, z, maxR, selfId),
+    standPoint: forestStandPoint,
+    alive: (tree) => !!(tree && tree.alive),
+    hitTree: forestHitTree,
+  };
+
   setStatus('raising the village');
   const village = createVillage({ world, scene });
 
@@ -2638,6 +2703,7 @@ async function boot() {
       if (inv.milk) gp.push(`${inv.milk} milk`);
       if (inv.meals) gp.push(`${inv.meals} meal${inv.meals === 1 ? '' : 's'}${inv.dish ? ` (${inv.dish})` : ''}`);
       let goods = gp.length ? `Carries ${gp.join(', ')}.` : 'Carries nothing to trade yet.';
+      if (info.hasAxe) goods += ' Carries an axe for felling trees.';
       if (info.keeps && info.keeps.length) {
         goods += ' Keeps ' + info.keeps.map((k) => `${k.pet ? `pet ${k.kind}` : k.kind}${k.ready ? ` (${k.produces} ready)` : k.sleeping ? ' (asleep)' : !k.hasShed ? (k.pet ? ' (no home yet)' : ' (no shelter yet)') : ''}`).join(', ') + '.';
       }
@@ -3093,7 +3159,7 @@ async function boot() {
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
     const avatarShown = avatar.group.visible; // walking, petrifying or the god-view statue
     const npcEnv = {
-      wx, night: daytime.night, homestead, cattle, npcs, village, faith,
+      wx, night: daytime.night, homestead, cattle, npcs, village, faith, forest,
       tod: sim.tod, elapsed: sim.time,
       avatarBlock: avatarShown ? aBlock : null, followerBlock,
       hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
@@ -3384,6 +3450,7 @@ async function boot() {
       })(),
       follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower, favourite: follower.favourite, reputation: follower.reputation, hp: Math.round(follower.hp), dead: follower.isDead, deadAt: Number(follower.debug.deadAt) || 0, graveBuilt: !!follower.debug.graveBuilt },
       homestead: { delivered: homestead.delivered, built: homestead.built },
+      trees: world.snapshotTrees(),
       goats: cattle.snapshot(),
       logs: homestead.snapshotLogs(),
       cooldowns: { ...abilityCd },
@@ -3414,6 +3481,7 @@ async function boot() {
     for (const k in abilityCd) abilityCd[k] = clamp(Number(s.cooldowns && s.cooldowns[k]) || 0, 0, 180);
     weather.restore(s.weather || {});
     homestead.restore({ ...(s.homestead || {}), logs: s.logs || [] });
+    world.restoreTrees(s.trees || []);
     faith.restore(s.faith);
     // avatar vitals, location, defeat & free-summon timer
     const avSaved = s.avatar || {};
@@ -3501,6 +3569,7 @@ async function boot() {
     avatarFreeAt = 0;
     godCamSaved = null; avatarCamSaved = null;
     clearEventFeed();
+    world.resetTrees();
     avatar.setSword(false);
     avatar.restoreVitals({ hp: avatar.maxHp, downed: false, wielding: false, stone: true });
     clearGraves();
@@ -3698,7 +3767,7 @@ async function boot() {
 
   // ---------------- debug / automation hook ----------------
   const api = {
-    THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, wilds, homestead, village, npcs, sound, rig, post, sim,
+    THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, wilds, homestead, village, npcs, sound, rig, post, sim, forest,
     daylight: daytime, faith, weather, cutscene, grab,
     ready: false,
     enter,

@@ -70,6 +70,7 @@ const RENT_PER_DAY = 3;   // coins a tenant pays the landlord each morning
 const SHED_WOOD = 3;      // logs to raise an animal shed (goats, cows)
 const COOP_WOOD = 2;      // logs to raise a chicken coop
 const PRODUCE_PRICE = { eggs: 2, milk: 3 }; // coins the shop pays for raw produce
+const WOOD_PRICE = 3;              // coins the shop pays the woodcutter for one log
 const COOK_ANGLES = [2.3, 2.75, 3.25, 4.35, 4.8, 5.25];
 
 const WALK_SPEED = 1.06;
@@ -245,6 +246,43 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       }
     }
 
+    // the woodcutter's axe — rides in the right hand (handle upright, steel head forward)
+    const isWoodcutter = spec.role === 'woodcutter' || spec.id === 'bram';
+    const axeMesh = new THREE.Group();
+    {
+      const handleMat = new THREE.MeshStandardMaterial({ color: '#7a5330', roughness: 0.92, metalness: 0 });
+      const steelMat = new THREE.MeshStandardMaterial({ color: '#8f979c', roughness: 0.55, metalness: 0.35 });
+      const edgeMat = new THREE.MeshStandardMaterial({ color: '#cfd5d6', roughness: 0.38, metalness: 0.5 });
+      const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.024, 0.72, 6), handleMat);
+      handle.position.y = 0.34; handle.castShadow = true; axeMesh.add(handle);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.12, 0.04), steelMat);
+      head.position.set(0.065, 0.66, 0); head.castShadow = true; axeMesh.add(head);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.135, 0.045), edgeMat);
+      edge.position.set(0.178, 0.66, 0); edge.castShadow = true; axeMesh.add(edge);
+      axeMesh.visible = isWoodcutter;
+      axeMesh.name = 'woodAxe';
+      const hand = root.getObjectByName('handslotr') || root.getObjectByName('handslot.r')
+        || root.getObjectByName('handr') || root.getObjectByName('hand.r')
+        || root.getObjectByName('handslotl') || root.getObjectByName('handslot.l')
+        || root.getObjectByName('handl') || root.getObjectByName('hand.l');
+      if (hand) {
+        g.updateMatrixWorld(true);
+        const hq = new THREE.Quaternion();
+        hand.getWorldQuaternion(hq);
+        const want = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.12, 0.28, -0.12, 'YXZ'));
+        axeMesh.quaternion.copy(hq.invert().multiply(want));
+        const hs = new THREE.Vector3();
+        hand.getWorldScale(hs);
+        axeMesh.scale.setScalar(1 / Math.max(0.01, hs.x || 1));
+        axeMesh.position.set(0, 0, 0);
+        hand.add(axeMesh);
+      } else {
+        axeMesh.position.set(0.25, 0.9, 0.08);
+        axeMesh.rotation.set(1.12, 0.28, -0.12);
+        g.add(axeMesh);
+      }
+    }
+
     group.add(g);
     const pos = g.position;
 
@@ -312,7 +350,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       // most people never wish to steal; a minority get the temptation now and then
       malice: (() => { const r = Math.random(); return r > 0.90 ? 0.55 + Math.random() * 0.3 : r > 0.64 ? 0.2 + Math.random() * 0.3 : 0; })(),
       hunger: 0.2 + index * 0.045,
-      carrying: false, claimedLog: null,
+      carrying: false, claimedLog: null, carrySell: false,
+      // axe & woodcutting: the village woodcutter starts with an axe and fells a tree each day
+      hasAxe: isWoodcutter, lastChopDay: -1,
       woodNeed: false, woodIn: 46 + index * 9, woodT: 0,
       visitIn: 20 + index * 13, strollIn: 36 + index * 15, sinceHomePray: 20 + index * 5, sinceIdolPray: 40 + index * 17,
       autoPreachIn: 34 + index * 10, preachPending: false, preachCooldown: 0,
@@ -404,6 +444,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
 
     function cancelTask() {
       if (S.claimedLog) { S.claimedLog.claimed = false; S.claimedLog = null; }
+      if (S.task && S.task.type === 'chopTree' && S.task.tree && S.task.tree.reservedBy === S.id) S.task.tree.reservedBy = null;
       S.task = null; S.path = null; S.leg = null; S.navGoal = null;
       S.paused = false; S.blockedT = 0;
       S.praying = false; S.preaching = false;
@@ -427,6 +468,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       S.state = 'act'; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
       anim.play('Death_A', { fade: 0.12, loop: false, clampEnd: true, restart: true, timeScale: 1.05 });
       nameTag.visible = false; mark.visible = false; favStar.visible = false; carryMesh.visible = false;
+      if (axeMesh) axeMesh.visible = false;
       // the fallen body is a broad, solid hit box (no walking through the dead)
       blocker.r = 0.72;
       emit('died', { npc: api.npc, name: S.name });
@@ -831,7 +873,14 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         }
         S.autoSteal = false;
       }
-      if (S.carrying) return { type: 'deliverWood', target: { x: home.door.x, z: home.door.z } };
+      if (S.carrying) {
+        // the woodcutter sells his logs at the shop while it is open; otherwise they go on the home pile
+        const shopNow = village && village.shop;
+        if (S.role === 'woodcutter' && S.hasAxe && S.carrySell && shopOpenNow(tod) && shopNow && shopNow.till > 0) {
+          return { type: 'sellWood', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
+        }
+        return { type: 'deliverWood', target: { x: home.door.x, z: home.door.z } };
+      }
 
       // ---- the shopkeepers: man the stall during their shift (the last survivor works all day) ----
       if (isShop && shopkeeperOnShift(api.npc, tod) && night < 0.55) {
@@ -908,6 +957,23 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           log.claimed = true;
           S.claimedLog = log;
           return { type: 'getWood', log, target: { x: log.x, z: log.z } };
+        }
+      }
+
+      // ---- axes: the woodcutter fells one tree a day to sell logs; other axe-bearers chop when short of firewood ----
+      if (!S.carrying && S.hasAxe && env.forest && night < 0.55 && !wet) {
+        const pro = S.role === 'woodcutter';
+        const day = Math.floor((env.elapsed || 0) / 480);
+        const shopNow = village && village.shop;
+        const wantsChop = pro
+          ? (S.lastChopDay !== day && shopOpenNow(tod) && shopNow && shopNow.till > 0)
+          : (S.woodNeed && S.lastChopDay !== day && woodCount() < 2);
+        if (wantsChop) {
+          const pick = env.forest.nearestChop(pos.x, pos.z, pro ? 60 : 36, S.id);
+          if (pick) {
+            pick.tree.reservedBy = S.id;
+            return { type: 'chopTree', tree: pick.tree, target: { x: pick.x, z: pick.z } };
+          }
         }
       }
 
@@ -1017,6 +1083,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       shelter: 'hurrying home from the rain', sleep: 'going to bed', homePray: 'to pray',
       pilgrimage: 'on a pilgrimage', preach: 'to preach', visit: 'to see the idol', wander: 'strolling home',
       buildShed: 'to build a shelter for the animals', collect: 'to tend their animals', sell: 'to the shop',
+      chopTree: 'off to fell a tree', sellWood: 'carrying a log to the shop',
       cook: 'to cook a meal', share: 'to share a meal', tendShop: 'to the stall',
       fireNight: 'to the campfire', buildHouse: 'to build a cottage', stroll: 'wandering the meadow',
       steal: 'sneaking toward the shop', fish: 'to the river to fish', exile: 'walking into exile', flee: 'fleeing a wild beast',
@@ -1064,6 +1131,12 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       } else if (task.type === 'sell') {
         face(SHOP.x, SHOP.z);
         a('sell', 2.4, 'Interact');
+      } else if (task.type === 'sellWood') {
+        face(SHOP.x, SHOP.z);
+        a('sellWood', 1.7, 'Interact');
+      } else if (task.type === 'chopTree') {
+        if (task.tree) face(task.tree.x, task.tree.z);
+        a('chopTree', 16, '1H_Melee_Attack_Chop', { loop: true, clampEnd: false, timeScale: 1.15, extra: { nextSwing: 0.2, strikeAt: 0 } });
       } else if (task.type === 'cook') {
         face(VILLAGE.firepit.x, VILLAGE.firepit.z);
         a('cook', 3.0, 'Interact');
@@ -1138,15 +1211,35 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         const log = task && task.log;
         if (log && env.homestead.takeLog(log)) {
           S.carrying = true;
+          S.carrySell = !!(S.hasAxe && S.role === 'woodcutter');
           S.claimedLog = null;
           emit('pickupWood', api.npc);
         } else {
           if (log) log.claimed = false;
           S.claimedLog = null;
+          S.carrySell = false;
         }
         enterThink(0.1);
+      } else if (act.type === 'sellWood') {
+        const shop = village && village.shop;
+        if (shop && S.carrying) {
+          const paid = Math.min(WOOD_PRICE, Math.max(0, Math.floor(shop.till)));
+          if (paid > 0) {
+            shop.till -= paid;
+            S.coins += paid;
+            shop.wood = (shop.wood || 0) + 1;
+            bumpReputation(0.01, 'sold-wood');
+            emit('saleWood', { npc: api.npc, paid, coins: S.coins });
+          }
+        }
+        S.carrying = false; S.carrySell = false;
+        enterThink(0.35);
+      } else if (act.type === 'chopTree') {
+        const tr = task && task.tree;
+        if (tr && tr.reservedBy === S.id) tr.reservedBy = null;
+        enterThink(0.9); // let the felled logs settle before gathering them
       } else if (act.type === 'stackWood') {
-        S.carrying = false;
+        S.carrying = false; S.carrySell = false;
         S.woodNeed = false; S.woodT = 0; S.woodIn = 70 + Math.random() * 26;
         home.addWood();
         repayWoodDebts(api.npc, env);
@@ -1577,6 +1670,26 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         const tod = env.tod !== undefined ? env.tod : 12;
         if (!(shopkeeperOnShift(api.npc, tod) && env.night < 0.55)) { finishAct(env); return; }
         S.targetYaw = SHOP.yaw;
+      } else if (a.type === 'chopTree') {
+        const tr = S.task && S.task.tree;
+        if (!tr || !env.forest || !env.forest.alive(tr)) { finishAct(env); return; }
+        S.targetYaw = Math.atan2(tr.x - pos.x, tr.z - pos.z);
+        if (a.nextSwing === undefined) { a.nextSwing = 0.2; a.strikeAt = 0; }
+        if (a.t >= a.nextSwing) {
+          a.nextSwing = a.t + 0.74;
+          a.strikeAt = a.t + 0.27;
+          anim.play('1H_Melee_Attack_Chop', { fade: 0.06, loop: false, clampEnd: true, timeScale: 1.22, restart: true });
+        }
+        if (a.strikeAt && a.t >= a.strikeAt) {
+          a.strikeAt = 0;
+          const res = env.forest.hitTree(tr, 1, api.npc);
+          if (res && res.cut) {
+            S.lastChopDay = Math.floor(((env && env.elapsed) || 0) / 480);
+            emit('treeFelled', { npc: api.npc, tree: tr });
+            finishAct(env);
+            return;
+          }
+        }
       } else if (a.type === 'buildShed') {
         const plot = S.task && village && village.sheds[S.id] && village.sheds[S.id][S.task.shedKind];
         if (plot) face(plot.x, plot.z);
@@ -1588,7 +1701,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     // ---------------- frame ----------------
     function update(dt, time, env) {
       if (!(dt > 0)) dt = 0.0001;
-      if (S.dead) { anim.update(dt); return; }
+      if (S.dead) { if (axeMesh) axeMesh.visible = false; anim.update(dt); return; }
+      if (axeMesh) axeMesh.visible = !!S.hasAxe && !S.carrying;
       S.env = env;
       const wx = env.wx;
       drawNameTag();
@@ -1857,6 +1971,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           case 'share': return S.task && S.task.other ? `sharing a meal with ${S.task.other.name}` : 'sharing a meal';
           case 'buildShed': return S.task && S.task.shedKind === 'coop' ? 'building a chicken coop' : 'building an animal shed';
           case 'tendShop': return 'keeping shop';
+          case 'chopTree': return 'chopping down a tree';
+          case 'sellWood': return 'selling a log at the shop';
           case 'steal': return 'lifting coins from the till';
           case 'fireNight': return 'by the campfire';
           case 'fishing': return 'fishing by the river';
@@ -2128,6 +2244,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           hutId: hut.id, tenant: !!S.tenant, preset: S.preset,
           house: S.house ? { plotId: S.house.plotId, session: S.house.session, wait: S.house.wait || 0 } : null,
           hasRod: !!S.hasRod, fishIn: Math.max(0, Number(S.fishIn) || 0), rodWished: !!S.rodWished, fishFirst: !!S.fishFirst,
+          hasAxe: !!S.hasAxe, lastChopDay: Number.isFinite(Number(S.lastChopDay)) ? Number(S.lastChopDay) : -1,
           hp: Math.round(S.hp === undefined ? 60 : S.hp), dead: !!S.dead,
           deadAt: Number(S.deadAt) || 0, graveBuilt: !!S.graveBuilt,
           name2: S.name, role2: S.role, model2: S.model, tint2: S.tint, h2: S.h, replacement: !!S.replacement,
@@ -2139,7 +2256,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.held = false; S.falling = false; S.vy = 0; S.wading = null;
         S.act = null; S.aweT = 0; S.aweLook = null; S.aweBy = null;
         S.preachPending = false; S.preachTrip = false; S.preachCooldown = 0; S.praying = false; S.preaching = false; S.carrying = false;
+        S.carrySell = false;
         S.claimedLog = null;
+        if (S.task && S.task.type === 'chopTree' && S.task.tree && S.task.tree.reservedBy === S.id) S.task.tree.reservedBy = null;
         let x = Number.isFinite(d.x) ? d.x : home.door.x, z = Number.isFinite(d.z) ? d.z : home.door.z;
         if (Math.hypot(x - home.x, z - home.z) < 2.45) { x = home.door.x; z = home.door.z; } // never wake up inside a wall
         pos.set(x, world.groundHeight(x, z) - 0.015, z);
@@ -2189,6 +2308,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.rodWished = !!d.rodWished;
         S.fishFirst = !!d.fishFirst;
         S.fishing = false;
+        if (d.hasAxe !== undefined) S.hasAxe = !!d.hasAxe;
+        S.lastChopDay = Number.isFinite(Number(d.lastChopDay)) ? Number(d.lastChopDay) : -1;
+        S.carrySell = false;
+        if (axeMesh) axeMesh.visible = !!S.hasAxe && !S.dead;
         S.tenant = !!d.tenant; S.preset = d.preset === undefined ? null : d.preset;
         S.stance = S.isFollower ? 'follower' : S.trust >= 60 ? 'drawn' : S.trust >= 26 ? 'curious' : 'fanatic';
         S.wantConvert = !S.isFollower && S.trust >= TRUST_CONVERT;
@@ -2254,7 +2377,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           desire: open && S.desire ? { ...S.desire } : null,
           desireInfo: open && S.desire ? describeDesire(S.desire) : null,
           trait: S.trait, traitLabel: traitLabel(S.trait),
-          hasRod: !!S.hasRod,
+          hasRod: !!S.hasRod, hasAxe: !!S.hasAxe,
           offences: S.offences || 0, caughtCount: S.caughtCount || 0,
           suspicion: S.suspicion || 0, despise: S.despise || 0, zeal: S.zeal || 0, banned: !!S.banned,
           activity: S.activity,
@@ -2722,7 +2845,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         till: sh ? sh.till : 45,
         vigilance: Math.round(townVigilance * 100) / 100,
         nextReplacementAt,
-        shop: sh ? { abandoned: !!sh.abandoned, abandonedAt: sh.abandonedAt || 0, looted: !!sh.looted, lootedBy: sh.lootedBy || null, lootedAt: sh.lootedAt || 0 } : null,
+        shop: sh ? { abandoned: !!sh.abandoned, abandonedAt: sh.abandonedAt || 0, looted: !!sh.looted, lootedBy: sh.lootedBy || null, lootedAt: sh.lootedAt || 0, wood: sh.wood || 0 } : null,
       };
     },
     restoreEconomy(saved) {
@@ -2738,6 +2861,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         sh.looted = !!ss.looted;
         sh.lootedBy = ss.lootedBy ? String(ss.lootedBy) : null;
         sh.lootedAt = Number.isFinite(Number(ss.lootedAt)) ? Number(ss.lootedAt) : 0;
+        sh.wood = Math.max(0, Math.floor(Number(ss.wood) || 0));
         // no keeper left (older saves may not have stored this): the shop is abandoned
         if (!livingShopkeepers().length) {
           sh.abandoned = true;
