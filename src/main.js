@@ -14,7 +14,7 @@ import { createHomestead } from './homestead.js';
 import { createVillage, SHOP, VILLAGE } from './village.js';
 import { loadVillagers } from './npc.js';
 import { loadCattle } from './cattle.js';
-import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, ANIMALS, ANIMAL_ORDER, START_POINTS, FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
+import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, ABILITY_KEYS, WEATHER_ORDER, ANIMALS, ANIMAL_ORDER, START_POINTS, FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
@@ -125,6 +125,16 @@ const placeHintEl = document.getElementById('place-hint');
 const animalMenuEl = document.getElementById('animal-menu');
 const animalPickBtn = document.getElementById('animal-pick');
 const cattleCostEl = document.getElementById('cattle-cost');
+const weatherMenuEl = document.getElementById('weather-menu');
+const weatherPickBtn = document.getElementById('weather-pick');
+const weatherCostEl = document.getElementById('weather-cost');
+const faithBoxEl = document.getElementById('faith-card');
+const faithPanelEl = document.getElementById('faith-panel');
+const faithCloseEl = document.getElementById('faith-close');
+const fpTitleEl = document.getElementById('fp-title');
+const fpSubEl = document.getElementById('fp-sub');
+const fpListEl = document.getElementById('fp-list');
+const fpFootEl = document.getElementById('fp-foot');
 
 // clock: `?tod=` starting hour (0..24), `?day=` seconds per full day (0 freezes time)
 const DAY_LEN = params.has('day') ? Math.max(0, Number(params.get('day'))) : DAY_LENGTH;
@@ -468,6 +478,8 @@ async function boot() {
   });
   const lockTierFor = (key) => TIERS.find((t) => t.unlocks.includes(key));
   const tierNameFor = (n) => (n <= 0 ? 'A Faint Spark' : `Tier ${TIERS[n - 1].roman} · ${TIERS[n - 1].name}`);
+  // weather abilities share the single Weather button on the HUD
+  const abilityButtonFor = (key) => abilityBtns[key] || (WEATHER_ORDER.includes(key) ? abilityBtns.weather : null);
 
   // Every ability (and each animal drop) has a cooldown in seconds, ticked by the
   // simulation and saved with the valley — reloading a save cannot dodge it.
@@ -695,6 +707,7 @@ async function boot() {
   function startPlacement(cfg) {
     if (mode !== 'god' || sim.cutsceneActive) return false;
     closeAnimalMenu();
+    closeWeatherMenu();
     placing = { kind: cfg.kind, animal: cfg.animal || null, x: 0, z: 0, ready: false };
     stage.classList.add('placing');
     placeRing.visible = placeInner.visible = true;
@@ -727,7 +740,7 @@ async function boot() {
   // other mouse button is left alone so right-drag still orbits (and middle-drag pans) the
   // camera while the ghost ring keeps following the pointer. Only Esc cancels placement.
   stage.addEventListener('pointerdown', (e) => {
-    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); return; }
+    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); if (weatherMenuOpen) closeWeatherMenu(); if (faithPanelOpen) setFaithPanel(false); return; }
     if (e.pointerType === 'mouse' && e.button !== 0) return; // right/middle: camera orbit/pan keeps working
     e.stopPropagation();
     e.preventDefault();
@@ -739,7 +752,13 @@ async function boot() {
   // ---- Spawn Animals: the small arrow is a dropdown that picks Goat / Chicken / Cow ----
   let animalMenuOpen = false;
   let selectedAnimal = 'goat';
-  const ANIMAL_ICON = { goat: 'Goat', dog: 'Dog', cat: 'Cat', duck: 'Duck', chicken: 'Hen', cow: 'Cow' };
+  // the animal's face icon: the very same line-art face drawn on the Spawn Animals button,
+  // reused in each dropdown entry (so the list reads as faces, not name initials)
+  const ANIMAL_FACE = {};
+  for (const k of ANIMAL_ORDER) {
+    const src = abilityBtns.cattle && abilityBtns.cattle.querySelector('.ico-' + k);
+    if (src) ANIMAL_FACE[k] = src.outerHTML.replace(/class="[^"]*"/, 'class="ao-face"').replace(/width="\d+"\s+height="\d+"/, 'width="18" height="18"');
+  }
   function renderAnimalMenu() {
     if (!animalMenuEl) return;
     animalMenuEl.innerHTML = '';
@@ -747,7 +766,7 @@ async function boot() {
       const a = ANIMALS[k];
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'animal-opt'; btn.dataset.animal = k; btn.setAttribute('role', 'menuitemradio');
-      btn.innerHTML = `<span class="ao-icon" aria-hidden="true">${ANIMAL_ICON[k]}</span><span class="ao-text"><b>${a.name}</b><em>${a.cost} pts</em></span><span class="ao-state"></span>`;
+      btn.innerHTML = `<span class="ao-icon" aria-hidden="true">${ANIMAL_FACE[k] || ''}</span><span class="ao-text"><b>${a.name}</b><em>${a.cost} pts</em></span><span class="ao-state"></span>`;
       animalMenuEl.appendChild(btn);
     }
   }
@@ -802,8 +821,9 @@ async function boot() {
       if (em.textContent !== sub) em.textContent = sub;
     }
   }
-  function toggleAnimalMenu() { animalMenuOpen = !animalMenuOpen; updateAnimalMenu(); syncAnimalButton(); }
+  function toggleAnimalMenu() { animalMenuOpen = !animalMenuOpen; if (animalMenuOpen) { weatherMenuOpen = false; updateWeatherMenu(); syncWeatherButton(); } updateAnimalMenu(); syncAnimalButton(); }
   function closeAnimalMenu() { if (animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); syncAnimalButton(); } }
+  function closeAllMenus() { closeAnimalMenu(); closeWeatherMenu(); }
   /**
    * Pick which animal Spawn Animals drops (only animals whose tier is unlocked).
    * Picking from the dropdown (autoStart, the default) also counts as pressing the
@@ -822,6 +842,7 @@ async function boot() {
     selectedAnimal = k;
     syncAnimalButton();
     closeAnimalMenu();
+    closeWeatherMenu();
     updatePowersHud();
     if (autoStart) {
       // same flow as pressing the Spawn Animals button (checks cost/cooldown, then the
@@ -846,6 +867,186 @@ async function boot() {
     });
   }
   renderAnimalMenu();
+
+  // ---- Weather: Rain / Sunbeam / Storm share one HUD button with a dropdown tab ----
+  let weatherMenuOpen = false;
+  let selectedWeather = 'rain';
+  const WEATHER_FACE = {};
+  for (const k of WEATHER_ORDER) {
+    const src = abilityBtns.weather && abilityBtns.weather.querySelector('.w-' + k);
+    if (src) WEATHER_FACE[k] = src.outerHTML.replace(/class="[^"]*"/, 'class="w-face"');
+  }
+  function firstUnlockedWeather() {
+    return WEATHER_ORDER.find((k) => faith.isUnlocked(k)) || 'rain';
+  }
+  function renderWeatherMenu() {
+    if (!weatherMenuEl) return;
+    weatherMenuEl.innerHTML = '';
+    for (const k of WEATHER_ORDER) {
+      const ab = ABILITIES[k];
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'animal-opt weather-opt'; btn.dataset.weather = k; btn.setAttribute('role', 'menuitemradio');
+      btn.innerHTML = `<span class="ao-icon w-ico" aria-hidden="true">${WEATHER_FACE[k] || ''}</span><span class="ao-text"><b>${ab.name}</b><em>${ab.cost} pts · rests ${ab.cooldown}s</em></span><span class="ao-state"></span>`;
+      weatherMenuEl.appendChild(btn);
+    }
+  }
+  /** Reflect the chosen sky on the single Weather button (icon, cost, aria) and its arrow. */
+  function syncWeatherButton() {
+    const ab = ABILITIES[selectedWeather] || ABILITIES.rain;
+    const b = abilityBtns.weather;
+    if (b) b.dataset.weather = selectedWeather;
+    if (weatherCostEl) {
+      const txt = String(ab.cost);
+      if (weatherCostEl.textContent !== txt) weatherCostEl.textContent = txt;
+      weatherCostEl.title = `${ab.name} costs ${ab.cost} Faith Points`;
+    }
+    if (weatherPickBtn) {
+      weatherPickBtn.title = `Choose the weather — now ${ab.name}`;
+      weatherPickBtn.setAttribute('aria-label', `Choose the weather — now ${ab.name}`);
+      weatherPickBtn.setAttribute('aria-expanded', weatherMenuOpen ? 'true' : 'false');
+      weatherPickBtn.classList.toggle('open', weatherMenuOpen);
+    }
+  }
+  function updateWeatherMenu() {
+    if (!weatherMenuEl) return;
+    const open = weatherMenuOpen && mode === 'god' && !sim.cutsceneActive && !placing;
+    if (weatherMenuEl.classList.contains('on') !== open) {
+      weatherMenuEl.classList.toggle('on', open);
+      weatherMenuEl.setAttribute('aria-hidden', open ? 'false' : 'true');
+    }
+    if (weatherPickBtn) {
+      weatherPickBtn.classList.toggle('open', open);
+      weatherPickBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (!weatherMenuEl.classList.contains('on')) return;
+    for (const btn of weatherMenuEl.querySelectorAll('.weather-opt')) {
+      const k = btn.dataset.weather; const ab = ABILITIES[k];
+      const locked = !faith.isUnlocked(k);
+      const sel = k === selectedWeather;
+      btn.classList.toggle('locked', locked);
+      btn.classList.toggle('selected', sel && !locked);
+      btn.setAttribute('aria-checked', sel && !locked ? 'true' : 'false');
+      const st = btn.querySelector('.ao-state');
+      const txt = locked ? `Faith ${lockTierFor(k) ? lockTierFor(k).at : '?'}` : sel ? 'In use' : 'Cast';
+      if (st.textContent !== txt) st.textContent = txt;
+      const em = btn.querySelector('em');
+      const tier = lockTierFor(k);
+      const sub = locked
+        ? `${ab.cost} pts · unlocks at Faith ${tier ? tier.at : '?'} (${tier ? tier.name : ''})`
+        : `${ab.cost} pts · rests ${ab.cooldown}s`;
+      if (em.textContent !== sub) em.textContent = sub;
+    }
+  }
+  function toggleWeatherMenu() {
+    weatherMenuOpen = !weatherMenuOpen;
+    if (weatherMenuOpen && animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); syncAnimalButton(); }
+    updateWeatherMenu(); syncWeatherButton();
+  }
+  function closeWeatherMenu() { if (weatherMenuOpen) { weatherMenuOpen = false; updateWeatherMenu(); syncWeatherButton(); } }
+  /**
+   * Pick which sky the Weather button casts (only unlocked ones). Picking from the
+   * dropdown casts it straight away; `autoStart: false` only changes the selection.
+   */
+  function chooseWeather(k, { autoStart = true } = {}) {
+    const ab = ABILITIES[k];
+    if (!ab) return false;
+    if (!faith.isUnlocked(k)) {
+      if (powersEl) { powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny'); }
+      const tier = lockTierFor(k);
+      flashPreach(`${ab.name} is still locked — reach Faith ${tier ? tier.at : '?'}`, true);
+      return false;
+    }
+    selectedWeather = k;
+    syncWeatherButton();
+    closeWeatherMenu();
+    closeAnimalMenu();
+    updatePowersHud();
+    if (autoStart) uiAbilityClick('weather');
+    else flashPreach(`Weather will now cast ${ab.name} (${ab.cost} pts)`, false);
+    return true;
+  }
+  if (weatherMenuEl) {
+    weatherMenuEl.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('.weather-opt'); if (!btn) return;
+      chooseWeather(btn.dataset.weather);
+    });
+  }
+  if (weatherPickBtn) {
+    weatherPickBtn.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!WEATHER_ORDER.some((k) => faith.isUnlocked(k))) return;
+      toggleWeatherMenu();
+    });
+  }
+  renderWeatherMenu();
+  syncWeatherButton();
+
+  // ---- Faith progression panel: click the Faith card to see the whole road ----
+  let faithPanelOpen = false;
+  const UNLOCK_TITLE = (k) => {
+    if (k === 'timber') return 'Spawn Resources — three logs (12 pts)';
+    if (k === 'cattle') return 'Spawn Animals — Goat · Dog · Cat · Duck (8–14 pts)';
+    if (ANIMALS[k]) return `${ANIMALS[k].name} (${ANIMALS[k].cost} pts)`;
+    if (ABILITIES[k]) return `${ABILITIES[k].name} (${ABILITIES[k].cost} pts)`;
+    return k;
+  };
+  function renderFaithPanel() {
+    if (!faithPanelEl || !fpListEl) return;
+    const st = faith.state;
+    const fShow = Math.floor(st.faith + 1e-6);
+    const nextTier = TIERS.find((t) => t.n > st.tier);
+    if (fpTitleEl) fpTitleEl.textContent = tierNameFor(st.tier);
+    if (fpSubEl) fpSubEl.textContent = nextTier
+      ? `Faith ${fShow} — ${Math.max(0, Math.ceil(nextTier.at - st.faith))} more to Tier ${nextTier.roman} · ${nextTier.name}. Tiers are kept for good.`
+      : `Faith ${fShow} — every tier reached; the vale is yours.`;
+    fpListEl.innerHTML = '';
+    for (const t of TIERS) {
+      const reached = t.n <= st.tier;
+      const current = t.n === st.tier;
+      const next = t.n === st.tier + 1;
+      const li = document.createElement('li');
+      li.className = 'fp-tier' + (reached ? ' reached' : '') + (current ? ' current' : '') + (next ? ' next' : '');
+      li.dataset.tier = String(t.n);
+      const stateTxt = reached ? (current ? 'Here now' : 'Reached') : next ? `${Math.max(0, Math.ceil(t.at - st.faith))} to go` : 'Locked';
+      let rows = '';
+      for (const k of t.unlocks) {
+        const cost = ABILITIES[k] ? ABILITIES[k].cost : ANIMALS[k] ? ANIMALS[k].cost : null;
+        rows += `<li class="fp-unlock"><span class="fp-u-dot" aria-hidden="true"></span><span class="fp-u-name">${UNLOCK_TITLE(k)}</span><em>${reached ? 'Unlocked' : cost !== null ? 'Faith ' + t.at : ''}</em></li>`;
+      }
+      if (!t.unlocks.length && t.line) rows += `<li class="fp-caption">${t.line}</li>`;
+      for (const p of (t.planned || [])) {
+        rows += `<li class="fp-unlock planned ${p.group || ''}"><span class="fp-u-dot" aria-hidden="true"></span><span class="fp-u-text"><b>${p.label}</b><span>${p.detail}</span></span><em>Planned</em></li>`;
+      }
+      li.innerHTML = `
+        <div class="fp-rail"><span class="fp-roman">${t.roman}</span><span class="fp-node" aria-hidden="true"></span></div>
+        <div class="fp-body">
+          <div class="fp-row1"><b class="fp-name">${t.name}</b><span class="fp-at">Faith ${t.at}</span><span class="fp-state">${stateTxt}</span></div>
+          <ul class="fp-unlocks">${rows}</ul>
+        </div>`;
+      fpListEl.appendChild(li);
+    }
+    if (fpFootEl) fpFootEl.innerHTML = '<b>On the horizon</b> · planned unlocks for the tiers ahead (wild animals, spells and extinct creatures are not in the valley yet).';
+  }
+  function setFaithPanel(open) {
+    faithPanelOpen = !!open;
+    if (faithPanelEl) {
+      faithPanelEl.hidden = !faithPanelOpen;
+      faithPanelEl.classList.toggle('on', faithPanelOpen);
+    }
+    if (faithBoxEl) faithBoxEl.setAttribute('aria-expanded', faithPanelOpen ? 'true' : 'false');
+    if (faithPanelOpen) {
+      closeAnimalMenu(); closeWeatherMenu();
+      renderFaithPanel();
+    }
+  }
+  function toggleFaithPanel() { setFaithPanel(!faithPanelOpen); }
+  if (faithBoxEl) {
+    faithBoxEl.addEventListener('click', (e) => { e.preventDefault(); toggleFaithPanel(); });
+    faithBoxEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFaithPanel(); }
+    });
+  }
+  if (faithCloseEl) faithCloseEl.addEventListener('click', (e) => { e.stopPropagation(); setFaithPanel(false); });
 
   function checkCast(key, animalKey = null) {
     const ab = ABILITIES[key];
@@ -907,7 +1108,7 @@ async function boot() {
     faith.state.lastSpend = 0.9;
     abilityCd[key] = key === 'cattle' ? ANIMALS[chk.animalKey].cooldown : ab.cooldown;
 
-    const b = abilityBtns[key];
+    const b = abilityButtonFor(key);
     if (b) {
       // NOTE: never use the class 'flash' here — that is the full-screen bloom overlay
       b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse');
@@ -939,14 +1140,15 @@ async function boot() {
     return true;
   }
 
-  /** Button clicks: Spawn Resources and Spawn Animals choose a target; weather casts at once. */
+  /** Button clicks: Spawn Resources and Spawn Animals choose a target; Weather casts at once. */
   function uiAbilityClick(key) {
     if (sim.cutsceneActive || !hud.classList.contains('visible')) return;
+    if (key === 'weather') key = selectedWeather;
     if (key === 'cattle') {
       const chk = checkCast('cattle', selectedAnimal);
       if (!chk.ok) { castAbility('cattle', { animal: selectedAnimal }); return; }
       if (placing) cancelPlacement();
-      closeAnimalMenu();
+      closeAnimalMenu(); closeWeatherMenu();
       startPlacement({ kind: 'animal', animal: selectedAnimal });
       return;
     }
@@ -954,11 +1156,13 @@ async function boot() {
       const chk = checkCast('timber');
       if (!chk.ok) { castAbility('timber'); return; }
       if (placing && placing.kind === 'logs') { cancelPlacement(); return; }
+      closeWeatherMenu();
       startPlacement({ kind: 'logs' });
       return;
     }
     if (placing) cancelPlacement();
     closeAnimalMenu();
+    closeWeatherMenu();
     castAbility(key);
   }
 
@@ -1120,19 +1324,23 @@ async function boot() {
     if (bestP) {
       const r = bestP.greet ? bestP.greet(ax, az, sim.time) : { ok: false };
       if (r.ok) {
-        flashPreach(bestP.isFollower ? `${bestP.name} smiles and waves back` : `${bestP.name} nods hello${bestP.home && bestP.home.id === 'shop' ? '' : ''}`, false);
+        flashPreach(bestP.isFollower ? `${bestP.name} stops what they are doing and waves back` : `${bestP.name} stops and waves hello`, false);
       } else if (r.cooling) {
         flashPreach(`${bestP.name} already said hello — give them a moment`, false);
+      } else if (r.reason === 'asleep') {
+        flashPreach(`${bestP.name} is fast asleep — leave them be`, false);
+      } else if (r.reason === 'sheltering') {
+        flashPreach(`${bestP.name} is sheltering from the weather`, false);
       } else {
-        flashPreach(`${bestP.name} is busy right now`, true);
+        flashPreach(`${bestP.name} can't stop right now`, true);
       }
       return true;
     }
     // otherwise an animal
     const g = cattle.nearestAny ? cattle.nearestAny(ax, az, 2.3) : null;
     if (g) {
-      cattle.pet(g);
-      flashPreach(`You stroke the ${g.kindName || 'goat'} — it leans into your hand`, false);
+      cattle.pet(g, ax, az);
+      flashPreach(`You greet the ${g.kindName || 'goat'} — it stops, turns to you and calls softly`, false);
       return true;
     }
     flashPreach('Nobody close enough to greet — walk up to a villager or an animal', true);
@@ -1274,24 +1482,27 @@ async function boot() {
     }
     updateFollowCard();
     const wx = weather.state;
+    // three HUD buttons: Spawn Resources, Spawn Animals, Weather (the last casts the
+    // selected sky — Rain, Sunbeam or Storm — and shares the one cooldown badge slot)
     for (let i = 0; i < ABILITY_ORDER.length; i++) {
-      const key = ABILITY_ORDER[i];
-      const b = abilityBtns[key];
+      const hudKey = ABILITY_ORDER[i];
+      const b = abilityBtns[hudKey];
       if (!b) continue;
-      const ab = ABILITIES[key];
-      const unlocked = faith.isUnlocked(key);
-      const selDef = key === 'cattle' ? (ANIMALS[selectedAnimal] || ANIMALS.goat) : null;
+      const castKey = hudKey === 'weather' ? selectedWeather : hudKey;
+      const ab = ABILITIES[castKey];
+      const selDef = hudKey === 'cattle' ? (ANIMALS[selectedAnimal] || ANIMALS.goat) : null;
+      const unlocked = hudKey === 'weather' ? faith.isUnlocked(castKey) : faith.isUnlocked(hudKey);
       const cost = selDef ? selDef.cost : ab.cost;
-      const cd = abilityCd[key] || 0;
+      const cd = abilityCd[castKey] || 0;
       const cdMax = selDef ? selDef.cooldown : ab.cooldown;
       const cooling = unlocked && cd > 0.05;
       const poor = unlocked && st.points < cost;
-      const active = (key === 'rain' || key === 'sunbeam' || key === 'storm') && wx.weather === key;
-      const isPlacing = !!placing && ((key === 'timber' && placing.kind === 'logs') || (key === 'cattle' && placing.kind === 'animal'));
+      const active = hudKey === 'weather' && wx.weather === castKey;
+      const isPlacing = !!placing && ((hudKey === 'timber' && placing.kind === 'logs') || (hudKey === 'cattle' && placing.kind === 'animal'));
       const cdSec = cooling ? Math.ceil(cd) : 0;
-      const sig = (unlocked ? 'u' : 'l') + (poor ? 'p' : 'a') + (active ? '1' : '0') + (cooling ? 'c' + cdSec : '') + (isPlacing ? 'P' : '') + (selDef ? selectedAnimal + cost : '');
-      if (powerCache.btn[key] !== sig) {
-        powerCache.btn[key] = sig;
+      const sig = (unlocked ? 'u' : 'l') + (poor ? 'p' : 'a') + (active ? '1' : '0') + (cooling ? 'c' + cdSec : '') + (isPlacing ? 'P' : '') + (selDef ? selectedAnimal + cost : '') + (hudKey === 'weather' ? selectedWeather + cost : '');
+      if (powerCache.btn[hudKey] !== sig) {
+        powerCache.btn[hudKey] = sig;
         b.classList.toggle('locked', !unlocked);
         b.classList.toggle('poor', !unlocked || (poor && !cooling));
         b.classList.toggle('cooling', cooling);
@@ -1299,23 +1510,32 @@ async function boot() {
         b.disabled = !unlocked || poor || cooling;
         b.classList.toggle('active', active || isPlacing);
         b.setAttribute('aria-pressed', active || isPlacing ? 'true' : 'false');
-        const lt = lockTierFor(key);
-        let tip = unlocked
-          ? key === 'timber' ? `Spawn Resources — ${cost} faith points (${i + 1}) · choose where three logs fall`
-            : key === 'cattle' ? `Spawn Animals: ${selDef.name} — ${cost} faith points (${i + 1}) · click, then choose where to drop (the small arrow switches animal)`
-            : `${ab.name} — ${cost} faith points (${i + 1})`
-          : `${key === 'cattle' ? 'Spawn Animals' : ab.name} — locked. Reach Faith ${lt ? lt.at : '?'} (${lt ? lt.name : ''}) to unlock.`;
+        const lt = lockTierFor(castKey);
+        let tip;
+        if (unlocked) {
+          if (hudKey === 'timber') tip = `Spawn Resources — ${cost} faith points (${i + 1}) · choose where three logs fall`;
+          else if (hudKey === 'cattle') tip = `Spawn Animals: ${selDef.name} — ${cost} faith points (${i + 1}) · click, then choose where to drop (the small arrow switches animal)`;
+          else tip = `Weather: ${ab.name} — ${cost} faith points (${i + 1}) · cast now, or use the small arrow to switch sky (Rain / Sunbeam / Storm)`;
+        } else {
+          const nm = hudKey === 'cattle' ? 'Spawn Animals' : hudKey === 'weather' ? 'Weather' : ab.name;
+          tip = `${nm} — locked. Reach Faith ${lt ? lt.at : '?'} (${lt ? lt.name : ''}) to unlock.`;
+        }
         if (cooling) tip += ` · resting, ready in ${cdSec}s`;
         b.title = tip;
         b.setAttribute('aria-label', tip);
         const cdEl = b.querySelector('.ab-cd');
         if (cdEl) cdEl.textContent = cooling ? `${cdSec}s` : '';
-        if (key === 'cattle' && animalPickBtn) animalPickBtn.hidden = !unlocked;
+        if (hudKey === 'cattle' && animalPickBtn) animalPickBtn.hidden = !unlocked;
+        if (hudKey === 'weather' && weatherPickBtn) weatherPickBtn.hidden = !WEATHER_ORDER.some((k) => faith.isUnlocked(k));
       }
-      if (key === 'cattle' && animalPickBtn) {
+      if (hudKey === 'cattle' && animalPickBtn) {
         // the chevron goes faint along with the button when the selected animal is unaffordable
         animalPickBtn.classList.toggle('poor', unlocked && poor);
         animalPickBtn.classList.toggle('cooling', cooling);
+      }
+      if (hudKey === 'weather' && weatherPickBtn) {
+        weatherPickBtn.classList.toggle('poor', unlocked && poor);
+        weatherPickBtn.classList.toggle('cooling', cooling);
       }
       if (cooling) {
         const sweep = b.querySelector('.ab-sweep');
@@ -1326,9 +1546,14 @@ async function boot() {
       }
     }
     updateAnimalMenu();
+    updateWeatherMenu();
+    if (faithPanelOpen) {
+      const ps = `${st.tier}|${Math.floor(st.faith + 1e-6)}`;
+      if (powerCache.panelSig !== ps) { powerCache.panelSig = ps; renderFaithPanel(); }
+    }
     // a compact "time until it can be used again" line under the ability row
     const cdParts = [];
-    for (const k of ABILITY_ORDER) if (abilityCd[k] > 0.05) cdParts.push(`${CD_NAME[k]} ${Math.ceil(abilityCd[k])}s`);
+    for (const k of ABILITY_KEYS) if (abilityCd[k] > 0.05) cdParts.push(`${CD_NAME[k]} ${Math.ceil(abilityCd[k])}s`);
     const cdTxt = cdParts.length ? `Resting · ${cdParts.join(' · ')}` : '';
     if (cdTxt !== powerCache.cd) {
       powerCache.cd = cdTxt;
@@ -1462,6 +1687,8 @@ async function boot() {
     if (e.code === 'Escape') {
       if (placing) { cancelPlacement(); return; }
       if (animalMenuOpen) { closeAnimalMenu(); return; }
+      if (weatherMenuOpen) { closeWeatherMenu(); return; }
+      if (faithPanelOpen) { setFaithPanel(false); return; }
       if (!grab.busy) deselect();
       return;
     }
@@ -2405,6 +2632,7 @@ async function boot() {
       logs: homestead.snapshotLogs(),
       cooldowns: { ...abilityCd },
       animal: selectedAnimal,
+      weatherSel: selectedWeather,
       npcs: npcs.npcs.map((n) => n.snapshot()),
       huts: village.huts.map((h) => h.woodCount),
       sheds: village.snapshotSheds(),
@@ -2429,9 +2657,15 @@ async function boot() {
     homestead.restore({ ...(s.homestead || {}), logs: s.logs || [] });
     faith.restore(s.faith);
     animalMenuOpen = false;
+    weatherMenuOpen = false;
     selectedAnimal = (s.animal && ANIMALS[s.animal]) ? s.animal : 'goat';
     if (!faith.isUnlocked('cattle') || !faith.isUnlocked(ANIMALS[selectedAnimal].unlock)) selectedAnimal = 'goat';
     syncAnimalButton();
+    selectedWeather = (s.weatherSel && WEATHER_ORDER.includes(s.weatherSel)) ? s.weatherSel : 'rain';
+    if (!faith.isUnlocked(selectedWeather)) selectedWeather = firstUnlockedWeather();
+    syncWeatherButton();
+    updateWeatherMenu();
+    if (faithPanelOpen) { powerCache.panelSig = null; renderFaithPanel(); }
     follower.restore({
       ...(s.follower || {}),
       hutBuilt: !!(s.homestead && s.homestead.built),
@@ -2577,6 +2811,8 @@ async function boot() {
       if (grab.busy) grab.cancel();
       if (placing) cancelPlacement();
       closeAnimalMenu();
+      closeWeatherMenu();
+      setFaithPanel(false);
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     }
     if (pauseScreenEl) {
@@ -2714,6 +2950,15 @@ async function boot() {
     chooseAnimal,
     get selectedAnimal() { return selectedAnimal; },
     setAnimal(k) { return chooseAnimal(k, { autoStart: false }); },
+    toggleWeatherMenu,
+    chooseWeather,
+    get selectedWeather() { return selectedWeather; },
+    setWeather(k) { return chooseWeather(k, { autoStart: false }); },
+    toggleFaithPanel,
+    setFaithPanel,
+    get faithPanelOpen() { return faithPanelOpen; },
+    get weatherMenuOpen() { return weatherMenuOpen; },
+    get animalMenuOpen() { return animalMenuOpen; },
     get abilityCooldowns() { return { ...abilityCd }; },
     claimSight: CLAIM_SIGHT,
     nearestClaimant,

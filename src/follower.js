@@ -780,7 +780,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     else if (S.script) word = S.script.type === 'pray' ? 'praying' : 'walking the path';
     else if (S.state === 'think') word = S.hunger > 0.75 ? 'hungry' : 'looking around';
     else if (S.state === 'act') {
-      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', collect: 'tending her animals', pray: 'praying', preach: 'preaching', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting' };
+      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', collect: 'tending her animals', pray: 'praying', preach: 'preaching', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting', greet: 'greeting you' };
       word = m[S.act ? S.act.type : ''] || 'busy';
     } else if (S.state === 'walk' && S.task) {
       const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a goat', collect: 'to her animals', pray: 'to pray', preach: 'to preach', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
@@ -876,18 +876,22 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
       }
     },
-    /** On-foot greeting from the pilgrim: face them, maybe cheer back, warm a little. */
+    /** On-foot greeting from the pilgrim: drop whatever she is doing, turn and cheer back visibly. */
     greet(ax, az, time = 0) {
-      if (S.held || S.falling || S.script) return { ok: false };
-      S.targetYaw = Math.atan2(ax - pos.x, az - pos.z);
+      if (S.held || S.falling || S.script || S.wading) return { ok: false };
+      if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) {
+        return { ok: false, busy: true, reason: S.act.type === 'sleep' ? 'asleep' : 'sheltering' };
+      }
       if (time - (S.lastGreet === undefined ? -999 : S.lastGreet) < 25) return { ok: false, cooling: true };
       S.lastGreet = time;
-      const calm = S.state === 'think' || (S.state === 'act' && S.act && (S.act.type === 'idle' || S.act.type === 'pray'));
-      if (calm) {
-        S.task = { type: 'wander' }; S.path = null; S.navGoal = null; S.praying = false;
-        S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.6, clip: 'Cheer' };
-        anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
-      }
+      // even mid-errand or mid-chore: stop, face the pilgrim and play the greeting
+      if (S.act && S.act.type === 'preach') { S.preaching = false; S.talkTarget = null; }
+      enterThink(0.2);
+      S.state = 'act';
+      S.task = null;
+      faceTowards(ax, az);
+      S.act = { type: 'greet', t: 0, dur: 2.2, clip: 'Cheer' };
+      anim.play('Cheer', { fade: 0.18, loop: false, clampEnd: true, restart: true });
       S.devotion = clamp(S.devotion + 0.01, 0, 1);
       return { ok: true };
     },

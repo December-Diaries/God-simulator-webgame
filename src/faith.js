@@ -18,16 +18,34 @@ export const FOLLOWERS_DEVOTION = 48;
 // Each follower can contribute up to 60 Faith (12 + 48 × devotion), so a whole
 // village of six believers carries Faith past 300. Tiers I–IV unlock the powers;
 // V onward are milestones of a growing faith.
+// `planned` lists unlocks that are designed but not built yet — shown on the
+// Faith progression panel so the whole road ahead is visible (they do not
+// unlock anything in the simulation yet).
 export const TIERS = [
   { n: 1, roman: 'I', name: 'First Light', at: 8, unlocks: ['timber', 'cattle'], line: 'Fell Timber · Send Goats' },
   { n: 2, roman: 'II', name: 'Kindled Flame', at: 22, unlocks: ['rain'], line: 'Rain' },
   { n: 3, roman: 'III', name: 'Answered Prayer', at: 38, unlocks: ['sunbeam', 'chicken'], line: 'Sunbeam · Chickens' },
   { n: 4, roman: 'IV', name: 'Storm-Caller', at: 55, unlocks: ['storm'], line: 'Storm' },
   { n: 5, roman: 'V', name: 'Small God', at: 85, unlocks: ['cow'], line: 'Cows — the valley takes notice' },
-  { n: 6, roman: 'VI', name: 'Kindled Village', at: 125, unlocks: [], line: 'Cottages glow in your name' },
-  { n: 7, roman: 'VII', name: 'Wondrous', at: 175, unlocks: [], line: 'Pilgrims speak of you beyond the wood' },
-  { n: 8, roman: 'VIII', name: 'Blessed Vale', at: 235, unlocks: [], line: 'Every hearth tells your story' },
-  { n: 9, roman: 'IX', name: 'Living Legend', at: 300, unlocks: [], line: 'The vale itself is your temple' },
+  {
+    n: 6, roman: 'VI', name: 'Kindled Village', at: 125, unlocks: [], line: 'Cottages glow in your name',
+    planned: [{ label: 'Wild Animals', detail: 'Spawning Wolf · Bear — aggressive toward villagers, cattle & pets', group: 'wild' }],
+  },
+  {
+    n: 7, roman: 'VII', name: 'Wondrous', at: 175, unlocks: [], line: 'Pilgrims speak of you beyond the wood',
+    planned: [
+      { label: 'Spell — Love Potion', detail: 'Cast on a living thing to kindle affection', group: 'spell' },
+      { label: 'Spell — Berserker', detail: 'Cast on a living thing to whip it into a fury', group: 'spell' },
+    ],
+  },
+  {
+    n: 8, roman: 'VIII', name: 'Blessed Vale', at: 235, unlocks: [], line: 'Every hearth tells your story',
+    planned: [{ label: 'Extinct Creatures', detail: 'Spawning T. rex · Triceratops · Stegosaurus — a very high tier', group: 'extinct' }],
+  },
+  {
+    n: 9, roman: 'IX', name: 'Living Legend', at: 300, unlocks: [], line: 'The vale itself is your temple',
+    planned: [{ label: 'Spell — Zombie', detail: 'Cast on a living thing to turn it undead', group: 'spell' }],
+  },
 ];
 
 // ---- the village: conversion, preaching and the stages of belief ----
@@ -57,7 +75,12 @@ export const ABILITIES = {
   sunbeam: { key: 'sunbeam', name: 'Sunbeam', verb: 'sunbeam', cost: 11, cooldown: 38 },
   storm: { key: 'storm', name: 'Storm', verb: 'storm', cost: 24, cooldown: 75 },
 };
-export const ABILITY_ORDER = ['timber', 'cattle', 'rain', 'sunbeam', 'storm'];
+// The three HUD tabs (and hotkeys 1–3): Spawn Resources, Spawn Animals, Weather.
+// Weather is one button whose selected sky is one of WEATHER_ORDER.
+export const ABILITY_ORDER = ['timber', 'cattle', 'weather'];
+export const WEATHER_ORDER = ['rain', 'sunbeam', 'storm'];
+// every castable ability key, in cooldown/status order
+export const ABILITY_KEYS = ['timber', 'cattle', 'rain', 'sunbeam', 'storm'];
 
 // Animals the god can drop into the valley. Goats come with Tier I, chickens
 // with Tier III, cows with Tier V. `shed` is the shelter their owner must

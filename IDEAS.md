@@ -31,6 +31,29 @@ doubt, ask before building; **repeat these back when asked what is still pending
 5. **Overworld stone / iron mining** — resources & deposits beyond felling timber.
 6. **Save export / import** (moving a valley between browsers/devices). Cloud sync is not
    planned.
+7. **God-options layout rework (next run)** — the owner marked a red rectangle in the
+   bottom area over the walk bar and said: *"Maybe in future we can rework the whole thing
+   and have the god options box in the red rectangle I have marked. But don't do it yet, we
+   will do it in next run."* So in the next run, move the god options box (the abilities /
+   pickers row, likely with the weather & animal tabs) into that bottom strip; **do not do
+   it before then**.
+8. **Higher-tier god options — planned in the Faith path only (not built yet):**
+   - **Wild animals** (Tier VI, Faith 125): spawning **wolves and bears** that are
+     aggressive toward villagers, cattle and pets. Assets exist in
+     `free-3d-assets/creatures/quaternius/ultimate-animated-animals/` (`Wolf.glb`, plus
+     `Husky`, `Fox`, `Deer`…) and monster packs; the bear model still has to be sourced/
+     checked. **Wildlife spawn buttons, AI and attacks are not implemented yet** — the
+     progression panel lists them as *Planned*.
+   - **Spells** (Tier VII, Faith 175 — Love Potion & Berserker; Tier IX, Faith 300 — Zombie
+     Spell): all cast on **living things**. **Not implemented yet** — panel tags them
+     *Planned*.
+   - **Extinct creatures** (Tier VIII, Faith 235 — "takes a very high tier"): e.g.
+     T. rex, Triceratops, Stegosaurus, Apatosaurus. Assets exist in
+     `free-3d-assets/creatures/quaternius/animated-dinosaurs/` and
+     `ultimate-monsters/Dino.glb`. **Not implemented yet** — panel tags them *Planned*.
+   - When building these, keep them as new HUD tabs/options unlocked by their tier (tabs
+     stay locked until the tier is reached, like animals do today); the current tier table
+     lives in `src/faith.js` (`TIERS[].planned`).
 
 ## Explicitly not wanted / re-check before doing
 
@@ -60,6 +83,15 @@ doubt, ask before building; **repeat these back when asked what is still pending
   phones (extra inspector header buttons), cutscene close-ups for villagers.
 
 ## Notes on newer requests (already built — kept here so the reasoning is not lost)
+
+- **Faith progression panel, animal-face dropdown icons & one Weather tab** — clicking the
+  Faith card opens *The Path of Faith* (all nine tiers, thresholds, unlocked + planned
+  future unlocks); the Spawn Animals dropdown uses animal-face icons; Rain/Sunbeam/Storm
+  are grouped under one Weather button with its own dropdown (keys are now `1`–`3`).
+- **Greeting reactions** — pressing `E` on foot now makes the nearest villager **drop
+  their errand, turn to the pilgrim and cheer** (Mira too; even mid-walk or mid-chore; only
+  sleep/shelter/convert refuse), and animals stop, turn and call (pets pause their own
+  routine for a moment). Text no longer claims a nod while they walk on.
 
 - **Pets** now have a comfortable fixed radius around their owner (Dog 7.2 m / Cat 6.2 m /
   Duck 5.4 m), check in with the owner now and then, go to meet other pets or people, and

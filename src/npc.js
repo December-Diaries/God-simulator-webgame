@@ -1763,6 +1763,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           case 'preach': return 'preaching';
           case 'listen': return 'listening to a follower';
           case 'convert': return 'touched by grace';
+          case 'greet': return 'greeting you';
           case 'watch': return S.stance === 'fanatic' ? 'watching the fanatic' : 'watching the idol';
           case 'sit': return 'by the fire';
           case 'collect': {
@@ -1924,6 +1925,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       get falling() { return S.falling; },
       get wading() { return !!S.wading; },
       get debug() { return S; },
+      get animName() { return anim.currentName; },
       get taskType() { return S.task ? S.task.type : null; },
       update,
       // ---- the god's hand interface (any villager can be lifted, not only followers) ----
@@ -1963,21 +1965,21 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
         }
       },
-      /** On-foot greeting from the pilgrim: stop, face them, cheer back, warm a little. */
+      /** On-foot greeting from the pilgrim: drop the errand, turn, cheer back visibly, warm a little. */
       greet(ax, az, time = 0) {
-        if (S.held || S.falling || S.wading) return { ok: false };
-        S.targetYaw = Math.atan2(ax - pos.x, az - pos.z);
-        if (S.act && (S.act.type === 'sleep' || S.act.type === 'convert' || S.act.type === 'preach')) return { ok: false, busy: true };
+        if (S.held || S.falling || S.wading || S.script) return { ok: false };
+        if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) {
+          return { ok: false, busy: true, reason: S.act.type === 'sleep' ? 'asleep' : S.act.type === 'shelter' ? 'sheltering' : 'busy' };
+        }
         if (time - (S.lastGreet === undefined ? -999 : S.lastGreet) < 25) return { ok: false, cooling: true };
         S.lastGreet = time;
-        const calm = S.state === 'think' ||
-          (S.state === 'act' && S.act && (S.act.type === 'idle' || S.act.type === 'sit' || S.act.type === 'watch')) ||
-          (S.state === 'walk' && S.task && S.task.type === 'wander');
-        if (calm) {
-          cancelTask(); S.task = { type: 'wander' }; S.aweT = 0;
-          S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.7, clip: 'Cheer' };
-          anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
-        }
+        // even mid-errand or mid-chore: break off, turn to the pilgrim and play the greeting
+        cancelTask();
+        S.aweT = 0; S.aweBy = null; S.aweLook = null;
+        S.targetYaw = Math.atan2(ax - pos.x, az - pos.z);
+        S.state = 'act';
+        S.act = { type: 'greet', t: 0, dur: 2.4, clip: 'Cheer' };
+        anim.play('Cheer', { fade: 0.18, loop: false, clampEnd: true, restart: true });
         if (S.isFollower) addDevotion(0.012, 'greet'); else addTrust(S.stance === 'fanatic' ? 0.8 : 1.5, 'greet');
         bumpReputation(0.01, 'greeting');
         return { ok: true };

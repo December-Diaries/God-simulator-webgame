@@ -44,7 +44,7 @@
           <div class="sub">the clearing &middot; <span id="tod-label">golden hour</span></div>
         </header>
         <aside id="powers" class="powers" aria-label="Faith and powers">
-          <div class="faith-card" title="Faith grows with every follower and their devotion. Reaching a new tier unlocks powers for good.">
+          <div class="faith-card" id="faith-card" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="faith-panel" title="Faith grows with every follower and their devotion. Click to see the whole path of Faith tiers and what each unlocks.">
             <div class="faith-head">
               <span class="faith-title">Faith</span>
               <span class="faith-tier" id="faith-tier">A Faint Spark</span>
@@ -114,38 +114,48 @@
                 <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
               </button>
             </div>
-            <button class="ability" id="ab-rain" data-ability="rain" type="button" aria-pressed="false" title="Rain — 14 faith points (3)">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 14.4a3.5 3.5 0 0 1 .5-7 4.9 4.9 0 0 1 9.3 1.2A2.95 2.95 0 0 1 17 14.4H7z" />
-                <path d="M8.4 17.2l-.9 2.5M12.3 17.2l-.9 2.5M16.2 17.2l-.9 2.5" />
-              </svg>
-              <span class="ab-cost">14</span>
-              <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
-              <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
-            </button>
-            <button class="ability" id="ab-sunbeam" data-ability="sunbeam" type="button" aria-pressed="false" title="Sunbeam — 11 faith points (4)">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="8.6" r="3.5" />
-                <path d="M12 2.4v1.4M12 13.4v1.2M5.6 8.6H4.2M19.8 8.6h-1.4M7.4 4l-1-1M17.6 4l1-1" />
-                <path d="M8.3 16.2l-1.7 4.2M12 16.5v4.1M15.7 16.2l1.7 4.2" opacity="0.75" />
-              </svg>
-              <span class="ab-cost">11</span>
-              <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
-              <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
-            </button>
-            <button class="ability" id="ab-storm" data-ability="storm" type="button" aria-pressed="false" title="Storm — 24 faith points (5)">
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 13.4a3.3 3.3 0 0 1 .5-6.6 4.7 4.7 0 0 1 8.9 1.1A2.8 2.8 0 0 1 17 13.4H7z" />
-                <path d="M12.9 14.1l-2.4 3.3h2.6l-1.6 3.7" />
-              </svg>
-              <span class="ab-cost">24</span>
-              <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
-              <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
-            </button>
+            <div class="ability-wrap" id="weather-wrap">
+              <button class="ability" id="ab-weather" data-ability="weather" data-weather="rain" type="button" aria-pressed="false" title="Weather: Rain — 14 faith points (3): cast, then switch sky with the small arrow">
+                <svg class="ab-ico weather-ico w-rain" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 14.4a3.5 3.5 0 0 1 .5-7 4.9 4.9 0 0 1 9.3 1.2A2.95 2.95 0 0 1 17 14.4H7z" />
+                  <path d="M8.4 17.2l-.9 2.5M12.3 17.2l-.9 2.5M16.2 17.2l-.9 2.5" />
+                </svg>
+                <svg class="ab-ico weather-ico w-sunbeam" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="8.6" r="3.5" />
+                  <path d="M12 2.4v1.4M12 13.4v1.2M5.6 8.6H4.2M19.8 8.6h-1.4M7.4 4l-1-1M17.6 4l1-1" />
+                  <path d="M8.3 16.2l-1.7 4.2M12 16.5v4.1M15.7 16.2l1.7 4.2" opacity="0.75" />
+                </svg>
+                <svg class="ab-ico weather-ico w-storm" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 13.4a3.3 3.3 0 0 1 .5-6.6 4.7 4.7 0 0 1 8.9 1.1A2.8 2.8 0 0 1 17 13.4H7z" />
+                  <path d="M12.9 14.1l-2.4 3.3h2.6l-1.6 3.7" />
+                </svg>
+                <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
+                <span class="ab-cost" id="weather-cost" title="Faith Points needed for the selected sky">14</span>
+                <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
+              </button>
+              <button class="ab-pick" id="weather-pick" type="button" aria-label="Choose the weather" aria-haspopup="menu" aria-expanded="false" title="Choose the weather — Rain, Sunbeam or Storm">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+            </div>
           </div>
           <div id="animal-menu" class="animal-menu" role="menu" aria-label="Choose an animal" aria-hidden="true"></div>
+          <div id="weather-menu" class="animal-menu weather-menu" role="menu" aria-label="Choose the weather" aria-hidden="true"></div>
           <div id="cd-status" class="cd-status" aria-live="polite"></div>
           <div id="weather-state" class="weather-state">clear skies</div>
+
+          <!-- the whole road of Faith: opened by clicking the Faith card -->
+          <div id="faith-panel" class="faith-panel" role="dialog" aria-label="Faith progression" hidden>
+            <div class="fp-head">
+              <div class="fp-heading">
+                <div class="fp-kicker">The Path of Faith</div>
+                <div class="fp-title" id="fp-title">A Faint Spark</div>
+              </div>
+              <button id="faith-close" class="fp-close" type="button" aria-label="Close Faith progression" title="Close (Esc)">&times;</button>
+            </div>
+            <p class="fp-sub" id="fp-sub">Faith grows with every follower and their devotion. Tier thresholds unlock powers for good.</p>
+            <ol class="fp-list" id="fp-list"></ol>
+            <div class="fp-foot" id="fp-foot"></div>
+          </div>
         </aside>
 
         <!-- clicking a follower opens their heart: mood, desires, faith, and a nudge to preach -->

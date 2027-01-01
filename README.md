@@ -110,7 +110,7 @@ move between devices) or a cloud backend without changing the slot model.
 | Click any villager / creature | Open the inspector: villagers show mood and — once their heart is open — trust/faith, desires, purse & keeps. Followers get *Nudge to preach* (4 Faith Points); a revealed stranger with a steal desire gets *Nudge to steal* (6 Faith Points). Animals open the creature card (Doing verb, star, Affection for pets). Clicking a pet or villager then dragging lifts them | — |
 | Drag any villager or pet (god view) | Pick them up — followers, strangers, shopkeepers and pets (dog, cat, duck) — carry them anywhere in the valley, release to drop (`Esc` sets them down gently). **While carrying, right-drag still rotates the camera** around them (releasing right keeps holding; only releasing left drops them). Livestock are inspect-only | — |
 | `E` while carrying a follower / revealed thief | Nudge them once set down (costs Faith Points): a follower preaches (devotion ≥ 50%, a non-believer in earshot, 4 FP); a thief slips off to steal (till not empty, 6 FP) | — |
-| `E` on foot | — | Greet the nearest villager (they cheer back) or pet the nearest animal |
+| `E` on foot | — | Greet the nearest villager or animal: they **stop what they are doing, turn to you and play a visible reaction** (villagers / Mira cheer and wave; animals turn and call) — or pet the nearest animal |
 | ‹ › on the follower card | Switch between followers and open their inspector | — |
 | Locate button / `F` | Glide the god camera to the current follower | — |
 | While placing Spawn Resources / Animals | Move the pointer over the ground, **left-click** to drop; **right-drag still orbits** (middle-drag pans) the camera while placing; `Esc` (or picking another ability) cancels | — |
@@ -118,7 +118,7 @@ move between devices) or a cloud backend without changing the slot model.
 | Right-drag (middle-drag also pans) | Orbit around the focus point | Orbit the follow camera around the pilgrim |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
 | `C` / `Home` | Glide back to the idol's home framing | — |
-| `1` … `5` / the round ability buttons | Spawn Resources · Spawn Animals · Rain · Sunbeam · Storm (spend faith points) | same |
+| `1` … `3` / the round ability buttons | Spawn Resources · Spawn Animals · Weather (the chosen sky: Rain / Sunbeam / Storm, switched with the small arrow) — spend faith points | same |
 | Sound button | Mute / unmute the background music | same |
 | Save chip (top-right) | Save now into the active slot (autosave runs every 30 s too) | same |
 
@@ -179,11 +179,21 @@ until it is ready; a line under the ability row spells it out — *Resting · Re
 Animals 4s* — and the tooltip says "resting, ready in Ns". The timer stays visible from the
 first second until the button can be used again.
 
+**Weather tab:** Rain, Sunbeam and Storm are **one Weather button** (the third round
+button, key `3`). It shows the icon and Faith Point cost of the currently chosen sky; the
+small arrow at its bottom-left opens a short dropdown (Rain 14 · Sunbeam 11 · Storm 24,
+with each sky's rest time and lock tier). Picking a sky from the dropdown casts it at
+once; pressing the button casts the chosen sky; the button shows that sky's cooldown
+sweep and turns "active" while that weather is in the valley. Skies still unlock at their
+own Faith tiers (Rain II, Sunbeam III, Storm IV) and each keeps its own cooldown.
+
 **Spawn Animals dropdown & cost icon:** the Spawn Animals button carries two small badges:
 the bottom-right **cost badge** shows the **Faith Points needed for whichever animal is
 currently selected** (14 goat / 12 dog / 10 cat / 8 duck / 10 chicken / 20 cow — updating
 live as you switch), and the bottom-left chevron opens a compact dropdown (Goat / Dog /
-Cat / Duck / Chicken / Cow, with cost, produce/role, shelter needed and lock tier). The
+Cat / Duck / Chicken / Cow, each with its **animal-face icon** (the same line-art face as
+the button, dog face, cat face, cow face…), cost, produce/role, shelter needed and lock
+tier). The
 dropdown is kept **short and scrollable** — at most `min(26vh, 172px)` tall (less on short
 screens), so about three or four entries show at once with the rest a scroll away; it never
 reaches down over the bottom bar or the guidance text. **Picking an animal from the
@@ -320,20 +330,27 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 - **Faith tiers** unlock the first time Faith reaches their threshold and are kept forever,
   even if Faith later drops below it:
 
-  | Tier | Name | Faith | Unlocks |
-  | --- | --- | --- | --- |
-  | I | First Light | 8 | Spawn Resources · Spawn Animals (Goats) |
-  | II | Kindled Flame | 22 | Rain |
-  | III | Answered Prayer | 38 | Sunbeam · Chickens |
-  | IV | Storm-Caller | 55 | Storm |
-  | V | Small God | 85 | Cows |
-  | VI | Kindled Village | 125 | (milestone) |
-  | VII | Wondrous | 175 | (milestone) |
-  | VIII | Blessed Vale | 235 | (milestone) |
-  | IX | Living Legend | 300 | (milestone) |
+  | Tier | Name | Faith | Unlocks | Planned (on the horizon, not built yet) |
+  | --- | --- | --- | --- | --- |
+  | I | First Light | 8 | Spawn Resources · Spawn Animals (Goat, Dog, Cat, Duck) | — |
+  | II | Kindled Flame | 22 | Weather — Rain | — |
+  | III | Answered Prayer | 38 | Weather — Sunbeam · Chicken | — |
+  | IV | Storm-Caller | 55 | Weather — Storm | — |
+  | V | Small God | 85 | Cow | — |
+  | VI | Kindled Village | 125 | (milestone) | **Wild Animals** — spawn Wolf · Bear (aggressive toward villagers, cattle & pets) |
+  | VII | Wondrous | 175 | (milestone) | **Spells** — Love Potion · Berserker (cast on living things) |
+  | VIII | Blessed Vale | 235 | (milestone) | **Extinct Creatures** — T. rex · Triceratops · Stegosaurus (a very high tier) |
+  | IX | Living Legend | 300 | (milestone) | **Spell** — Zombie (turns a living thing undead) |
 
   With a single, fully devoted follower Faith tops out at 60 (Tier IV); a whole village of
-  six followers can carry Faith to ~360 and Tier IX.
+  six followers can carry Faith to ~360 and Tier IX. **Click the Faith card** (top-left) to
+  open **The Path of Faith** panel: every tier in order with its Faith threshold, what it
+  unlocks (marked *Unlocked* / *Faith N*), the current tier highlighted with how much Faith
+  is still needed for the next one, and the **planned** future unlocks above (dashed
+  "Planned" pills, with their own colours for wild animals, spells and extinct creatures).
+  `Esc` or the × closes it; it also closes when you click the meadow, open the pause menu
+  or open a picker. Wild animals, spells and extinct creatures are **not implemented yet**
+  — the panel shows the road ahead only (`planned` entries in `src/faith.js`).
 - **Faith Points** are the spendable currency — and deliberately scarce, so each point
   counts. Every new journey **starts with 40 Faith Points** (`START_POINTS`; `?points=`
   overrides it for tests). They are produced **passively and continuously** at
@@ -349,9 +366,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   pilgrimage) does not itself pay points — it nudges their devotion a little, which nudges
   Faith, which nudges the passive rate slightly (devotion also drifts down slowly on its
   own).
-- **Abilities** (buttons + keys `1`–`5`): **Spawn Resources 12** · **Spawn Animals**
-  8–20 (**Goat 14**, **Dog 12**, **Cat 10**, **Duck 8**, **Chicken 10**, **Cow 20**) ·
-  **Rain 14** · **Sunbeam 11** · **Storm 24**. Nudging costs Faith Points too: **Nudge to
+- **Abilities** (three HUD buttons + keys `1`–`3`): **Spawn Resources 12** · **Spawn
+  Animals** 8–20 (**Goat 14**, **Dog 12**, **Cat 10**, **Duck 8**, **Chicken 10**,
+  **Cow 20**) · **Weather** — one button with a dropdown tab for **Rain 14**, **Sunbeam
+  11** and **Storm 24**. Nudging costs Faith Points too: **Nudge to
   preach 4**, **Nudge to steal 6**. Other spends: Read their heart 8 · Give a fishing rod 5.
   **Devotion cannot be bought** — there is no Bless button any more; devotion only grows
   organically (wishes fulfilled, prayers, pilgrimages, sermons, miracles, needs met).
@@ -369,8 +387,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 - **HUD (top-left)** — the Faith card (tier name, big Faith number, progress to the next
   tier), the Faith Points bar with its live rate, the **Followers / ★ Favourites card**
   (tabs to browse either list with ‹ › and locate; a wish line under the bar), the five
-  ability buttons and the current weather. First-time tier crossings raise a centred
-  banner (“Faith II · Kindled Flame — Rain unlocked”).
+  three ability buttons (Spawn Resources, Spawn Animals, Weather) and the current weather.
+  The Faith card itself is clickable — it opens **The Path of Faith** tier progression
+  panel (see above). First-time tier crossings raise a centred banner (“Faith II ·
+  Kindled Flame — Rain unlocked”).
 - **Guidance** — a soft line under the title nudges the first steps (raise a shelter → send
   cattle → watch Faith grow → try rain/sunbeam).
 
@@ -679,7 +699,9 @@ desire, purse, goods, keeps and needs. Followers are always open.
 **Small kindnesses** (secondary trust sources — never a conversion on their own): witnessing
 a miracle (+1.8–3 trust, halved if asleep/sheltering), **listening to a follower's sermon**
 (+4.2 fanatic / +3.0 curious / +1.8 drawn, plus up to +1.1), a nearby prayer (+0.7–1.6), a
-greeting (+0.8–1.5 per 25 s), claiming an animal for them (+2–3), fetching wood (+3), eating
+greeting (+0.8–1.5 per 25 s; a greeted villager drops their errand, turns and cheers back
+for ~2.4 s, even mid-walk or mid-chore — a greeted animal stops, faces the pilgrim and
+calls; pets pause their rounds to do so), claiming an animal for them (+2–3), fetching wood (+3), eating
 with them (+4), collecting produce (+1.5), a sale (+1), sharing a meal (+1–1.5) or a shed
 (+2). Neglect (hunger, rain without shelter, a cold hearth) erodes trust slightly once
 curious.
@@ -821,6 +843,9 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `rig.setFocus(x, z)`, `rig.recenter()`, `rig.focus`, `setTime(hours)`,
 `advance(seconds)` (rendered step), `simulate(seconds)` (fast-forward without rendering),
 `castAbility(key)` / `castWeather(key)`, `setFaithPoints(n)`, `setDevotion(v)`,
+`chooseWeather(k, { autoStart })` / `setWeather(k)` / `selectedWeather`,
+`toggleWeatherMenu` / `weatherMenuOpen`, `toggleFaithPanel` / `setFaithPanel(bool)` /
+`faithPanelOpen`, `toggleAnimalMenu` / `chooseAnimal(k)` / `setAnimal(k)` / `selectedAnimal`,
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
 `select(id)` (`'first'`, `'bram'`, `'animal:Dog_0'`, …) — any villager or creature —
 `/ deselect()`, `selected` (the inspector's current info: `trust`, `revealed`, `desire`,

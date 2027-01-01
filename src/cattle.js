@@ -245,6 +245,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     if (g.held) return 'suspended in the god\'s hand';
     if (g.sleeping) return cfg.shed === 'coop' ? 'sleeping in the coop' : 'sleeping in the shelter';
     if (g.state === 'arrive') return 'dropping in from the sky';
+    if (g.reactT > 0) return 'turning to greet you';
     if (cfg.pet && g.petRest && g.hasShed && !g.sleeping) return 'heading into the ' + (cfg.shed === 'coop' ? 'coop' : 'shelter');
     if (cfg.pet && g.atFire) return g.state === 'walk' ? 'heading for the campfire' : 'warming by the campfire';
     const map = cfg.pet ? PET_DOING[g.kind] : FARM_DOING;
@@ -387,7 +388,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       leaving: 0, leaveTarget: null, homelessT: 0, leaveAfter: 480 + Math.random() * 480,
       // night routine: walk to the coop/shelter and go in (hit box removed), or — with no
       // home — warm up around the campfire and lose a little affection for the owner
-      shelter: null, affection: 60, petRest: false, wasRest: false, atFire: false, bedT: 0,
+      shelter: null, affection: 60, petRest: false, wasRest: false, atFire: false, bedT: 0, reactT: 0,
     };
     g.isAnimal = true;
     g.getInfo = () => animalInfo(g);
@@ -512,11 +513,18 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     return best;
   }
 
-  /** The pilgrim strokes an animal: it calls softly and settles, and gives a little sooner. */
-  function pet(g) {
-    if (!g || g.state === 'arrive' || g.sleeping) return false;
+  /** The pilgrim strokes an animal: it stops, turns to them, calls softly and gives a little sooner. */
+  function pet(g, fromX, fromZ) {
+    if (!g || g.state === 'arrive' || g.sleeping || g.held) return false;
     g.startle = 0.6;
+    // pause the pet routine for a moment so it actually stops and answers the greeting
+    g.reactT = 2.2;
+    if (g.cfg.pet) {
+      g.chasingOwner = false;
+      if (Number.isFinite(fromX) && Number.isFinite(fromZ)) g.targetYaw = Math.atan2(fromX - g.pos.x, fromZ - g.pos.z);
+    }
     setState(g, 'call');
+    g.stateT = 2.1;
     if (!g.ready) g.readyT = Math.max(0, g.readyT - 5);
     return true;
   }
@@ -601,6 +609,13 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     }
     const owner = ownerOfPet(g);
     const anchor = owner && owner.pos ? owner.pos : g.home;
+
+    // ---- just greeted by the pilgrim: stand, face them and call for a moment ----
+    if (g.reactT > 0) {
+      g.reactT = Math.max(0, g.reactT - dt);
+      g.chasingOwner = false;
+      return;
+    }
 
     // ---- bedtime / bad weather: walk into their own shelter, or gather at the campfire ----
     if (g.petRest) {
@@ -925,7 +940,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       }
 
       // ---- startled by someone stepping too close ----
-      if (g.state !== 'flee' && !C.pet) {
+      if (g.state !== 'flee' && !C.pet && !(g.reactT > 0)) {
         for (const b of avoid) {
           const br = b.r || 0.4;
           if (b.person && Math.hypot(g.pos.x - b.x, g.pos.z - b.z) < br + g.r + 0.35) {
