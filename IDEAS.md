@@ -99,8 +99,10 @@ doubt, ask before building; **repeat these back when asked what is still pending
   hits dodgeable by stepping out of reach during the windup, regen 2 HP/s after 6 s, and
   at 0 HP drops to god view (body disappears after a short Death_A); summon costs 30 FP
   or is free after 480 s (one game day). Spawning/returning uses a sky fall/ascent
-  animation (no flash), the avatar is despawned in god mode, and every entry/summon
-  opens a **sky-drop menu** to drop at the idol or the last spot. State saves (HP, downed,
+  animation (no flash; the follow camera drops with the pilgrim, and on ascent stays on
+  the ground watching the pilgrim rise until they vanish and the god camera returns),
+  the avatar is despawned in god mode, and every entry/summon opens a **sky-drop menu**
+  to drop at the idol or the last spot. State saves (HP, downed,
   free timer, last spot, sword drawn).
 - **Graves & vacant homes** — 1 game day (480 s) after a villager/Mira dies, the body
   vanishes and a named procedural **grave** (ink plaque, rounded headstone, mound,

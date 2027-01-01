@@ -459,6 +459,10 @@ async function boot() {
   window.addEventListener('avatar-landed', () => {
     if (mode === 'avatar') updatePowersHud();
   });
+  window.addEventListener('avatar-gone', () => {
+    // the pilgrim has vanished into the sky: now hand the camera back to the god view
+    if (mode === 'god') { rig.enabled = true; rig.update(0); }
+  });
 
   // ---- graves: after one game day a fallen villager's body vanishes and a named grave takes its place ----
   const GRAVE_AFTER = 480;
@@ -2131,11 +2135,17 @@ async function boot() {
       deselect();
     }
     closeSpawnMenu();
-    rig.enabled = !onFoot;
+    const willAscend = !onFoot && avatar.group.visible && !avatar.downed && !avatar.ascending;
     avatar.setActive(onFoot);
-    if (!onFoot) {
-      // rise back into the sky and vanish (no screen flash)
-      if (avatar.group.visible && !avatar.downed && !avatar.ascending) avatar.beginAscend();
+    if (onFoot) {
+      rig.enabled = false;
+    } else if (willAscend) {
+      // keep the avatar's ground-level follow camera while the pilgrim rises into the sky;
+      // the god rig takes over only when 'avatar-gone' fires
+      rig.enabled = false;
+      avatar.beginAscend();
+    } else {
+      rig.enabled = true;
       rig.update(0);
     }
     if (modeBtn) {
@@ -2949,7 +2959,7 @@ async function boot() {
       if (t >= 1) sim.introActive = false;
     }
     avatar.update(dt, sim.time);
-    if (mode === 'god') rig.update(dt);
+    if (mode === 'god' && rig.enabled) rig.update(dt);
     world.update(dt, sim.time, camera);
 
     const praying = follower.praying ? 1 : 0;

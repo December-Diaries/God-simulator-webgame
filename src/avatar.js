@@ -139,7 +139,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     attackCd: 0, attackT: 0, swingStruck: false, swingIdx: 0, hitT: 0,
     // sky descent / ascent animations (no flash: the pilgrim falls from / rises to the sky)
     descending: false, descT: 0, descGround: 0,
-    ascending: false, ascT: 0, ascBase: 0, ascGround: 0,
+    ascending: false, ascT: 0, ascBase: 0, ascGround: 0, ascCam: null,
     dyingT: 0,
   };
   state.feetY = terrainAt(START.x, START.z);
@@ -229,7 +229,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     state.combatT = 99;
     state.attackCd = 0; state.attackT = 0; state.hitT = 0;
     state.shiftLock = false;
-    state.ascending = false; state.ascT = 0;
+    state.ascending = false; state.ascT = 0; state.ascCam = null;
     state.descending = true; state.descT = 0;
     state.wielding = false; applySwordVisibility();
     group.visible = true;
@@ -257,6 +257,9 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     if (state.shiftLock) setShiftLock(false);
     state.ascending = true; state.ascT = 0;
     state.ascBase = pos.y; state.ascGround = terrainAt(pos.x, pos.z);
+    // remember the ground-level follow-camera position: the camera stays on the land
+    // and watches the pilgrim rise into the sky until they vanish
+    state.ascCam = camera.position.clone();
     state.speed = 0; state.moving = false; state.running = false;
     state.attackT = 0; state.hitT = 0;
     keys.clear();
@@ -265,7 +268,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
   /** Immediately hide the pilgrim in god view (keeps downed/HP state intact). */
   function despawn() {
-    state.descending = false; state.ascending = false; state.ascT = 0; state.descT = 0;
+    state.descending = false; state.ascending = false; state.ascT = 0; state.descT = 0; state.ascCam = null;
     state.wielding = false; applySwordVisibility();
     group.visible = false;
   }
@@ -602,9 +605,14 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       pos.y = state.ascBase + k * k * 9.0;
       state.yaw += dt * 5.0;
       group.rotation.set(0, state.yaw, 0);
+      // the follow camera stays on the land and tilts up to watch the pilgrim fly away
+      if (state.ascCam) {
+        camera.position.copy(state.ascCam);
+        camera.lookAt(pos.x, pos.y + 0.65, pos.z);
+      }
       anim.update(dt);
       if (k >= 1) {
-        state.ascending = false; state.active = false; group.visible = false;
+        state.ascending = false; state.active = false; group.visible = false; state.ascCam = null;
         try { window.dispatchEvent(new CustomEvent('avatar-gone')); } catch (err) { /* ignore */ }
       }
       return;
@@ -616,11 +624,15 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       state.yaw = dampAngle(state.yaw, state.targetYaw, 4, dt);
       group.rotation.set(0, state.yaw, 0);
       state.feetY = state.descGround;
+      // camera follows the pilgrim down from the sky
+      state.camY = damp(state.camY, pos.y + CAM.lookH, 16, dt);
+      placeCamera(dt, false);
       anim.update(dt);
       if (k >= 1) {
         state.descending = false; state.grounded = true; state.vy = 0;
         pos.y = state.descGround; state.feetY = state.descGround;
         state.combatT = 99;
+        state.camY = pos.y + CAM.lookH;
         if (hasClip('Jump_Land')) anim.play('Jump_Land', { fade: 0.06, loop: false, clampEnd: true, restart: true });
         else anim.play('Idle', { fade: 0.1, loop: true, restart: true });
         try { window.dispatchEvent(new CustomEvent('avatar-landed')); } catch (err) { /* ignore */ }

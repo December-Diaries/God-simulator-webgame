@@ -605,8 +605,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   06:21 (`DAWN_TOD`); the old golden-hour look is `?tod=16.81`.
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
   god view ↔ walking; in god view the pilgrim is **despawned**, and entering avatar mode
-  drops them from the sky (fall animation, no screen flash) at the idol or their last
-  spot; returning to god view makes them rise into the sky and vanish. `WASD`
+  drops them from the sky (fall animation, no screen flash; the follow camera falls with
+  them) at the idol or their last spot; returning to god view makes them rise into the
+  sky and vanish while the follow camera stays on the ground watching them go — only once
+  they have vanished does the god camera take over. `WASD`
   camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**, **`1` draws/sheathes the
   sword** (the knight's own `1H_Sword`, unlocked at Tier VI with Wild Animals, hidden
   while sheathed), **left-click sword** (works while running and while right-drag orbits
