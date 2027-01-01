@@ -632,7 +632,11 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     // hurt by a wild animal: let the main loop's flee branch run instead of following
     if (g.fleeT > 0) { g.chasingOwner = false; return; }
     const owner = ownerOfPet(g);
+    const ownerDead = !!(owner && owner.debug && owner.debug.dead);
     const anchor = owner && owner.pos ? owner.pos : g.home;
+    // a pet whose owner has died keeps watch by their grave (owner.pos is the grave spot),
+    // checking in far more often and never giving up the valley for lack of a shed
+    const checkInGap = () => (ownerDead ? 7 + Math.random() * 8 : 24 + Math.random() * 30);
 
     // ---- just greeted by the pilgrim: stand, face them and call for a moment ----
     if (g.reactT > 0) {
@@ -686,13 +690,13 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     }
     g.atFire = false; g.bedT = 0;
 
-    if (g.ownerId && !g.hasShed) {
+    if (g.ownerId && !g.hasShed && !ownerDead) {
       g.homelessT = (g.homelessT || 0) + dt;
       if (g.homelessT >= (g.leaveAfter || 600)) {
         startLeaving(g);
         return;
       }
-    } else if (g.ownerId && g.hasShed) {
+    } else if (g.ownerId && (g.hasShed || ownerDead)) {
       g.homelessT = 0;
     }
     if (!owner) { g.visit = null; return; } // strays with no fire to go to simply potter about
@@ -739,7 +743,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       if (g.checkIn > 0) {
         if (time >= g.checkIn) {
           g.checkIn = 0;
-          g.checkInIn = 24 + Math.random() * 30;
+          g.checkInIn = checkInGap();
         } else {
           const dx = g.pos.x - anchor.x, dz = g.pos.z - anchor.z;
           const d = Math.hypot(dx, dz) || 1e-3;
@@ -760,7 +764,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       } else {
         g.checkInIn = (Number.isFinite(g.checkInIn) ? g.checkInIn : 16) - dt;
         if (g.checkInIn <= 0) {
-          g.checkIn = time + 4.5 + Math.random() * 4.0;
+          g.checkIn = time + (ownerDead ? 5.5 + Math.random() * 4.0 : 4.5 + Math.random() * 4.0);
           g.chasingOwner = true;
           return;
         }

@@ -189,13 +189,15 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     autoPreachIn: 52, sincePreach: 0,
     hasJumpIdle: gltf.animations.some((c) => c.name === 'Jump_Idle'),
     fleeT: 0, fleeFrom: null,
-    hp: 60, maxHp: 60, hpT: 0, dead: false,
+    hp: 60, maxHp: 60, hpT: 0, dead: false, deadAt: 0, graveBuilt: false,
   };
   pos.set(start.x, world.groundHeight(start.x, start.z) - 0.015, start.z);
   group.rotation.y = y0;
   mark.visible = asFollower;
   anim.play('Idle', { fade: 0 });
   S.lastCheck.x = pos.x; S.lastCheck.z = pos.z;
+  // collision circle (shared with the avatar): grows over the fallen body, shrinks for the grave
+  const blocker = { x: pos.x, z: pos.z, r: 0.3 };
 
   let blockers = [];
   let onEvent = null;
@@ -236,6 +238,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     S.state = 'act'; S.task = null; S.path = null; S.praying = false; S.preaching = false;
     S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
     S.held = false; S.falling = false; S.vy = 0; S.wading = null;
+    S.deadAt = S.env && Number.isFinite(S.env.elapsed) ? S.env.elapsed : 0;
+    S.graveBuilt = false;
+    blocker.r = 0.72;
     root.visible = true;
     anim.play('Death_A', { fade: 0.12, loop: false, clampEnd: true, restart: true, timeScale: 1.05 });
     nameTag.visible = false; mark.visible = false; favStar.visible = false; carryMesh.visible = false;
@@ -669,6 +674,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   // ---------------- frame ----------------
   function update(dt, time, env) {
     if (!(dt > 0)) dt = 0.0001;
+    blocker.x = pos.x; blocker.z = pos.z;
     if (S.dead) { anim.update(dt); return; }
     S.env = env;
     const wx = env.wx;
@@ -825,7 +831,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
 
   // ---------------- public API ----------------
   return {
-    group, root, anim, pos, mark,
+    group, root, anim, pos, mark, blocker,
+    get r() { return blocker.r; },
     get yaw() { return S.yaw; },
     get state() { return S.state; },
     get task() { return S.task; },
@@ -999,19 +1006,25 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.hp = clamp(Number.isFinite(Number(d.hp)) ? Number(d.hp) : 60, 0, 60);
       S.hpT = 99;
       S.dead = !!d.dead;
+      S.deadAt = Number.isFinite(Number(d.deadAt)) ? Number(d.deadAt) : 0;
+      S.graveBuilt = !!d.graveBuilt;
       if (S.dead) {
         S.hp = 0; S.isFollower = false; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
         S.state = 'act';
         mark.visible = false; carryMesh.visible = false; nameTag.visible = false; favStar.visible = false;
         root.visible = true;
+        group.visible = !S.graveBuilt;
         let dx0 = Number.isFinite(d.x) ? d.x : start.x, dz0 = Number.isFinite(d.z) ? d.z : start.z;
         pos.set(dx0, world.groundHeight(dx0, dz0) - 0.015, dz0);
         S.yaw = S.targetYaw = Math.atan2(-dx0, -dz0);
         group.rotation.set(0, S.yaw, 0);
+        blocker.r = S.graveBuilt ? 0.36 : 0.72;
+        blocker.x = dx0; blocker.z = dz0;
         anim.play('Death_A', { fade: 0, loop: false, clampEnd: true, restart: true });
         S.activity = 'slain';
         return;
       }
+      blocker.r = 0.3;
       mark.visible = S.isFollower;
       carryMesh.visible = false;
       root.visible = true;

@@ -18,6 +18,7 @@ import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, ABILITY_KEYS, WEATHER_ORD
 import { loadWilds, WILDS, WILD_ORDER } from './wild.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
+import { createGrave } from './graves.js';
 import { createGrab } from './grab.js';
 import { readStore, saveSlot, deleteSlot, renameSlot, setActiveSlot, cleanName, storageAvailable, SLOT_COUNT } from './save.js';
 import { Soundscape } from './audio.js';
@@ -135,6 +136,9 @@ const wildCostEl = document.getElementById('wild-cost');
 const avatarHpEl = document.getElementById('avatar-hp');
 const avatarHpFillEl = document.getElementById('avatar-hp-fill');
 const avatarHpNumEl = document.getElementById('avatar-hp-num');
+const spawnMenuEl = document.getElementById('spawn-menu');
+const spawnIdolBtn = document.getElementById('spawn-idol');
+const spawnPrevBtn = document.getElementById('spawn-prev');
 const faithBoxEl = document.getElementById('faith-card');
 const faithPanelEl = document.getElementById('faith-panel');
 const faithCloseEl = document.getElementById('faith-close');
@@ -327,6 +331,8 @@ async function boot() {
       // (no cue — music only)
     } else if (name === 'tenant') {
       queueToast('A newcomer arrives', `${data.npc.name}, a ${data.npc.role}, rents ${data.landlord ? data.landlord.name + "'s" : 'a'} new cottage`, 'A new home in the village — rent is paid each morning.');
+    } else if (name === 'settler') {
+      flashPreach(`${data.npc.name} the ${data.npc.role} moves into the vacant cottage and starts anew`, false);
     }
   };
 
@@ -358,66 +364,186 @@ async function boot() {
   const sound = new Soundscape();
   let muted = false;
 
-  // the player's golden pilgrim (the god's own avatar body; hidden during the story)
+  // the player's golden pilgrim (the god's own avatar body; despawned in god view)
   const avatar = await loadAvatar({ world, scene, camera, dom: stage, idolField: idol.collision, others: () => [follower, ...npcs.blockers, ...cattle.blockerList, ...wilds.blockerList] });
   follower.setBlockers([avatar.blocker, ...npcs.blockers]);
-  avatar.group.visible = !WANT_CUTSCENE;
+  avatar.despawn();
+  avatar.group.visible = false;
 
-  // ---- the pilgrim's sword, hit points, defeat and summoning ----
+  // ---- the pilgrim's sword, hit points, defeat, sky descent/ascent & spawn choice ----
   const AVATAR_SUMMON_COST = 30;   // Faith Points to summon the pilgrim at once
   const AVATAR_FREE_AFTER = 480;   // one full game day (480 s) before the summon is free
+  const AVATAR_START = { x: 2.25, z: 8.7 };
   let avatarFreeAt = 0;            // sim.time when the free summon becomes available
+  let avatarLastPos = { x: AVATAR_START.x, z: AVATAR_START.z };
+  let spawnMenuOpen = false;
   const avatarHudCache = { pct: -1, modeLabel: '', modeTitle: '', hpShown: null };
   const fmtClock = (sec) => {
     const t = Math.max(0, Math.ceil(sec));
     return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   };
+  function closeSpawnMenu() {
+    if (!spawnMenuOpen) return;
+    spawnMenuOpen = false;
+    if (spawnMenuEl) { spawnMenuEl.classList.remove('on'); spawnMenuEl.setAttribute('aria-hidden', 'true'); }
+  }
+  function updateSpawnMenu() {
+    if (!spawnMenuEl) return;
+    spawnMenuEl.classList.toggle('on', spawnMenuOpen);
+    spawnMenuEl.setAttribute('aria-hidden', spawnMenuOpen ? 'false' : 'true');
+    if (spawnPrevBtn) {
+      const nearIdol = Math.hypot(avatarLastPos.x - AVATAR_START.x, avatarLastPos.z - AVATAR_START.z) < 0.8;
+      spawnPrevBtn.disabled = nearIdol;
+      spawnPrevBtn.title = nearIdol ? 'Last spot (same as the idol right now)' : `Descend at your last spot (${avatarLastPos.x.toFixed(0)}, ${avatarLastPos.z.toFixed(0)})`;
+    }
+  }
+  function avatarCanSummonNow() {
+    return sim.time >= avatarFreeAt || faith.state.points >= AVATAR_SUMMON_COST;
+  }
+  /** Mode pill / Tab in god view: pick where the pilgrim descends (idol or last spot). */
+  function requestSpawnMenu() {
+    if (sim.cutsceneActive || mode === 'avatar') return;
+    if (spawnMenuOpen) { closeSpawnMenu(); return; }
+    if (avatar.downed && !avatarCanSummonNow()) {
+      flashPreach(`The pilgrim can be summoned for ${AVATAR_SUMMON_COST} Faith Points — or returns free in ${fmtClock(avatarFreeAt - sim.time)} (you have ${Math.floor(faith.state.points)})`, true);
+      return;
+    }
+    spawnMenuOpen = true;
+    updateSpawnMenu();
+  }
+  /** Drop the pilgrim from the sky at the idol or at the last spot they stood. */
+  function spawnAvatar(where = 'idol') {
+    closeSpawnMenu();
+    if (sim.cutsceneActive || mode === 'avatar') return false;
+    if (avatar.downed) {
+      const free = sim.time >= avatarFreeAt;
+      if (!free && faith.state.points < AVATAR_SUMMON_COST) {
+        flashPreach(`The pilgrim can be summoned for ${AVATAR_SUMMON_COST} Faith Points — or returns free in ${fmtClock(avatarFreeAt - sim.time)} (you have ${Math.floor(faith.state.points)})`, true);
+        return false;
+      }
+      if (!free) {
+        faith.state.points = Math.max(0, faith.state.points - AVATAR_SUMMON_COST);
+        faith.state.lastSpend = 0.9;
+        flashPreach(`Pilgrim summoned for ${AVATAR_SUMMON_COST} Faith Points`, false);
+      } else {
+        flashPreach('The pilgrim returns from the sky, rested and whole', false);
+      }
+      avatarFreeAt = 0;
+    }
+    const base = where === 'prev' ? avatarLastPos : AVATAR_START;
+    const spot = resolveSpawn(base.x, base.z, 'animal', 'cat') || resolveSpawn(AVATAR_START.x, AVATAR_START.z, 'animal', 'cat') || AVATAR_START;
+    const yaw = Math.atan2(-spot.x, -spot.z);
+    avatar.setSword(faith.isUnlocked('wild'));
+    avatar.spawnFromSky(spot.x, spot.z, yaw);
+    setMode('avatar', { fromSpawn: true, flash: false });
+    updatePowersHud();
+    return true;
+  }
+  /** Backwards-compatible helper: summon at a chosen place (default the idol). */
+  function summonAvatar(where = 'idol') { return spawnAvatar(where); }
+  if (spawnIdolBtn) spawnIdolBtn.addEventListener('click', () => { spawnAvatar('idol'); });
+  if (spawnPrevBtn) spawnPrevBtn.addEventListener('click', () => { spawnAvatar('prev'); });
+  updateSpawnMenu();
+
   window.addEventListener('avatar-down', () => {
+    avatarLastPos = { x: avatar.pos.x, z: avatar.pos.z };
     if (mode === 'avatar') setMode('god', { flash: false });
     avatarFreeAt = sim.time + AVATAR_FREE_AFTER;
     flashPreach(`The pilgrim has fallen! Summon them again for ${AVATAR_SUMMON_COST} Faith Points — or wait a day for free`, true);
     updatePowersHud();
   });
-  /** Summon the fallen pilgrim: costs Faith Points, or free once the day cooldown is up. */
-  function summonAvatar() {
-    if (!avatar.downed) return false;
-    const free = sim.time >= avatarFreeAt;
-    if (!free && faith.state.points < AVATAR_SUMMON_COST) {
-      flashPreach(`The pilgrim can be summoned for ${AVATAR_SUMMON_COST} Faith Points — or returns free in ${fmtClock(avatarFreeAt - sim.time)} (you have ${Math.floor(faith.state.points)})`, true);
-      return false;
+  window.addEventListener('avatar-sword', (e) => {
+    const on = !!(e.detail && e.detail.wielding);
+    flashPreach(on ? 'Sword drawn — left-click to swing' : 'Sword sheathed — fighting bare-handed', false);
+  });
+  window.addEventListener('avatar-landed', () => {
+    if (mode === 'avatar') updatePowersHud();
+  });
+
+  // ---- graves: after one game day a fallen villager's body vanishes and a named grave takes its place ----
+  const GRAVE_AFTER = 480;
+  const graves = new Map();
+  function clearGraves() {
+    for (const [, g] of graves) scene.remove(g.group);
+    graves.clear();
+    for (const arr of [world.obstacles, world.walkObstacles]) {
+      if (!arr) continue;
+      for (let i = arr.length - 1; i >= 0; i--) if (arr[i] && arr[i].grave) arr.splice(i, 1);
     }
-    if (!free) {
-      faith.state.points = Math.max(0, faith.state.points - AVATAR_SUMMON_COST);
-      faith.state.lastSpend = 0.9;
-      flashPreach(`Pilgrim summoned for ${AVATAR_SUMMON_COST} Faith Points`, false);
-    } else {
-      flashPreach('The pilgrim returns, rested and whole', false);
+  }
+  function buildGraveFor(key, obj, name) {
+    if (graves.has(key)) return;
+    const x = obj.pos.x, z = obj.pos.z;
+    const yaw = Math.atan2(VILLAGE.green.x - x, VILLAGE.green.z - z);
+    const g = createGrave({ name, x, z, yaw, groundY: world.groundHeight(x, z) });
+    scene.add(g.group);
+    graves.set(key, { group: g.group, x, z, name });
+    if (obj.group) obj.group.visible = false;
+    const d = obj.debug || {};
+    d.graveBuilt = true;
+    if (obj.blocker) obj.blocker.r = 0.36;
+    const obs = { x, z, r: 0.34, prop: true, grave: true };
+    world.obstacles.push(obs);
+    if (world.walkObstacles) world.walkObstacles.push(obs);
+  }
+  function updateGraves() {
+    for (const n of npcs.npcs) {
+      if (!n.isDead) continue;
+      const d = n.debug;
+      if (!d.deadAt) d.deadAt = sim.time;
+      const key = 'npc:' + n.id;
+      if (graves.has(key)) continue;
+      if (d.graveBuilt || sim.time >= d.deadAt + GRAVE_AFTER) {
+        buildGraveFor(key, n, n.name);
+        flashPreach(`A grave now marks where ${n.name} fell`, false);
+      }
     }
-    avatarFreeAt = 0;
-    avatar.summon(2.25, 8.7, Math.atan2(-2.25, -8.7));
-    if (faith.isUnlocked('wild')) avatar.setSword(true);
-    setMode('avatar', { flash: false });
-    updatePowersHud();
-    return true;
+    if (follower.isDead) {
+      const d = follower.debug;
+      if (!d.deadAt) d.deadAt = sim.time;
+      if (!graves.has('first') && (d.graveBuilt || sim.time >= d.deadAt + GRAVE_AFTER)) {
+        buildGraveFor('first', follower, 'Mira');
+        flashPreach('A grave now marks where Mira fell', false);
+      }
+    }
+  }
+  function rebuildGraves() {
+    clearGraves();
+    updateGraves();
   }
 
-  // Left-click in avatar mode swings the sword (once Tier VI / Wild Animals is unlocked).
-  let lastNoSwordMsg = 0;
-  stage.addEventListener('pointerdown', (e) => {
+  // Left-click in avatar mode swings the sword once it is drawn with key 1. mousedown covers
+  // ordinary clicks; while the right mouse button is held for camera orbit, Chromium delivers
+  // the chorded left press as a `click` with buttons&2 (no mousedown), so handle that too.
+  let lastNoSwordMsg = 0, lastBareMsg = 0, lastSwordDownAt = -1e9;
+  function attemptSwordClick(e) {
     if (mode !== 'avatar' || sim.cutsceneActive || !hud.classList.contains('visible')) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (e.target !== renderer.domElement) return; // clicks on HUD buttons/dropdowns are not swings
-    if (avatar.downed) return;
+    if (avatar.downed || avatar.descending || avatar.ascending) return;
+    const locked = !!document.pointerLockElement && (document.pointerLockElement === renderer.domElement || renderer.domElement.contains(document.pointerLockElement));
+    const onCanvas = e && (e.target === renderer.domElement || e.target === stage || (renderer.domElement.contains && renderer.domElement.contains(e.target)));
+    if (!locked && !onCanvas) return; // clicks on HUD buttons/dropdowns are not swings
+    const now = performance.now();
     if (!faith.isUnlocked('wild')) {
-      const now = performance.now();
-      if (now - lastNoSwordMsg > 2500) {
-        lastNoSwordMsg = now;
-        flashPreach('The pilgrim has no sword yet — Wild Animals (Tier VI, Faith 125) unlocks it', true);
-      }
+      if (now - lastNoSwordMsg > 2500) { lastNoSwordMsg = now; flashPreach('The pilgrim has no sword yet — Wild Animals (Tier VI, Faith 125) unlocks it', true); }
+      return;
+    }
+    if (!avatar.wielding) {
+      if (now - lastBareMsg > 1800) { lastBareMsg = now; flashPreach('Press 1 to draw your sword', false); }
       return;
     }
     avatar.tryAttack();
+  }
+  stage.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    lastSwordDownAt = performance.now();
+    attemptSwordClick(e);
   });
+  stage.addEventListener('click', (e) => {
+    if (e.button !== 0) return;
+    // chorded left click while right-button orbit is held arrives as click with buttons&2
+    if (e.buttons & 2) { if (performance.now() - lastSwordDownAt > 60) attemptSwordClick(e); }
+  });
+  stage.addEventListener('contextmenu', (e) => { if (mode === 'avatar') e.preventDefault(); });
   window.addEventListener('avatar-swing', (e) => {
     if (mode !== 'avatar' || !e.detail) return;
     handleSwordSwing(e.detail);
@@ -436,6 +562,17 @@ async function boot() {
     };
     const now = performance.now();
     let hitAny = false;
+    // villagers (and Mira) who see the god's avatar cut a villager or cattle lose trust in the god
+    const witnessSuffix = (x0, z0, excludeNpc = null, excludeMira = false) => {
+      let n = npcs.witnessCruelty(x0, z0, 11, 6, excludeNpc);
+      if (!excludeMira && follower.isFollower && !follower.isDead && follower.group && follower.group.visible !== false &&
+          !(follower.debug.act && (follower.debug.act.type === 'sleep' || follower.debug.act.type === 'shelter')) &&
+          Math.hypot(follower.pos.x - x0, follower.pos.z - z0) <= 11) {
+        follower.debug.devotion = clamp(follower.debug.devotion - 0.035, 0, 1);
+        n++;
+      }
+      return n ? ` — ${n} onlooker${n > 1 ? 's' : ''} saw it and lose${n > 1 ? '' : 's'} trust in you` : '';
+    };
     // --- wild animals ---
     const wEnv = { avatar: mode === 'avatar' && !avatar.downed ? avatar : null, villageCenter: { x: VILLAGE.green.x, z: VILLAGE.green.z } };
     for (const g of wilds.wilds.slice()) {
@@ -462,8 +599,9 @@ async function boot() {
       hitAny = true;
       if (selected && selected.isAnimal && !cattle.goats.includes(selected) && !wilds.wilds.includes(selected)) deselect();
       const nm = res.info.ownerName ? res.info.name : `the ${res.info.name}`;
-      if (res.killed) flashPreach(`Your sword cuts down ${nm}!`, false);
-      else flashPreach(`You wound ${nm} — it bolts away in terror`, false);
+      const seen = witnessSuffix(g.pos.x, g.pos.z, null, false);
+      if (res.killed) flashPreach(`Your sword cuts down ${nm}!${seen}`, false);
+      else flashPreach(`You wound ${nm} — it bolts away in terror${seen}`, false);
     }
     // --- villagers & Mira ---
     for (const p of [follower, ...npcs.npcs]) {
@@ -475,15 +613,16 @@ async function boot() {
       const res = p.hitBySword ? p.hitBySword(x, z) : null;
       if (!res || !res.hit) continue;
       hitAny = true;
+      const seen = witnessSuffix(p.pos.x, p.pos.z, p === follower ? null : p, p === follower);
       if (res.killed) {
         if (selected === p) deselect();
         const nm = p === follower ? 'Mira' : p.name;
-        flashPreach(`You have slain ${nm}!${p === follower ? ' The first follower is gone.' : ` ${nm} will not be getting up again.`}`, true);
+        flashPreach(`You have slain ${nm}!${p === follower ? ' The first follower is gone.' : ` ${nm} will not be getting up again.`}${seen}`, true);
         updatePowersHud();
       } else if (p === follower) {
-        flashPreach('You strike Mira — she reels back, her devotion shaken, and flees', true);
+        flashPreach(`You strike Mira — she reels back, her devotion shaken, and flees${seen}`, true);
       } else {
-        flashPreach(`You strike ${p.name} — trust shaken, they reel back and flee`, true);
+        flashPreach(`You strike ${p.name} — trust shaken, they reel back and flee${seen}`, true);
       }
     }
     if (hitAny && powersEl) {
@@ -552,7 +691,8 @@ async function boot() {
     sim.tod = ((GAME_START_TOD % 24) + 24) % 24;
     sim.introActive = false;
     rig.enabled = mode !== 'avatar';
-    avatar.group.visible = true;
+    avatar.despawn();
+    avatar.group.visible = false;
     hudWanted = !NO_HUD && (!SHOT || params.has('hud'));
     if (hudWanted) {
       hud.classList.add('visible');
@@ -890,7 +1030,7 @@ async function boot() {
   // other mouse button is left alone so right-drag still orbits (and middle-drag pans) the
   // camera while the ghost ring keeps following the pointer. Only Esc cancels placement.
   stage.addEventListener('pointerdown', (e) => {
-    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); if (weatherMenuOpen) closeWeatherMenu(); if (wildMenuOpen) closeWildMenu(); if (faithPanelOpen) setFaithPanel(false); return; }
+    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); if (weatherMenuOpen) closeWeatherMenu(); if (wildMenuOpen) closeWildMenu(); if (faithPanelOpen) setFaithPanel(false); if (spawnMenuOpen) closeSpawnMenu(); return; }
     if (e.pointerType === 'mouse' && e.button !== 0) return; // right/middle: camera orbit/pan keeps working
     e.stopPropagation();
     e.preventDefault();
@@ -1960,7 +2100,7 @@ async function boot() {
   let hintTimer = 0;
   const HINTS = {
     god: 'WASD roam · drag pan · right-drag orbit · click a follower · drag to lift · ‹ › switch · F locate',
-    avatar: 'WASD to walk · Shift to run · Q shift-lock · LMB sword · Space to leap · E greet / pet · right-drag to look',
+    avatar: 'WASD to walk · Shift to run · Q shift-lock · 1 sword · LMB swing · Space to leap · E greet / pet · right-drag to look',
   };
   window.addEventListener('avatar-shiftlock', (e) => {
     const on = !!(e.detail && e.detail.on);
@@ -1973,10 +2113,15 @@ async function boot() {
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => hintEl.classList.add('faded'), ms);
   }
-  function setMode(next, { silent = false, flash = true } = {}) {
+  function setMode(next, { silent = false, flash = true, fromSpawn = false } = {}) {
     if (sim.cutsceneActive) return;
     next = next === 'avatar' ? 'avatar' : 'god';
-    if (next === 'avatar' && avatar.downed) { summonAvatar(); return; }
+    // Direct calls (tests / cutscene / params) drop the pilgrim from the sky if they are not out yet.
+    if (next === 'avatar' && !fromSpawn && (avatar.downed || !avatar.group.visible || avatar.ascending)) {
+      const where = avatar.downed ? 'idol' : 'prev';
+      spawnAvatar(where);
+      return;
+    }
     if (next === mode) return;
     mode = next;
     const onFoot = mode === 'avatar';
@@ -1985,9 +2130,14 @@ async function boot() {
       if (grab.busy) grab.cancel();
       deselect();
     }
+    closeSpawnMenu();
     rig.enabled = !onFoot;
     avatar.setActive(onFoot);
-    if (!onFoot) rig.update(0);
+    if (!onFoot) {
+      // rise back into the sky and vanish (no screen flash)
+      if (avatar.group.visible && !avatar.downed && !avatar.ascending) avatar.beginAscend();
+      rig.update(0);
+    }
     if (modeBtn) {
       modeBtn.classList.toggle('avatar', onFoot);
       modeBtn.setAttribute('aria-label', onFoot ? 'Return to the god view' : 'Walk the meadow as the pilgrim');
@@ -1996,9 +2146,6 @@ async function boot() {
     if (modeLabel) modeLabel.textContent = onFoot ? 'Return to the sky' : 'Walk the meadow';
     if (hintText) hintText.textContent = HINTS[mode];
     if (hud.classList.contains('visible')) refreshHint(onFoot ? 12000 : 9000);
-    if (flash && flashEl) {
-      flashEl.classList.remove('on'); void flashEl.offsetWidth; flashEl.classList.add('on');
-    }
   }
 
   window.addEventListener('keydown', (e) => {
@@ -2007,7 +2154,7 @@ async function boot() {
     if (!veil.classList.contains('hidden')) return;
     if (e.key === 'Tab') {
       e.preventDefault();
-      setMode(mode === 'god' ? 'avatar' : 'god');
+      if (mode === 'avatar') setMode('god'); else requestSpawnMenu();
       return;
     }
     if (e.code === 'KeyE' && grab.dragging) {
@@ -2026,6 +2173,7 @@ async function boot() {
       return;
     }
     if (e.code === 'Escape') {
+      if (spawnMenuOpen) { closeSpawnMenu(); return; }
       if (placing) { cancelPlacement(); return; }
       if (animalMenuOpen) { closeAnimalMenu(); return; }
       if (weatherMenuOpen) { closeWeatherMenu(); return; }
@@ -2034,11 +2182,20 @@ async function boot() {
       if (!grab.busy) deselect();
       return;
     }
+    if (mode === 'avatar') {
+      if (e.code === 'Digit1') {
+        e.preventDefault();
+        if (!faith.isUnlocked('wild')) { flashPreach('The sword unlocks with Wild Animals (Tier VI, Faith 125)', true); return; }
+        avatar.toggleSword();
+        return;
+      }
+      return; // ability hotkeys belong to god view
+    }
     const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'].indexOf(e.code);
     if (idx >= 0) { e.preventDefault(); uiAbilityClick(ABILITY_ORDER[idx]); }
   });
   if (modeBtn) modeBtn.addEventListener('click', () => {
-    setMode(mode === 'god' ? 'avatar' : 'god');
+    if (mode === 'avatar') setMode('god'); else requestSpawnMenu();
     modeBtn.blur();
   });
   soundBtn.addEventListener('click', () => {
@@ -2745,8 +2902,11 @@ async function boot() {
 
     // ---- the follower's small life ----
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
-    const followerBlock = (follower.held || follower.falling) ? null : { x: follower.pos.x, z: follower.pos.z, r: 0.26, person: true };
+    const followerBlock = (follower.held || follower.falling) ? null : { x: follower.pos.x, z: follower.pos.z, r: follower.blocker ? follower.blocker.r : 0.26, person: true };
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
+    if (mode === 'avatar' && !avatar.downed && !avatar.descending && avatar.group.visible) {
+      avatarLastPos = { x: avatar.pos.x, z: avatar.pos.z };
+    }
     const npcEnv = {
       wx, night: daytime.night, homestead, cattle, npcs, village, faith,
       tod: sim.tod, elapsed: sim.time,
@@ -2762,14 +2922,15 @@ async function boot() {
     // the herd keeps clear of people (unless one is being carried by the god) and of logs
     const avoid = [aBlock];
     if (followerBlock) avoid.push(followerBlock);
-    for (const b of npcs.blockers) avoid.push({ x: b.x, z: b.z, r: 0.26, person: true });
+    for (const b of npcs.blockers) avoid.push({ x: b.x, z: b.z, r: b.r || 0.26, person: true });
     for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
     cattle.update(dt, sim.time, avoid, { night: daytime.night, rain: wx.rain, storm: wx.storm });
     wilds.update(dt, sim.time, {
       people: [follower, ...npcs.npcs], cattle, onStrike: onWildStrike,
-      avatar: (mode === 'avatar' && !avatar.downed && avatar.hp > 0) ? avatar : null,
+      avatar: (mode === 'avatar' && !avatar.downed && !avatar.descending && avatar.hp > 0 && avatar.group.visible) ? avatar : null,
       villageCenter: { x: VILLAGE.green.x, z: VILLAGE.green.z },
     });
+    updateGraves();
     if (selected && selected.isWild && !wilds.wilds.includes(selected)) deselect();
 
     // ---- faith: from the follower's devotion → tiers (permanent unlocks) → faith points ----
@@ -3022,8 +3183,8 @@ async function boot() {
       tod: sim.tod,
       weather: { weather: weather.state.weather, timeLeft: weather.state.timeLeft },
       faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
-      avatar: { hp: Math.round(avatar.hp), downed: avatar.downed, freeAt: avatar.downed ? avatarFreeAt : null },
-      follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower, favourite: follower.favourite, reputation: follower.reputation, hp: Math.round(follower.hp), dead: follower.isDead },
+      avatar: { hp: Math.round(avatar.hp), downed: avatar.downed, freeAt: avatar.downed ? avatarFreeAt : null, wielding: avatar.wielding, lastX: +avatarLastPos.x.toFixed(2), lastZ: +avatarLastPos.z.toFixed(2) },
+      follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower, favourite: follower.favourite, reputation: follower.reputation, hp: Math.round(follower.hp), dead: follower.isDead, deadAt: Number(follower.debug.deadAt) || 0, graveBuilt: !!follower.debug.graveBuilt },
       homestead: { delivered: homestead.delivered, built: homestead.built },
       goats: cattle.snapshot(),
       logs: homestead.snapshotLogs(),
@@ -3057,10 +3218,14 @@ async function boot() {
     faith.restore(s.faith);
     // avatar vitals, defeat & free-summon timer
     const avSaved = s.avatar || {};
-    avatar.restoreVitals({ hp: avSaved.hp, downed: !!avSaved.downed });
-    avatarFreeAt = avSaved.downed ? (Number.isFinite(Number(avSaved.freeAt)) ? Number(avSaved.freeAt) : sim.time + AVATAR_FREE_AFTER) : 0;
-    if (avSaved.downed && mode === 'avatar') setMode('god', { silent: true, flash: false });
     avatar.setSword(faith.isUnlocked('wild'));
+    avatar.restoreVitals({ hp: avSaved.hp, downed: !!avSaved.downed, wielding: !!avSaved.wielding });
+    avatarFreeAt = avSaved.downed ? (Number.isFinite(Number(avSaved.freeAt)) ? Number(avSaved.freeAt) : sim.time + AVATAR_FREE_AFTER) : 0;
+    avatarLastPos = {
+      x: Number.isFinite(Number(avSaved.lastX)) ? Number(avSaved.lastX) : (Number.isFinite(Number(avSaved.x)) ? Number(avSaved.x) : AVATAR_START.x),
+      z: Number.isFinite(Number(avSaved.lastZ)) ? Number(avSaved.lastZ) : (Number.isFinite(Number(avSaved.z)) ? Number(avSaved.z) : AVATAR_START.z),
+    };
+    if (mode === 'avatar') setMode('god', { silent: true, flash: false });
     animalMenuOpen = false;
     weatherMenuOpen = false;
     selectedAnimal = (s.animal && ANIMALS[s.animal]) ? s.animal : 'goat';
@@ -3099,8 +3264,11 @@ async function boot() {
     if (Array.isArray(s.huts)) {
       for (let i = 0; i < village.huts.length; i++) village.huts[i].setWood(Number.isFinite(s.huts[i]) ? s.huts[i] : 2);
     }
-    // the pilgrim waits at the foot of the stepping-stone path, in god view
-    avatar.place(2.25, 8.7);
+    // the pilgrim is despawned in god view until dropped from the sky
+    avatar.despawn();
+    avatar.group.visible = false;
+    updateSpawnMenu();
+    rebuildGraves();
   }
 
   /** Write the current valley into the active slot. */
@@ -3131,7 +3299,12 @@ async function boot() {
     if (pauseScreenEl) { pauseScreenEl.hidden = true; pauseScreenEl.classList.remove('on'); }
     activeSlot = slot; playerName = cleanName(name) || 'Keeper';
     avatarFreeAt = 0;
-    if (avatar.downed || avatar.hp < avatar.maxHp) avatar.restoreVitals({ hp: avatar.maxHp, downed: false });
+    avatarLastPos = { x: AVATAR_START.x, z: AVATAR_START.z };
+    avatar.setSword(false);
+    avatar.restoreVitals({ hp: avatar.maxHp, downed: false, wielding: false });
+    avatar.despawn();
+    clearGraves();
+    closeSpawnMenu();
     sound.start();
     if (canStore) setActiveSlot(slot);
     veil.classList.add('hidden');
@@ -3179,7 +3352,7 @@ async function boot() {
     if (cutskipEl) cutskipEl.classList.remove('on');
     npcs.setVisible(true);
     follower.group.visible = true;
-    avatar.group.visible = true;
+    avatar.group.visible = false;
     applyState(rec.state);
     if (mode !== 'god') setMode('god', { silent: true, flash: false });
     rig.enabled = true;
@@ -3224,6 +3397,7 @@ async function boot() {
       closeAnimalMenu();
       closeWeatherMenu();
       closeWildMenu();
+      closeSpawnMenu();
       setFaithPanel(false);
       if (avatar && avatar.shiftLock) avatar.setShiftLock(false);
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();

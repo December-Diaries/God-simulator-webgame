@@ -100,13 +100,14 @@ move between devices) or a cloud backend without changing the slot model.
 
 | Input | God's-eye view | On foot (the pilgrim) |
 | --- | --- | --- |
-| `Tab` / mode pill | Walk the meadow | Return to the sky |
+| `Tab` / mode pill | Open the sky-drop menu — **drop the pilgrim at the idol** or at **their last spot** (no flash; the pilgrim falls from the sky). In god view the avatar is despawned entirely | Rise back into the sky and vanish — the avatar is despawned in god view |
 | `P` / pause button (top-right) | Pause / resume the valley — the pause screen also has **Resume**, **Save now** and **Return to menu** (`Esc` resumes) | same |
 | Locate (`F`, card / inspector crosshair) | Fly the god's eye to the follower / favourite / selected agent — the camera then **follows them** as they move until you press `WASD`/arrows or **left-drag** to pan the view (right-drag orbit and scroll/pinch zoom keep following) | — |
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop — clears low boulders and the campfire's **log benches** (a log's / stone's hit box is only as tall as the object itself, never more) |
-| Left-click (avatar) | — | **Sword swing** (unlocked at Tier VI with Wild Animals): a 1H slash hitting **every creature** in a ~120° arc, ~2.35 m in front — wild animals, livestock/pets, villagers and Mira. 0.45 s swing, 0.55 s between swings, 20 damage. Works normally and in shift-lock; clicks on HUD buttons/dropdowns never swing. Before Tier VI the sword is hidden and a hint explains the unlock |
+| `1` (avatar) | — | **Draw / sheathe the sword** (the sword unlocks at Tier VI with Wild Animals; the pilgrim starts bare-handed on every spawn). In god view `1`–`4` remain the ability hotkeys |
+| Left-click (avatar, sword drawn) | — | **Sword swing**: a 1H slash hitting **every creature** in a ~120° arc, ~2.35 m in front — wild animals, livestock/pets, villagers and Mira. 0.45 s swing, 0.55 s between swings, 20 damage. **You keep walking / sprinting at full speed while swinging**, and a left-click **also works while the right mouse button is held** to orbit the camera. With bare hands left-click only hints to press `1`. Before Tier VI the sword is hidden and a hint explains the unlock |
 | `Q` (avatar) | — | Toggle **shift-lock** (Roblox style): the cursor is **trapped in the middle of the screen** (Pointer Lock, a small centre reticle shows), and plain **mouse movement turns the camera and the pilgrim together** — just move the mouse left/right to rotate the view. The camera stays behind the pilgrim, `A`/`D` strafe, `W`/`S` walk forward/back, and `Q` or `Esc` releases the cursor and exits shift-lock (`Shift` remains sprint) |
 | Left-drag | Pan the focus point (ground follows the cursor) — or **press on a follower to lift them** / click the meadow to place spawns | — (left-drag no longer turns the camera on foot) |
 | Click any villager / creature | Open the inspector: villagers show mood and — once their heart is open — trust/faith, desires, purse & keeps. Followers get *Nudge to preach* (4 Faith Points); a revealed stranger with a steal desire gets *Nudge to steal* (6 Faith Points). Animals open the creature card (Doing verb, star, Affection for pets). Clicking a pet or villager then dragging lifts them | — |
@@ -120,8 +121,8 @@ move between devices) or a cloud backend without changing the slot model.
 | Right-drag (middle-drag also pans) | Orbit around the focus point | Orbit the follow camera around the pilgrim |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
 | `C` / `Home` | Glide back to the idol's home framing | — |
-| `1` … `4` / the round ability buttons | Spawn Resources · Spawn Animals · Weather (the chosen sky: Rain / Sunbeam / Storm, switched with the small arrow) · **Wild Animals** (Gray Wolf / Black / Brown / Grizzly / Cave Bear, unlocked at Tier VI, switched with the small arrow) — spend faith points | same |
-| Mode pill / `Tab` when the pilgrim has fallen | — | **Summon the pilgrim** — 30 Faith Points at once, or **free after one game day (480 s of unpaused play)**; while waiting the pill shows a countdown |
+| `1` … `4` / the round ability buttons | Spawn Resources · Spawn Animals · Weather (the chosen sky: Rain / Sunbeam / Storm, switched with the small arrow) · **Wild Animals** (Gray Wolf / Black / Brown / Grizzly / Cave Bear, unlocked at Tier VI, switched with the small arrow) — spend faith points | `1` toggles the sword; `2`–`4` do nothing on foot |
+| Mode pill / `Tab` when the pilgrim has fallen | — | Opens the sky-drop menu to **summon the pilgrim at the idol or at their last spot** — 30 Faith Points at once, or **free after one game day (480 s of unpaused play)**; while waiting short of points the pill shows a countdown and clicking flashes it |
 | Sound button | Mute / unmute the background music | same |
 | Save chip (top-right) | Save now into the active slot (autosave runs every 30 s too) | same |
 
@@ -394,9 +395,11 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   tier), the Faith Points bar with its live rate, the **Followers / ★ Favourites card**
   (tabs to browse either list with ‹ › and locate; a wish line under the bar), the five
   four ability buttons (Spawn Resources, Spawn Animals, Weather, Wild Animals) and the
-  current weather. In avatar mode a **Pilgrim health bar** sits above the bottom pill, and
-  when the pilgrim has fallen the pill becomes the summon button/countdown. The Faith card
-  itself is clickable — it opens **The Path of Faith** tier progression panel (see above). First-time tier crossings raise a centred banner (“Faith II ·
+  current weather. In avatar mode a **frosted translucent Pilgrim health bar** sits above
+  the message line, and when the pilgrim has fallen the pill becomes the summon
+  button/countdown. In god view the mode pill opens the **sky-drop menu** (idol / last
+  spot). The Faith card itself is clickable — it opens **The Path of Faith** tier
+  progression panel (see above). First-time tier crossings raise a centred banner (“Faith II ·
   Kindled Flame — Rain unlocked”).
 - **Guidance** — a soft line under the title nudges the first steps (raise a shelter → send
   cattle → watch Faith grow → try rain/sunbeam).
@@ -434,8 +437,8 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   slain.** They are **aggressive to villagers, Mira, livestock,
   pets and — only while you are in avatar mode — the pilgrim**: each prowls its territory
   until prey comes within its aggro radius (15–20 m), chases it down (Run / Attack clips),
-  and strikes. In **god mode** the pilgrim is an untouchable statue and wild animals ignore
-  the body, retargeting other prey. A struck villager or Mira plays `Hit_A`, loses trust
+  and strikes. In **god mode** the pilgrim is **despawned** and wild animals ignore the
+  body, retargeting other prey; switching back to avatar drops the pilgrim from the sky. A struck villager or Mira plays `Hit_A`, loses trust
   (−5) or devotion (−7%), then **turns and runs** (`Running_A`) for ~9–12 s while the
   beast gives chase. Livestock and pets lose one hit of condition per blow (chicken/duck
   1, goat/cat/dog 2, cow 3), bolt away from the attacker, and are **mauled** when their
@@ -456,22 +459,36 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   **villagers / Mira**: a struck villager loses 8 trust (Mira 10% devotion) and flees;
   villagers have 60 HP (3 sword blows) and recover 4 HP/s after 6 s out of danger. Killing
   a villager or Mira is permanent (they play `Death_A` and lie where they fell, removed
-  from Faith, favourites, shopkeeping and interactions; saves remember it). **The sword
-  itself collides with the world**: its hit box is taken each frame from the knight's
-  `1H_Sword` geometry bounding box (corners + samples along the blade), transformed into
-  avatar space, so the blade stops against trees, rocks and huts instead of clipping
-  through them.
+  from Faith, favourites, shopkeeping and interactions; saves remember it).
+  **Witnesses react**: when the avatar cuts a villager or cattle in front of other
+  villagers (within 11 m, awake and outside), those onlookers lose trust in the god
+  (−6 each; follower onlookers −3.5% devotion) — they know the avatar is the god's own.
+  **Dead bodies are solid**: the fallen body has a broad hit box (r 0.72) so the avatar
+  and herd cannot clip through it; it shrinks to the grave's footprint once buried.
+- **Graves, mourning pets & vacant homes** — one game day (480 s) after a villager or
+  Mira is slain, their body vanishes and a **procedural low-poly grave** appears in its
+  place: rounded mossy headstone, dirt mound, pebbles and wildflowers, with the dead
+  person's **name painted in ink on a little plaque** (both sides). Graves persist in
+  saves and are solid obstacles. A dead owner's **pets keep visiting the grave** — the
+  grave is where the owner last lay, so they check in there every 7–15 s (instead of
+  24–54 s) and never give up the valley for lack of a shed. The cottage of a dead
+  villager becomes **vacant**: once the 2-day newcomer cooldown is up (at most **one new
+  settler per 2 game days / 960 s**), a new settler from the newcomer/settler pool
+  (Rowan, Hazel, Wren, Hollis, Silas…) moves into that exact house as its new resident,
+  taking up a role and ordinary village life; settlers and the cooldown persist in saves.
 - **The pilgrim's health, defeat & summoning** — the avatar has **100 HP** shown as a
-  bar above the bottom pill in avatar mode (turns red at ≤30%). Wild bites/claws deal
+  frosted translucent bar above the bottom pill in avatar mode (turns red at ≤30%; it
+  sits clear of the hint/message line so messages never clip behind it). Wild bites/claws deal
   their species damage (10/15/18/22/28) after a ~0.42 s windup — **stepping out of reach
   during the windup dodges the blow** (the strike only lands if the target is still in
   range at impact). HP regenerates **2 HP/s after 6 s out of combat**. At 0 HP the
   pilgrim falls out of avatar mode into god view (`Death_A`); the mode pill becomes
   **Summon pilgrim · 30 FP** (or *Pilgrim returns in m:ss* when short of points, then
   *Summon pilgrim · free* once **480 s of unpaused play** have passed). Summoning costs
-  **30 Faith Points** (unless the day is up), puts the pilgrim back at the idol steps with
-  full HP and returns to avatar mode. HP, downed state and the free-summon timer persist
-  in saves.
+  **30 Faith Points** (unless the day is up), lets you choose **the idol or your last
+  spot** from the sky-drop menu, drops the pilgrim from the sky with full HP and returns
+  to avatar mode. HP, downed state, free-summon timer, last spot and selected sword
+  state persist in saves.
 
 - **Ownership** — whoever is within **sight range** (9 m) of the drop — the nearest of the
   villagers **or Mira** — claims a newly dropped animal; dropping it at someone's feet
@@ -587,11 +604,13 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   foliage tint, fireflies, night grade and crickets. The game's first morning starts at
   06:21 (`DAWN_TOD`); the old golden-hour look is `?tod=16.81`.
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
-  god view ↔ walking; `WASD` camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**,
-  **left-click sword** (once Tier VI unlocks Wild Animals — the knight's own `1H_Sword`
-  is restored from the model, kept hidden before that, and its geometry box is a solid
-  hit box against trees/rocks/huts), **100 HP** with regen/defeat/summoning (see the
-  combat section above),
+  god view ↔ walking; in god view the pilgrim is **despawned**, and entering avatar mode
+  drops them from the sky (fall animation, no screen flash) at the idol or their last
+  spot; returning to god view makes them rise into the sky and vanish. `WASD`
+  camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**, **`1` draws/sheathes the
+  sword** (the knight's own `1H_Sword`, unlocked at Tier VI with Wild Animals, hidden
+  while sheathed), **left-click sword** (works while running and while right-drag orbits
+  the camera), **100 HP** with regen/defeat/summoning (see the combat section above),
   (Pointer Lock traps the cursor in the centre of the screen with a small reticle; plain
   mouse movement turns the camera and the pilgrim together — mouse left/right rotates the
   view, up/down tilts it — the camera stays behind the pilgrim and `A`/`D` strafe;
@@ -918,9 +937,13 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `toggleWildMenu` / `chooseWild(k, { autoStart })` / `setWild(k)` / `selectedWild`, `wilds`
 (`wilds.wilds`, `spawnAt(kind, x, z)`, `hurtBySword(g, dmg, x, z, env)`, `snapshot()`,
 `restore(list)`; each wild has `grab()`, `holdTo(x, z)`, `release()`, `canGrab()`),
-`avatar.swordHitbox` / `avatar.swordBlockedAt(x, z, yaw, feet)`, `summonAvatar()` / `avatarDowned` / `avatarFreeAt`, `avatar.hp` /
-`avatar.maxHp` / `avatar.downed` / `avatar.hasSword` / `avatar.tryAttack()` /
-`avatar.hurt(dmg)` / `avatar.summon()` / `avatar.setSword(bool)` / `avatar.restoreVitals()`,
+`spawnAvatar('idol' | 'prev')` / `summonAvatar(where)` / `avatarDowned` / `avatarFreeAt`,
+`avatar.hp` / `avatar.maxHp` / `avatar.downed` / `avatar.hasSword` / `avatar.wielding` /
+`avatar.descending` / `avatar.ascending` / `avatar.tryAttack()` / `avatar.toggleSword()` /
+`avatar.hurt(dmg)` / `avatar.spawnFromSky(x, z, yaw)` / `avatar.beginAscend()` /
+`avatar.despawn()` / `avatar.setSword(bool)` / `avatar.restoreVitals()`,
+`npcs.witnessCruelty(x, z, radius, amount, exclude)` / `npcs.rewardSlay(...)` /
+`npcs.nextReplacementAt`,
 `avatar.shiftLock` / `avatar.pointerLocked` / `avatar.setShiftLock(bool)` / `avatar.toggleShiftLock()`,
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
 `select(id)` (`'first'`, `'bram'`, `'animal:Dog_0'`, …) — any villager or creature —
@@ -974,7 +997,8 @@ src/desires.js        trust & desire definitions: pets/dish/theft/weather/item w
 src/star.js           shared golden favourite-star sprite (canvas texture) + bob/twinkle helper
 src/homestead.js      felled logs, the shelter site and its three build stages
 src/cattle.js         animals & pets: Mint goat/chicken/cow + golden-retriever dog, bengal cat & farm-duck GLBs, roaming AI, hit boxes, produce timers, ownership tags, favourite stars, shed sleeping, verb-style "doing" info, god-hand lift/carry for pets, wild-animal wound/flee
-src/wild.js           wild animals (Tier VI): Mint wolf & bear GLBs, prowling, hunting villagers/cattle/pets, attack/hit/flee, names, snapshot/restore
+src/wild.js           wild animals (Tier VI): Mint wolf & bear GLBs, nav-grid pathfinding, prowling, hunting villagers/cattle/pets/avatar, liftable by the god's hand, attack/hit/die, names, snapshot/restore
+src/graves.js         procedural labelled grave (rounded mossy headstone, mound, pebbles, flowers, ink name plaque) for villagers/Mira after one day
 src/weather.js        rain / storm / sunbeam channels, timers and lightning
 src/heightfield.js    top-down solid height field rasterised from the idol's triangles
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim

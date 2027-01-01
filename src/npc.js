@@ -48,6 +48,21 @@ const NEWCOMERS = [
   { name: 'Milo', role: 'carter', model: 'Knight', tint: [0.92, 0.88, 0.8], h: 1.22 },
   { name: 'Poppy', role: 'seamstress', model: 'Rogue', tint: [1.0, 0.86, 0.84], h: 1.15 },
 ];
+// extra settlers who move into a cottage left vacant by a villager's death
+const SETTLERS = [
+  { name: 'Wren', role: 'weaver', model: 'Rogue', tint: [0.96, 0.94, 0.86], h: 1.17 },
+  { name: 'Hollis', role: 'cooper', model: 'Barbarian', tint: [0.9, 0.86, 0.78], h: 1.22 },
+  { name: 'Silas', role: 'miller', model: 'Knight', tint: [0.96, 0.92, 0.84], h: 1.24 },
+  { name: 'Mabel', role: 'herbalist', model: 'Mage', tint: [1.0, 0.9, 0.9], h: 1.16 },
+  { name: 'Otto', role: 'blacksmith', model: 'Barbarian', tint: [0.86, 0.84, 0.82], h: 1.25 },
+  { name: 'Juniper', role: 'baker', model: 'Mage', tint: [0.94, 1.0, 0.92], h: 1.17 },
+  { name: 'Tobias', role: 'carter', model: 'Knight', tint: [0.9, 0.88, 0.82], h: 1.23 },
+  { name: 'Elsie', role: 'seamstress', model: 'Rogue', tint: [1.0, 0.88, 0.86], h: 1.15 },
+  { name: 'Corwin', role: 'woodcutter', model: 'Barbarian', tint: [0.94, 0.88, 0.8], h: 1.22 },
+  { name: 'Nell', role: 'gardener', model: 'Mage', tint: [0.96, 0.98, 0.9], h: 1.16 },
+];
+const REPLACEMENT_EVERY = 960; // at most one new settler moves into a vacant home per 2 game days
+const GRAVE_AFTER = 480;       // one game day before a slain villager's body is replaced by a grave
 const HUT_LOGS = 6;       // logs needed to raise a new cottage
 const HUT_COINS = 20;     // coins a builder needs put by before starting
 const HUT_SESSIONS = 3;   // work sessions on site (each 4.2 s + a rest between)
@@ -257,7 +272,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       yaw0 = Math.atan2(VILLAGE.green.x - startX, VILLAGE.green.z - startZ);
     }
     const S = {
-      id: spec.id, name: spec.name, role: spec.role, index, home, isFollower: false,
+      id: spec.id, name: spec.name, role: spec.role, model: spec.model, tint: spec.tint, h: spec.h,
+      index, home, isFollower: false, replacement: !!extra.replacement,
       state: 'think', thinkT: 0.5 + index * 0.37, task: null, act: null,
       path: null, pathI: 0, navGoal: null, leg: null,
       paused: false, blockedT: 0, wpIdx: -1, wpBestD: Infinity, wpT: 0,
@@ -312,7 +328,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       // wild animals: when struck, stagger from the blow and bolt away for a while
       fleeT: 0, fleeFrom: null,
       // sword wounds: villagers can be cut down (3 sword blows); they recover slowly out of danger
-      hp: 60, maxHp: 60, hpT: 0, dead: false,
+      hp: 60, maxHp: 60, hpT: 0, dead: false, deadAt: 0, graveBuilt: false,
     };
     S.nav = nav; S.hut = hut;
 
@@ -400,10 +416,14 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     function die() {
       cancelTask();
       S.dead = true; S.hp = 0; S.isFollower = false; S.fleeT = 0;
+      S.deadAt = Number.isFinite(lastSimTime) ? lastSimTime : 0;
+      S.graveBuilt = false;
       S.aweT = 0; S.aweLook = null; S.aweBy = null;
       S.state = 'act'; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
       anim.play('Death_A', { fade: 0.12, loop: false, clampEnd: true, restart: true, timeScale: 1.05 });
       nameTag.visible = false; mark.visible = false; favStar.visible = false; carryMesh.visible = false;
+      // the fallen body is a broad, solid hit box (no walking through the dead)
+      blocker.r = 0.72;
       emit('died', { npc: api.npc, name: S.name });
     }
 
@@ -2083,6 +2103,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           house: S.house ? { plotId: S.house.plotId, session: S.house.session, wait: S.house.wait || 0 } : null,
           hasRod: !!S.hasRod, fishIn: Math.max(0, Number(S.fishIn) || 0), rodWished: !!S.rodWished, fishFirst: !!S.fishFirst,
           hp: Math.round(S.hp === undefined ? 60 : S.hp), dead: !!S.dead,
+          deadAt: Number(S.deadAt) || 0, graveBuilt: !!S.graveBuilt,
+          name2: S.name, role2: S.role, model2: S.model, tint2: S.tint, h2: S.h, replacement: !!S.replacement,
         };
       },
       /** Load a saved villager: clears any errand and puts them back on their feet. */
@@ -2146,14 +2168,17 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.hp = clamp(Number.isFinite(Number(d.hp)) ? Number(d.hp) : 60, 0, 60);
         S.hpT = 99;
         S.dead = !!d.dead;
+        S.deadAt = Number.isFinite(Number(d.deadAt)) ? Number(d.deadAt) : 0;
+        S.graveBuilt = !!d.graveBuilt;
         S.fleeT = 0; S.fleeFrom = null;
         if (S.dead) {
           S.hp = 0; S.isFollower = false; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
           S.state = 'act';
           anim.play('Death_A', { fade: 0, loop: false, clampEnd: true, restart: true });
           mark.visible = false; carryMesh.visible = false; nameTag.visible = false; favStar.visible = false;
-          g.visible = true;
+          g.visible = !S.graveBuilt;
           blocker.x = x; blocker.z = z;
+          blocker.r = S.graveBuilt ? 0.36 : 0.72;
           S.activity = 'slain';
           return;
         }
@@ -2330,6 +2355,51 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (d < bd) { bd = d; best = n; }
     }
     return best;
+  }
+
+  let nextReplacementAt = 0;
+  let settlerSerial = 0;
+  /** When a home has been left vacant by a death, a newcomer moves in (max one per 2 days). */
+  function trySpawnSettler(env) {
+    if (!village || !village.huts) return null;
+    const now = env && Number.isFinite(env.elapsed) ? env.elapsed : lastSimTime;
+    if (now < nextReplacementAt) return null;
+    const aliveHuts = new Set(npcs.filter((n) => !n.debug.dead).map((n) => n.debug.hutId));
+    let vacant = null, prev = null;
+    for (const h of village.huts) {
+      if (aliveHuts.has(h.id)) continue;
+      const d = npcs.find((n) => n.debug.dead && n.debug.hutId === h.id);
+      if (d) { vacant = h; prev = d; break; }
+    }
+    if (!vacant) return null;
+    const used = new Set(npcs.filter((n) => !n.debug.dead).map((n) => n.name));
+    const pool = [...NEWCOMERS, ...SETTLERS];
+    const pi = pool.findIndex((p) => !used.has(p.name));
+    if (pi < 0) return null;
+    const P = pool[pi];
+    const id = 'settler_' + vacant.id + '_' + (settlerSerial++);
+    const npc = createNpc({ id, name: P.name, role: P.role, model: P.model, tint: P.tint, h: P.h }, vacant, npcs.length, { replacement: true, preset: pi });
+    if (vacant.tenantId && prev && vacant.tenantId === prev.id) vacant.tenantId = npc.id;
+    nextReplacementAt = now + REPLACEMENT_EVERY;
+    emit('settler', { npc, hut: vacant, replaced: prev });
+    return npc;
+  }
+
+  /** Sword violence in front of others: witnesses lose trust in the god (they know the avatar is the god's). */
+  function witnessCruelty(x, z, radius = 11, amount = 6, exclude = null) {
+    let n = 0;
+    for (const npc of npcs) {
+      if (npc === exclude) continue;
+      const S = npc.debug;
+      if (S.dead || S.held || S.falling || S.wading || S.script) continue;
+      if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) continue;
+      if (npc.group && npc.group.visible === false) continue;
+      if (Math.hypot(npc.pos.x - x, npc.pos.z - z) > radius) continue;
+      if (npc.isFollower) S.devotion = clamp(S.devotion - 0.035, 0, 1);
+      else { S.trust = clamp(S.trust - amount, 0, TRUST_MAX); S.lastGain = 'witness'; checkTrustReady(npc); }
+      n++;
+    }
+    return n;
   }
 
   /** The pilgrim slew a wild beast nearby: witness villagers warm to the god. Returns how many. */
@@ -2524,16 +2594,21 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
 
   Object.assign(api, {
     update(dt, time, env) {
-      if (env && Number.isFinite(env.elapsed)) lastSimTime = env.elapsed;
+      if (env && Number.isFinite(env.elapsed)) {
+        lastSimTime = env.elapsed;
+        if (settlerSerial === 0) settlerSerial = Math.floor(env.elapsed * 10);
+      }
       // the town's watchfulness fades slowly when no more thieves are caught
       townVigilance = Math.max(0, townVigilance - dt * 0.0004);
       for (const n of npcs) n.update(dt, time, env);
       updateHousing(env);
+      trySpawnSettler(env);
     },
     listenerReady,
     blockAllNav,
-    snapshotEconomy() { return { loans: ledger.map((l) => ({ ...l })), till: village && village.shop ? village.shop.till : 45, vigilance: Math.round(townVigilance * 100) / 100 }; },
+    snapshotEconomy() { return { loans: ledger.map((l) => ({ ...l })), till: village && village.shop ? village.shop.till : 45, vigilance: Math.round(townVigilance * 100) / 100, nextReplacementAt }; },
     restoreEconomy(saved) {
+      nextReplacementAt = saved && Number.isFinite(Number(saved.nextReplacementAt)) ? Number(saved.nextReplacementAt) : 0;
       ledger.length = 0;
       if (saved && Array.isArray(saved.loans)) for (const l of saved.loans) if (l && l.from && l.to && l.amount > 0) ledger.push({ from: l.from, to: l.to, amount: Math.floor(l.amount) });
       if (saved && Number.isFinite(saved.till) && village && village.shop) village.shop.till = Math.max(0, saved.till);
@@ -2541,7 +2616,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     },
     getVigilance() { return townVigilance; },
     setVigilance(v) { townVigilance = clamp(Number(v) || 0, 0, 1); },
-    onMiracle, onWeather, hearSermon, witnessPrayer, nudgePreach, canStealNow, rewardSlay,
+    onMiracle, onWeather, hearSermon, witnessPrayer, nudgePreach, canStealNow, rewardSlay, witnessCruelty,
     nearestNonFollower, nonFollowerCount, nearestKeeper, setVisible,
     restoreAll(list = []) {
       if (!Array.isArray(list)) return;
@@ -2549,8 +2624,12 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         let n = npcs.find((x) => x.id === d.id);
         if (!n) {
           const hut = village.huts.find((h) => h.id === d.hutId);
-          const pr = NEWCOMERS[(Number.isInteger(d.preset) ? d.preset : 0) % NEWCOMERS.length];
-          if (hut) n = createNpc({ id: d.id, name: pr.name, role: pr.role, model: pr.model, tint: pr.tint, h: pr.h }, hut, npcs.length, { tenant: true, preset: d.preset });
+          if (hut && d.replacement) {
+            n = createNpc({ id: d.id, name: d.name2 || 'Settler', role: d.role2 || 'settler', model: d.model2 || 'Rogue', tint: d.tint2 || [1, 1, 1], h: d.h2 || 1.2 }, hut, npcs.length, { replacement: true, preset: d.preset });
+          } else if (hut) {
+            const pr = NEWCOMERS[(Number.isInteger(d.preset) ? d.preset : 0) % NEWCOMERS.length];
+            n = createNpc({ id: d.id, name: pr.name, role: pr.role, model: pr.model, tint: pr.tint, h: pr.h }, hut, npcs.length, { tenant: true, preset: d.preset });
+          }
         }
         if (n) n.restore(d);
       }
@@ -2560,6 +2639,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     set(fn) { onEvent = fn; },
     get() { return onEvent; },
   });
+  Object.defineProperty(api, 'nextReplacementAt', { get() { return nextReplacementAt; } });
   Object.defineProperty(api, 'believers', { get() { return npcs.filter((n) => !n.debug.dead && n.isFollower); } });
   Object.defineProperty(api, 'nonFollowers', { get() { return npcs.filter((n) => !n.debug.dead && !n.isFollower); } });
   Object.defineProperty(api, 'loans', { get() { return ledger.map((l) => ({ ...l })); } });

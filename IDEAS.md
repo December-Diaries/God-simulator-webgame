@@ -88,19 +88,34 @@ doubt, ask before building; **repeat these back when asked what is still pending
   future unlocks); the Spawn Animals dropdown uses animal-face icons; Rain/Sunbeam/Storm
   are grouped under one Weather button with its own dropdown (keys are now `1`–`3`).
 - **Sword combat, avatar HP & summoning** — the pilgrim's sword (`1H_Sword` from the
-  Knight GLB) unlocks with Wild Animals at Tier VI and swings on left-click (20 dmg, 120°
-  arc, 2.35 m). The sword's own geometry bounding box is a movement collider against
-  trees/rocks/huts (so the blade doesn't clip into them). It hits **every creature**:
+  Knight GLB) unlocks with Wild Animals at Tier VI; in avatar mode **press `1` to draw /
+  sheathe it** (starts bare-handed). Left-click swings (20 dmg, 120° arc, 2.35 m) while
+  walking/sprinting at full speed and while right-drag orbits the camera. (The brief
+  sword-vs-tree movement collider was reverted on request.) It hits **every creature**:
   wilds (HP 40–120, never flee, 2–6 hits; kill gives +8 trust to villagers within 12 m),
   livestock/pets (1–3 hits), and villagers/Mira (60 HP, trust −8 / devotion −10%, flee;
-  3 blows = dead, permanent). Avatar has 100 HP, wild hits dodgeable by stepping out of
-  reach during the windup, regen 2 HP/s after 6 s, and at 0 HP drops to god view; summon
-  costs 30 FP or is free after 480 s (one game day); state saves. Statue rule: wilds
-  never target the avatar in god mode.
+  3 blows = dead, permanent). **Witnesses** within 11 m lose trust too. Dead bodies are
+  solid (r 0.72). Avatar has 100 HP (translucent HP bar above the message line), wild
+  hits dodgeable by stepping out of reach during the windup, regen 2 HP/s after 6 s, and
+  at 0 HP drops to god view (body disappears after a short Death_A); summon costs 30 FP
+  or is free after 480 s (one game day). Spawning/returning uses a sky fall/ascent
+  animation (no flash), the avatar is despawned in god mode, and every entry/summon
+  opens a **sky-drop menu** to drop at the idol or the last spot. State saves (HP, downed,
+  free timer, last spot, sword drawn).
+- **Graves & vacant homes** — 1 game day (480 s) after a villager/Mira dies, the body
+  vanishes and a named procedural **grave** (ink plaque, rounded headstone, mound,
+  pebbles, flowers) appears at the spot; graves persist and are obstacles. Pets of the
+  dead keep visiting the grave (anchor = death spot, check-ins every 7–15 s, don't leave
+  the valley). A dead resident's house becomes vacant and a new settler moves in, at
+  most **one new settler per 2 game days (960 s)**; settlers use NEWCOMERS + SETTLERS
+  names and are saved.
 - **Next (owner's plan, NOT built yet):** rework wild-animal attacks into a boss-like
   fight (pouncing + telegraphs) and add a four-direction **dash** (left/right/forward/
-  back) for the avatar to dodge attacks. The owner asked first to see the animals'
-  existing animation clips before the rework.
+  back) for the avatar to dodge attacks. The animation clip sheet was shown
+  (`/tmp/opencode/wild_anims_sheet.png`): every wolf/bear has 11 clips — Idle, LookAround,
+  Walk, Trot, Run, Eat, Attack (1.3 s), Hit, Call, Jump, Die; `Jump` is the only leap clip
+  and can seed a pounce, `Call`/`Hit` can act as roar/telegraph/stagger. Dash still to be
+  built.
 - **Wild animals (Tier VI)** — one `Wild Animals` HUD tab (4th button, key `4`) with a
   dropdown picker for Gray Wolf (18 pts), Black Bear (26), Brown Bear (30), Grizzly Bear
   (34) and Cave Bear (40). Models are Mint's animated GLBs supplied by the owner (copied
