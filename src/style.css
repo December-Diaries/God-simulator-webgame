@@ -1438,7 +1438,7 @@ html.pointer-locked, html.pointer-locked body, html.pointer-locked canvas { curs
 .avatar-hp {
   position: fixed;
   left: 50%;
-  bottom: 118px;
+  bottom: 128px;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -1470,7 +1470,7 @@ html.pointer-locked, html.pointer-locked body, html.pointer-locked canvas { curs
 .ahp-bar span.low { background: linear-gradient(90deg, #e0503f, #ffb19a); box-shadow: 0 0 9px rgba(255, 90, 70, 0.65); }
 .ahp-num { font-family: var(--sans); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; color: #ffe2b4; min-width: 58px; text-align: right; }
 @media (max-width: 720px) {
-  .avatar-hp { bottom: 126px; padding: 5px 10px; gap: 6px; }
+  .avatar-hp { bottom: 136px; padding: 5px 10px; gap: 6px; }
   .ahp-bar { width: 96px; }
 }
 /* ---- where to drop the pilgrim from the sky (mode pill / Tab in god view) ---- */
