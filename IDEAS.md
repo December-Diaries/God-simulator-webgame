@@ -89,8 +89,10 @@ doubt, ask before building; **repeat these back when asked what is still pending
   future unlocks); the Spawn Animals dropdown uses animal-face icons; Rain/Sunbeam/Storm
   are grouped under one Weather button with its own dropdown (keys are now `1`–`3`).
 - **Avatar shift-lock (`Q`), jumpable campfire logs, named plots** — `Q` in avatar mode
-  toggles a Roblox-style shift-lock (camera behind the pilgrim, facing where the camera
-  looks, strafing; `Shift` stays sprint). The campfire's two log benches now have a 0.32 m
+  toggles a Roblox-style shift-lock: Pointer Lock traps the cursor in the centre of the
+  screen (with a centre reticle), plain mouse movement rotates the camera and pilgrim
+  together (left/right yaw, up/down tilt), the camera stays behind the pilgrim and A/D
+  strafe; `Q` or `Esc` releases it (`Shift` stays sprint). The campfire's two log benches now have a 0.32 m
   `top` hit box like boulders, so the pilgrim can hop over/onto them. Every reserve plot's
   sign board shows a pencilled reserved newcomer name (*Rowan*, *Hazel*, *Finn*) while
   unclaimed, switches to the builder's name in ink once claimed, and the newcomer who

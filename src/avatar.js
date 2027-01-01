@@ -26,6 +26,7 @@ const STEP_UP = 0.28;         // tallest ledge the pilgrim climbs without hoppin
 const WALL = 0.95;            // stone higher than this (robe, arms, bowl, halo) is a wall, never a perch
 const BOUND_R = 72.0;         // the whole valley on foot: clearing, river shallows, long forest walk & far village
 const GO_WALK = 0.015;        // feet sink this far into the meadow grass
+const LOOK_SENS = 0.0026;     // shift-lock mouse-look: radians per pixel of mouse movement
 
 // Clip playback speeds. The chibi rigs have short legs (a slow natural stride),
 // so we play the loops briskly and match footstep cadence to the leg cycle.
@@ -94,6 +95,9 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   const pos = group.position;
 
   const anim = new Anim(new THREE.AnimationMixer(root), gltf.animations);
+  // Pointer Lock target: the renderer's canvas (traps the cursor in the middle of the
+  // screen while shift-locked, so plain mouse movement turns camera + pilgrim)
+  const lockEl = (dom.querySelector && dom.querySelector('canvas')) || dom;
 
   // ---------------- idol field sampling ----------------
   const fieldAt = (x, z) => (idolField ? idolField.heightAt(x, z) : -Infinity);
@@ -120,7 +124,9 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     tAz: yaw0 + Math.PI, tEl: CAM.el, tDist: CAM.dist, // targets
     camIdle: 0, camY: 0,
     stepDist: 0, jumps: 0,
-    shiftLock: false,     // Q: camera stays behind the pilgrim and drag turns them together
+    shiftLock: false,     // Q: pointer lock + mouse look; camera stays behind the pilgrim
+    pointerLocked: false, // browser has trapped the cursor on the canvas
+    lockWasActive: false,
   };
   state.feetY = terrainAt(START.x, START.z);
   pos.set(START.x, state.feetY, START.z);
@@ -139,24 +145,70 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ',
   ]);
 
-  /** Shift-lock (Roblox style): camera sits behind the pilgrim, who faces where the camera
-   *  looks — A/D strafe and right-drag turns avatar and camera together. Toggled with Q
-   *  (Shift is already sprint). */
+  // ---- pointer lock plumbing (shift-lock traps the cursor in the middle of the screen) ----
+  function requestPointerLock() {
+    if (!lockEl || !lockEl.requestPointerLock) return;
+    try {
+      const p = lockEl.requestPointerLock();
+      if (p && typeof p.catch === 'function') p.catch(() => { /* not a user gesture / unsupported: mouse-move fallback still works */ });
+    } catch (err) { /* ignore */ }
+  }
+  function releasePointerLock() {
+    try {
+      if (document.pointerLockElement === lockEl && document.exitPointerLock) document.exitPointerLock();
+    } catch (err) { /* ignore */ }
+  }
+  document.addEventListener('pointerlockchange', () => {
+    const locked = document.pointerLockElement === lockEl;
+    state.pointerLocked = locked;
+    document.documentElement.classList.toggle('pointer-locked', locked);
+    if (locked) {
+      state.lockWasActive = true;
+    } else if (state.shiftLock && state.lockWasActive) {
+      // the browser released the cursor (Esc or lost window): drop out of shift-lock too
+      setShiftLock(false);
+    }
+  });
+  document.addEventListener('pointerlockerror', () => {
+    state.pointerLocked = false;
+    document.documentElement.classList.remove('pointer-locked');
+  });
+
+  /**
+   * Shift-lock (Roblox style): the cursor is trapped in the middle of the screen (Pointer
+   * Lock), plain mouse movement turns the camera and the pilgrim together, the camera stays
+   * behind the pilgrim, and A/D strafe. Toggled with Q (Shift is already sprint).
+   */
   function setShiftLock(on) {
     on = !!on;
     if (state.shiftLock === on) return state.shiftLock;
     state.shiftLock = on;
     state.camIdle = 0;
     if (on) {
-      // swing the camera directly behind the pilgrim's current facing
+      // swing the camera directly behind the pilgrim's current facing, then trap the mouse
       state.tAz = state.yaw + Math.PI;
       state.az = state.tAz;
       if (state.active) placeCamera(0, true);
+      requestPointerLock();
+    } else {
+      state.lockWasActive = false;
+      releasePointerLock();
     }
     try { window.dispatchEvent(new CustomEvent('avatar-shiftlock', { detail: { on } })); } catch (err) { /* ignore */ }
     return state.shiftLock;
   }
   function toggleShiftLock() { return setShiftLock(!state.shiftLock); }
+
+  // plain mouse-move look: works under Pointer Lock (movementX/Y) and as a fallback when
+  // the browser declines to trap the cursor
+  window.addEventListener('mousemove', (e) => {
+    if (!state.active || !state.shiftLock) return;
+    const mx = e.movementX || 0, my = e.movementY || 0;
+    if (!mx && !my) return;
+    state.tAz -= mx * LOOK_SENS;
+    state.tEl = clamp(state.tEl + my * LOOK_SENS * 0.72, CAM.elMin, CAM.elMax);
+    state.camIdle = 0;
+  });
 
   function tryJump() {
     if (!state.active || !state.grounded) return;
@@ -172,6 +224,8 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    // Esc also releases shift-lock and the trapped cursor
+    if (e.code === 'Escape' && state.shiftLock) { setShiftLock(false); return; }
     if (!HANDLED.has(e.code)) return;
     // stop arrows / space from scrolling or re-triggering a focused button
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -191,6 +245,8 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   let lastX = 0, lastY = 0, pinchDist = 0;
   function onDown(e) {
     if (!state.active) return;
+    // shift-locked but the browser refused the first request: a click on the canvas retries
+    if (state.shiftLock && !state.pointerLocked && e.pointerType === 'mouse' && e.button === 0) requestPointerLock();
     // Mouse: right-drag orbits the follow camera (matches the god view's right-drag orbit);
     // left-drag is left free. Touch / pen: a one-finger drag still looks around.
     if (e.pointerType === 'mouse' && e.button !== 2) return;
@@ -380,6 +436,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       state.tDist = CAM.dist;
       placeCamera(0, true);
     } else {
+      if (state.shiftLock) setShiftLock(false);
       state.speed = 0;
       state.moving = false;
       state.running = false;
@@ -463,7 +520,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       state.stepDist = 0;
     }
 
-    state.yaw = dampAngle(state.yaw, state.targetYaw, moving ? TURN_RATE : 6, dt);
+    state.yaw = dampAngle(state.yaw, state.targetYaw, state.shiftLock ? 18 : moving ? TURN_RATE : 6, dt);
     group.rotation.y = state.yaw;
 
     // --- animation ---
@@ -506,6 +563,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     /** pick a target height (used to pop the pilgrim onto a ledge in tests) */
     supportAt,
     get shiftLock() { return state.shiftLock; },
+    get pointerLocked() { return state.pointerLocked; },
     setShiftLock, toggleShiftLock,
     /** snap the follow camera (azimuth around the pilgrim, elevation, distance) */
     setCam(az = state.yaw + Math.PI, el = CAM.el, dist = CAM.dist) {

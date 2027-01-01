@@ -106,7 +106,7 @@ move between devices) or a cloud backend without changing the slot model.
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
 | `Space` | — | Hop — clears low boulders and the campfire's **log benches** (a log's / stone's hit box is only as tall as the object itself, never more) |
-| `Q` (avatar) | — | Toggle **shift-lock** (Roblox style): the camera stays behind the pilgrim, who faces wherever the camera looks; `A`/`D` strafe and right-drag turns both together (`Shift` remains sprint) |
+| `Q` (avatar) | — | Toggle **shift-lock** (Roblox style): the cursor is **trapped in the middle of the screen** (Pointer Lock, a small centre reticle shows), and plain **mouse movement turns the camera and the pilgrim together** — just move the mouse left/right to rotate the view. The camera stays behind the pilgrim, `A`/`D` strafe, `W`/`S` walk forward/back, and `Q` or `Esc` releases the cursor and exits shift-lock (`Shift` remains sprint) |
 | Left-drag | Pan the focus point (ground follows the cursor) — or **press on a follower to lift them** / click the meadow to place spawns | — (left-drag no longer turns the camera on foot) |
 | Click any villager / creature | Open the inspector: villagers show mood and — once their heart is open — trust/faith, desires, purse & keeps. Followers get *Nudge to preach* (4 Faith Points); a revealed stranger with a steal desire gets *Nudge to steal* (6 Faith Points). Animals open the creature card (Doing verb, star, Affection for pets). Clicking a pet or villager then dragging lifts them | — |
 | Drag any villager or pet (god view) | Pick them up — followers, strangers, shopkeepers and pets (dog, cat, duck) — carry them anywhere in the valley, release to drop (`Esc` sets them down gently). **While carrying, right-drag still rotates the camera** around them (releasing right keeps holding; only releasing left drops them). Livestock are inspect-only | — |
@@ -533,8 +533,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   06:21 (`DAWN_TOD`); the old golden-hour look is `?tod=16.81`.
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
   god view ↔ walking; `WASD` camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**
-  (camera stays behind the pilgrim, who faces wherever the camera looks, so `A`/`D` strafe
-  and right-drag turns avatar and camera together; a small message confirms on/off),
+  (Pointer Lock traps the cursor in the centre of the screen with a small reticle; plain
+  mouse movement turns the camera and the pilgrim together — mouse left/right rotates the
+  view, up/down tilts it — the camera stays behind the pilgrim and `A`/`D` strafe;
+  `Q` or `Esc` releases the lock, and leaving avatar mode / pausing also releases it),
   follow camera with drag/zoom/auto-align, HUD pill and cream flash. Collides with the
   idol's height field, rocks/trees, the hut, the follower and every goat. **Boulders and
   the campfire's log benches can be hopped over**: each rock's / log bench's hit box is
@@ -854,7 +856,7 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `chooseWeather(k, { autoStart })` / `setWeather(k)` / `selectedWeather`,
 `toggleWeatherMenu` / `weatherMenuOpen`, `toggleFaithPanel` / `setFaithPanel(bool)` /
 `faithPanelOpen`, `toggleAnimalMenu` / `chooseAnimal(k)` / `setAnimal(k)` / `selectedAnimal`,
-`avatar.shiftLock` / `avatar.setShiftLock(bool)` / `avatar.toggleShiftLock()`,
+`avatar.shiftLock` / `avatar.pointerLocked` / `avatar.setShiftLock(bool)` / `avatar.toggleShiftLock()`,
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
 `select(id)` (`'first'`, `'bram'`, `'animal:Dog_0'`, …) — any villager or creature —
 `/ deselect()`, `selected` (the inspector's current info: `trust`, `revealed`, `desire`,

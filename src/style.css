@@ -1399,3 +1399,27 @@ html, body {
 .pause-note { margin: 0; font-family: var(--serif); font-style: italic; font-size: 13.5px; line-height: 1.4; color: rgba(255, 255, 255, 0.74); }
 .pause-keys { margin: 13px 0 0; font-family: var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; color: rgba(255, 255, 255, 0.62); }
 .pause-keys kbd { display: inline-block; margin: 0 2px; padding: 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.92); color: #09090b; font-family: var(--sans); font-weight: 700; font-size: 10px; letter-spacing: 0.04em; text-shadow: none; }
+
+/* ---- shift-lock: trapped-cursor reticle in the centre of the screen ---- */
+.shift-reticle {
+  position: fixed;
+  left: 50%; top: 50%;
+  width: 26px; height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 240, 214, 0.6);
+  box-shadow: 0 0 14px rgba(255, 190, 110, 0.4), inset 0 0 7px rgba(255, 220, 170, 0.22);
+  pointer-events: none;
+  z-index: 80;
+  display: none;
+}
+.shift-reticle::before {
+  content: '';
+  position: absolute; left: 50%; top: 50%;
+  width: 4px; height: 4px; margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: rgba(255, 244, 222, 0.92);
+  box-shadow: 0 0 6px rgba(255, 200, 130, 0.8);
+}
+body.shift-lock .shift-reticle { display: block; }
+html.pointer-locked, html.pointer-locked body, html.pointer-locked canvas { cursor: none; }

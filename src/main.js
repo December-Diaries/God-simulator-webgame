@@ -1625,11 +1625,12 @@ async function boot() {
   let hintTimer = 0;
   const HINTS = {
     god: 'WASD roam · drag pan · right-drag orbit · click a follower · drag to lift · ‹ › switch · F locate',
-    avatar: 'WASD to walk · Shift to run · Q shift-lock · Space to leap · E greet / pet · right-drag to look',
+    avatar: 'WASD to walk · Shift to run · Q shift-lock (mouse look) · Space to leap · E greet / pet · right-drag to look',
   };
   window.addEventListener('avatar-shiftlock', (e) => {
     const on = !!(e.detail && e.detail.on);
-    flashPreach(on ? 'Shift-lock on — you face where the camera looks; drag to turn (Q to release)' : 'Shift-lock off', false);
+    document.body.classList.toggle('shift-lock', on);
+    flashPreach(on ? 'Shift-lock on — move the mouse to look around (Q or Esc releases the cursor)' : 'Shift-lock off', false);
   });
   function refreshHint(ms) {
     if (!hintEl) return;
@@ -2817,6 +2818,7 @@ async function boot() {
       closeAnimalMenu();
       closeWeatherMenu();
       setFaithPanel(false);
+      if (avatar && avatar.shiftLock) avatar.setShiftLock(false);
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     }
     if (pauseScreenEl) {
