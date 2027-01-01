@@ -100,7 +100,7 @@ move between devices) or a cloud backend without changing the slot model.
 
 | Input | God's-eye view | On foot (the pilgrim) |
 | --- | --- | --- |
-| `Tab` / mode pill | Open the sky-drop menu — **drop the pilgrim at the idol** or at **their last spot** (no flash; the pilgrim falls from the sky). In god view the avatar is despawned entirely | Rise back into the sky and vanish — the avatar is despawned in god view |
+| `Tab` / mode pill | Drop the pilgrim from the sky at **the centre of the screen** (where the god camera is looking; no flash — the camera falls with them). In god view the avatar is despawned entirely | Rise back into the sky and vanish — the follow camera stays on the ground watching until the pilgrim is gone, then god view returns |
 | `P` / pause button (top-right) | Pause / resume the valley — the pause screen also has **Resume**, **Save now** and **Return to menu** (`Esc` resumes) | same |
 | Locate (`F`, card / inspector crosshair) | Fly the god's eye to the follower / favourite / selected agent — the camera then **follows them** as they move until you press `WASD`/arrows or **left-drag** to pan the view (right-drag orbit and scroll/pinch zoom keep following) | — |
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
@@ -122,7 +122,7 @@ move between devices) or a cloud backend without changing the slot model.
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
 | `C` / `Home` | Glide back to the idol's home framing | — |
 | `1` … `4` / the round ability buttons | Spawn Resources · Spawn Animals · Weather (the chosen sky: Rain / Sunbeam / Storm, switched with the small arrow) · **Wild Animals** (Gray Wolf / Black / Brown / Grizzly / Cave Bear, unlocked at Tier VI, switched with the small arrow) — spend faith points | `1` toggles the sword; `2`–`4` do nothing on foot |
-| Mode pill / `Tab` when the pilgrim has fallen | — | Opens the sky-drop menu to **summon the pilgrim at the idol or at their last spot** — 30 Faith Points at once, or **free after one game day (480 s of unpaused play)**; while waiting short of points the pill shows a countdown and clicking flashes it |
+| Mode pill / `Tab` when the pilgrim has fallen | — | **Summons the pilgrim at the centre of the screen** — 30 Faith Points at once, or **free after one game day (480 s of unpaused play)**; while waiting short of points the pill shows a countdown and clicking flashes it |
 | Sound button | Mute / unmute the background music | same |
 | Save chip (top-right) | Save now into the active slot (autosave runs every 30 s too) | same |
 
@@ -397,8 +397,8 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   four ability buttons (Spawn Resources, Spawn Animals, Weather, Wild Animals) and the
   current weather. In avatar mode a **frosted translucent Pilgrim health bar** sits above
   the message line, and when the pilgrim has fallen the pill becomes the summon
-  button/countdown. In god view the mode pill opens the **sky-drop menu** (idol / last
-  spot). The Faith card itself is clickable — it opens **The Path of Faith** tier
+  button/countdown. In god view the mode pill drops the pilgrim at the centre of the
+  screen. The Faith card itself is clickable — it opens **The Path of Faith** tier
   progression panel (see above). First-time tier crossings raise a centred banner (“Faith II ·
   Kindled Flame — Rain unlocked”).
 - **Guidance** — a soft line under the title nudges the first steps (raise a shelter → send
@@ -485,10 +485,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   pilgrim falls out of avatar mode into god view (`Death_A`); the mode pill becomes
   **Summon pilgrim · 30 FP** (or *Pilgrim returns in m:ss* when short of points, then
   *Summon pilgrim · free* once **480 s of unpaused play** have passed). Summoning costs
-  **30 Faith Points** (unless the day is up), lets you choose **the idol or your last
-  spot** from the sky-drop menu, drops the pilgrim from the sky with full HP and returns
-  to avatar mode. HP, downed state, free-summon timer, last spot and selected sword
-  state persist in saves.
+  **30 Faith Points** (unless the day is up), drops the pilgrim from the sky at the
+  **centre of the screen** with full HP and returns to avatar mode. HP, downed state,
+  free-summon timer and selected sword state persist in saves.
 
 - **Ownership** — whoever is within **sight range** (9 m) of the drop — the nearest of the
   villagers **or Mira** — claims a newly dropped animal; dropping it at someone's feet
@@ -606,7 +605,7 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
   god view ↔ walking; in god view the pilgrim is **despawned**, and entering avatar mode
   drops them from the sky (fall animation, no screen flash; the follow camera falls with
-  them) at the idol or their last spot; returning to god view makes them rise into the
+  them) at the **centre of the screen**; returning to god view makes them rise into the
   sky and vanish while the follow camera stays on the ground watching them go — only once
   they have vanished does the god camera take over. `WASD`
   camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**, **`1` draws/sheathes the
@@ -939,7 +938,7 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `toggleWildMenu` / `chooseWild(k, { autoStart })` / `setWild(k)` / `selectedWild`, `wilds`
 (`wilds.wilds`, `spawnAt(kind, x, z)`, `hurtBySword(g, dmg, x, z, env)`, `snapshot()`,
 `restore(list)`; each wild has `grab()`, `holdTo(x, z)`, `release()`, `canGrab()`),
-`spawnAvatar('idol' | 'prev')` / `summonAvatar(where)` / `avatarDowned` / `avatarFreeAt`,
+`spawnAvatar()` / `summonAvatar()` / `avatarDowned` / `avatarFreeAt`,
 `avatar.hp` / `avatar.maxHp` / `avatar.downed` / `avatar.hasSword` / `avatar.wielding` /
 `avatar.descending` / `avatar.ascending` / `avatar.tryAttack()` / `avatar.toggleSword()` /
 `avatar.hurt(dmg)` / `avatar.spawnFromSky(x, z, yaw)` / `avatar.beginAscend()` /

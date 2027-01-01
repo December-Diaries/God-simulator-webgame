@@ -101,8 +101,9 @@ doubt, ask before building; **repeat these back when asked what is still pending
   or is free after 480 s (one game day). Spawning/returning uses a sky fall/ascent
   animation (no flash; the follow camera drops with the pilgrim, and on ascent stays on
   the ground watching the pilgrim rise until they vanish and the god camera returns),
-  the avatar is despawned in god mode, and every entry/summon opens a **sky-drop menu**
-  to drop at the idol or the last spot. State saves (HP, downed,
+  the avatar is despawned in god mode, and every entry/summon drops the pilgrim at the
+  **centre of the screen** (the god camera's focus point) — the two-option sky-drop menu
+  was removed on request. State saves (HP, downed,
   free timer, last spot, sword drawn).
 - **Graves & vacant homes** — 1 game day (480 s) after a villager/Mira dies, the body
   vanishes and a named procedural **grave** (ink plaque, rounded headstone, mound,

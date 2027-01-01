@@ -136,9 +136,7 @@ const wildCostEl = document.getElementById('wild-cost');
 const avatarHpEl = document.getElementById('avatar-hp');
 const avatarHpFillEl = document.getElementById('avatar-hp-fill');
 const avatarHpNumEl = document.getElementById('avatar-hp-num');
-const spawnMenuEl = document.getElementById('spawn-menu');
-const spawnIdolBtn = document.getElementById('spawn-idol');
-const spawnPrevBtn = document.getElementById('spawn-prev');
+
 const faithBoxEl = document.getElementById('faith-card');
 const faithPanelEl = document.getElementById('faith-panel');
 const faithCloseEl = document.getElementById('faith-close');
@@ -370,50 +368,21 @@ async function boot() {
   avatar.despawn();
   avatar.group.visible = false;
 
-  // ---- the pilgrim's sword, hit points, defeat, sky descent/ascent & spawn choice ----
+  // ---- the pilgrim's sword, hit points, defeat & sky descent/ascent (spawns at screen centre) ----
   const AVATAR_SUMMON_COST = 30;   // Faith Points to summon the pilgrim at once
   const AVATAR_FREE_AFTER = 480;   // one full game day (480 s) before the summon is free
-  const AVATAR_START = { x: 2.25, z: 8.7 };
+  const AVATAR_FALLBACK = { x: 2.25, z: 8.7 };
   let avatarFreeAt = 0;            // sim.time when the free summon becomes available
-  let avatarLastPos = { x: AVATAR_START.x, z: AVATAR_START.z };
-  let spawnMenuOpen = false;
   const avatarHudCache = { pct: -1, modeLabel: '', modeTitle: '', hpShown: null };
   const fmtClock = (sec) => {
     const t = Math.max(0, Math.ceil(sec));
     return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
   };
-  function closeSpawnMenu() {
-    if (!spawnMenuOpen) return;
-    spawnMenuOpen = false;
-    if (spawnMenuEl) { spawnMenuEl.classList.remove('on'); spawnMenuEl.setAttribute('aria-hidden', 'true'); }
-  }
-  function updateSpawnMenu() {
-    if (!spawnMenuEl) return;
-    spawnMenuEl.classList.toggle('on', spawnMenuOpen);
-    spawnMenuEl.setAttribute('aria-hidden', spawnMenuOpen ? 'false' : 'true');
-    if (spawnPrevBtn) {
-      const nearIdol = Math.hypot(avatarLastPos.x - AVATAR_START.x, avatarLastPos.z - AVATAR_START.z) < 0.8;
-      spawnPrevBtn.disabled = nearIdol;
-      spawnPrevBtn.title = nearIdol ? 'Last spot (same as the idol right now)' : `Descend at your last spot (${avatarLastPos.x.toFixed(0)}, ${avatarLastPos.z.toFixed(0)})`;
-    }
-  }
   function avatarCanSummonNow() {
     return sim.time >= avatarFreeAt || faith.state.points >= AVATAR_SUMMON_COST;
   }
-  /** Mode pill / Tab in god view: pick where the pilgrim descends (idol or last spot). */
-  function requestSpawnMenu() {
-    if (sim.cutsceneActive || mode === 'avatar') return;
-    if (spawnMenuOpen) { closeSpawnMenu(); return; }
-    if (avatar.downed && !avatarCanSummonNow()) {
-      flashPreach(`The pilgrim can be summoned for ${AVATAR_SUMMON_COST} Faith Points — or returns free in ${fmtClock(avatarFreeAt - sim.time)} (you have ${Math.floor(faith.state.points)})`, true);
-      return;
-    }
-    spawnMenuOpen = true;
-    updateSpawnMenu();
-  }
-  /** Drop the pilgrim from the sky at the idol or at the last spot they stood. */
-  function spawnAvatar(where = 'idol') {
-    closeSpawnMenu();
+  /** Drop the pilgrim from the sky at whatever spot is in the centre of the god camera's view. */
+  function spawnAvatar() {
     if (sim.cutsceneActive || mode === 'avatar') return false;
     if (avatar.downed) {
       const free = sim.time >= avatarFreeAt;
@@ -430,23 +399,34 @@ async function boot() {
       }
       avatarFreeAt = 0;
     }
-    const base = where === 'prev' ? avatarLastPos : AVATAR_START;
-    const spot = resolveSpawn(base.x, base.z, 'animal', 'cat') || resolveSpawn(AVATAR_START.x, AVATAR_START.z, 'animal', 'cat') || AVATAR_START;
-    const yaw = Math.atan2(-spot.x, -spot.z);
+    // centre of the god camera's screen = the rig's focus point
+    const cx = Number.isFinite(rig.focus.tx) ? rig.focus.tx : AVATAR_FALLBACK.x;
+    const cz = Number.isFinite(rig.focus.tz) ? rig.focus.tz : AVATAR_FALLBACK.z;
+    const spot = resolveSpawn(cx, cz, 'animal', 'cat')
+      || resolveSpawn(AVATAR_FALLBACK.x, AVATAR_FALLBACK.z, 'animal', 'cat')
+      || AVATAR_FALLBACK;
+    // face the way the god camera was looking (so the follow camera starts exactly behind the pilgrim)
+    const godAz = rig.state && Number.isFinite(rig.state.az) ? rig.state.az : 0;
+    const yaw = godAz + Math.PI;
     avatar.setSword(faith.isUnlocked('wild'));
     avatar.spawnFromSky(spot.x, spot.z, yaw);
     setMode('avatar', { fromSpawn: true, flash: false });
     updatePowersHud();
     return true;
   }
-  /** Backwards-compatible helper: summon at a chosen place (default the idol). */
-  function summonAvatar(where = 'idol') { return spawnAvatar(where); }
-  if (spawnIdolBtn) spawnIdolBtn.addEventListener('click', () => { spawnAvatar('idol'); });
-  if (spawnPrevBtn) spawnPrevBtn.addEventListener('click', () => { spawnAvatar('prev'); });
-  updateSpawnMenu();
+  /** Mode pill / Tab in god view: drop the pilgrim from the sky at screen centre (or summon). */
+  function requestAvatarSpawn() {
+    if (sim.cutsceneActive || mode === 'avatar') return;
+    if (avatar.downed && !avatarCanSummonNow()) {
+      flashPreach(`The pilgrim can be summoned for ${AVATAR_SUMMON_COST} Faith Points — or returns free in ${fmtClock(avatarFreeAt - sim.time)} (you have ${Math.floor(faith.state.points)})`, true);
+      return;
+    }
+    spawnAvatar();
+  }
+  /** Backwards-compatible helper. */
+  function summonAvatar() { return spawnAvatar(); }
 
   window.addEventListener('avatar-down', () => {
-    avatarLastPos = { x: avatar.pos.x, z: avatar.pos.z };
     if (mode === 'avatar') setMode('god', { flash: false });
     avatarFreeAt = sim.time + AVATAR_FREE_AFTER;
     flashPreach(`The pilgrim has fallen! Summon them again for ${AVATAR_SUMMON_COST} Faith Points — or wait a day for free`, true);
@@ -1034,7 +1014,7 @@ async function boot() {
   // other mouse button is left alone so right-drag still orbits (and middle-drag pans) the
   // camera while the ghost ring keeps following the pointer. Only Esc cancels placement.
   stage.addEventListener('pointerdown', (e) => {
-    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); if (weatherMenuOpen) closeWeatherMenu(); if (wildMenuOpen) closeWildMenu(); if (faithPanelOpen) setFaithPanel(false); if (spawnMenuOpen) closeSpawnMenu(); return; }
+    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); if (weatherMenuOpen) closeWeatherMenu(); if (wildMenuOpen) closeWildMenu(); if (faithPanelOpen) setFaithPanel(false); return; }
     if (e.pointerType === 'mouse' && e.button !== 0) return; // right/middle: camera orbit/pan keeps working
     e.stopPropagation();
     e.preventDefault();
@@ -2122,8 +2102,7 @@ async function boot() {
     next = next === 'avatar' ? 'avatar' : 'god';
     // Direct calls (tests / cutscene / params) drop the pilgrim from the sky if they are not out yet.
     if (next === 'avatar' && !fromSpawn && (avatar.downed || !avatar.group.visible || avatar.ascending)) {
-      const where = avatar.downed ? 'idol' : 'prev';
-      spawnAvatar(where);
+      spawnAvatar();
       return;
     }
     if (next === mode) return;
@@ -2134,7 +2113,6 @@ async function boot() {
       if (grab.busy) grab.cancel();
       deselect();
     }
-    closeSpawnMenu();
     const willAscend = !onFoot && avatar.group.visible && !avatar.downed && !avatar.ascending;
     avatar.setActive(onFoot);
     if (onFoot) {
@@ -2164,7 +2142,7 @@ async function boot() {
     if (!veil.classList.contains('hidden')) return;
     if (e.key === 'Tab') {
       e.preventDefault();
-      if (mode === 'avatar') setMode('god'); else requestSpawnMenu();
+      if (mode === 'avatar') setMode('god'); else requestAvatarSpawn();
       return;
     }
     if (e.code === 'KeyE' && grab.dragging) {
@@ -2183,7 +2161,6 @@ async function boot() {
       return;
     }
     if (e.code === 'Escape') {
-      if (spawnMenuOpen) { closeSpawnMenu(); return; }
       if (placing) { cancelPlacement(); return; }
       if (animalMenuOpen) { closeAnimalMenu(); return; }
       if (weatherMenuOpen) { closeWeatherMenu(); return; }
@@ -2205,7 +2182,7 @@ async function boot() {
     if (idx >= 0) { e.preventDefault(); uiAbilityClick(ABILITY_ORDER[idx]); }
   });
   if (modeBtn) modeBtn.addEventListener('click', () => {
-    if (mode === 'avatar') setMode('god'); else requestSpawnMenu();
+    if (mode === 'avatar') setMode('god'); else requestAvatarSpawn();
     modeBtn.blur();
   });
   soundBtn.addEventListener('click', () => {
@@ -2914,9 +2891,6 @@ async function boot() {
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
     const followerBlock = (follower.held || follower.falling) ? null : { x: follower.pos.x, z: follower.pos.z, r: follower.blocker ? follower.blocker.r : 0.26, person: true };
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
-    if (mode === 'avatar' && !avatar.downed && !avatar.descending && avatar.group.visible) {
-      avatarLastPos = { x: avatar.pos.x, z: avatar.pos.z };
-    }
     const npcEnv = {
       wx, night: daytime.night, homestead, cattle, npcs, village, faith,
       tod: sim.tod, elapsed: sim.time,
@@ -3193,7 +3167,7 @@ async function boot() {
       tod: sim.tod,
       weather: { weather: weather.state.weather, timeLeft: weather.state.timeLeft },
       faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
-      avatar: { hp: Math.round(avatar.hp), downed: avatar.downed, freeAt: avatar.downed ? avatarFreeAt : null, wielding: avatar.wielding, lastX: +avatarLastPos.x.toFixed(2), lastZ: +avatarLastPos.z.toFixed(2) },
+      avatar: { hp: Math.round(avatar.hp), downed: avatar.downed, freeAt: avatar.downed ? avatarFreeAt : null, wielding: avatar.wielding },
       follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower, favourite: follower.favourite, reputation: follower.reputation, hp: Math.round(follower.hp), dead: follower.isDead, deadAt: Number(follower.debug.deadAt) || 0, graveBuilt: !!follower.debug.graveBuilt },
       homestead: { delivered: homestead.delivered, built: homestead.built },
       goats: cattle.snapshot(),
@@ -3231,10 +3205,6 @@ async function boot() {
     avatar.setSword(faith.isUnlocked('wild'));
     avatar.restoreVitals({ hp: avSaved.hp, downed: !!avSaved.downed, wielding: !!avSaved.wielding });
     avatarFreeAt = avSaved.downed ? (Number.isFinite(Number(avSaved.freeAt)) ? Number(avSaved.freeAt) : sim.time + AVATAR_FREE_AFTER) : 0;
-    avatarLastPos = {
-      x: Number.isFinite(Number(avSaved.lastX)) ? Number(avSaved.lastX) : (Number.isFinite(Number(avSaved.x)) ? Number(avSaved.x) : AVATAR_START.x),
-      z: Number.isFinite(Number(avSaved.lastZ)) ? Number(avSaved.lastZ) : (Number.isFinite(Number(avSaved.z)) ? Number(avSaved.z) : AVATAR_START.z),
-    };
     if (mode === 'avatar') setMode('god', { silent: true, flash: false });
     animalMenuOpen = false;
     weatherMenuOpen = false;
@@ -3277,7 +3247,6 @@ async function boot() {
     // the pilgrim is despawned in god view until dropped from the sky
     avatar.despawn();
     avatar.group.visible = false;
-    updateSpawnMenu();
     rebuildGraves();
   }
 
@@ -3309,12 +3278,10 @@ async function boot() {
     if (pauseScreenEl) { pauseScreenEl.hidden = true; pauseScreenEl.classList.remove('on'); }
     activeSlot = slot; playerName = cleanName(name) || 'Keeper';
     avatarFreeAt = 0;
-    avatarLastPos = { x: AVATAR_START.x, z: AVATAR_START.z };
     avatar.setSword(false);
     avatar.restoreVitals({ hp: avatar.maxHp, downed: false, wielding: false });
     avatar.despawn();
     clearGraves();
-    closeSpawnMenu();
     sound.start();
     if (canStore) setActiveSlot(slot);
     veil.classList.add('hidden');
@@ -3407,7 +3374,6 @@ async function boot() {
       closeAnimalMenu();
       closeWeatherMenu();
       closeWildMenu();
-      closeSpawnMenu();
       setFaithPanel(false);
       if (avatar && avatar.shiftLock) avatar.setShiftLock(false);
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
