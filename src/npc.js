@@ -269,7 +269,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         g.updateMatrixWorld(true);
         const hq = new THREE.Quaternion();
         hand.getWorldQuaternion(hq);
-        const want = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.12, 0.28, -0.12, 'YXZ'));
+        const want = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.12, 0.28, -0.12, 'YXZ'))
+          .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI));
         axeMesh.quaternion.copy(hq.invert().multiply(want));
         const hs = new THREE.Vector3();
         hand.getWorldScale(hs);
@@ -352,7 +353,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       hunger: 0.2 + index * 0.045,
       carrying: false, claimedLog: null, carrySell: false,
       // axe & woodcutting: the village woodcutter starts with an axe and fells a tree each day
-      hasAxe: isWoodcutter, lastChopDay: -1,
+      hasAxe: isWoodcutter, lastChopDay: -1, extraChopDay: -1,
+      // quick-sale challenge: the day's tree drops 3 logs; selling all 3 under 30 s delights them
+      batchDay: -1, batchSold: 0, batchSize: 3, batchStart: 0, quickSaleStart: 0,
+      carryingSellDay: -1,
       woodNeed: false, woodIn: 46 + index * 9, woodT: 0,
       visitIn: 20 + index * 13, strollIn: 36 + index * 15, sinceHomePray: 20 + index * 5, sinceIdolPray: 40 + index * 17,
       autoPreachIn: 34 + index * 10, preachPending: false, preachCooldown: 0,
@@ -960,19 +964,23 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         }
       }
 
-      // ---- axes: the woodcutter fells one tree a day to sell logs; other axe-bearers chop when short of firewood ----
+      // ---- axes: the woodcutter fells one tree a day to sell its logs, then may chop one extra
+      //      tree for his own firewood; other axe-bearers chop when short of firewood ----
       if (!S.carrying && S.hasAxe && env.forest && night < 0.55 && !wet) {
         const pro = S.role === 'woodcutter';
-        const day = Math.floor((env.elapsed || 0) / 480);
-        const shopNow = village && village.shop;
-        const wantsChop = pro
-          ? (S.lastChopDay !== day && shopOpenNow(tod) && shopNow && shopNow.till > 0)
-          : (S.woodNeed && S.lastChopDay !== day && woodCount() < 2);
+        const day = Number.isFinite(env.day) ? env.day : Math.floor((env.elapsed || 0) / 480);
+        let wantsChop = false, sell = false;
+        if (pro) {
+          if (S.lastChopDay !== day) { wantsChop = true; sell = true; }              // the day's 3-log sale tree
+          else if (S.extraChopDay !== day && (S.woodNeed || woodCount() < 4)) { wantsChop = true; sell = false; } // personal extra
+        } else if (S.woodNeed && S.extraChopDay !== day && woodCount() < 2) {
+          wantsChop = true; sell = false;
+        }
         if (wantsChop) {
           const pick = env.forest.nearestChop(pos.x, pos.z, pro ? 60 : 36, S.id);
           if (pick) {
             pick.tree.reservedBy = S.id;
-            return { type: 'chopTree', tree: pick.tree, target: { x: pick.x, z: pick.z } };
+            return { type: 'chopTree', tree: pick.tree, target: { x: pick.x, z: pick.z }, sell };
           }
         }
       }
@@ -1136,7 +1144,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         a('sellWood', 1.7, 'Interact');
       } else if (task.type === 'chopTree') {
         if (task.tree) face(task.tree.x, task.tree.z);
-        a('chopTree', 16, '1H_Melee_Attack_Chop', { loop: true, clampEnd: false, timeScale: 1.15, extra: { nextSwing: 0.2, strikeAt: 0 } });
+        a('chopTree', 16, '1H_Melee_Attack_Chop', { loop: true, clampEnd: false, timeScale: 1.15, extra: { nextSwing: 0.2, strikeAt: 0, sell: !!task.sell, timerStarted: false } });
       } else if (task.type === 'cook') {
         face(VILLAGE.firepit.x, VILLAGE.firepit.z);
         a('cook', 3.0, 'Interact');
@@ -1211,17 +1219,19 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         const log = task && task.log;
         if (log && env.homestead.takeLog(log)) {
           S.carrying = true;
-          S.carrySell = !!(S.hasAxe && S.role === 'woodcutter');
+          S.carrySell = !!(S.hasAxe && S.role === 'woodcutter' && log.sellBatch);
+          S.carryingSellDay = S.carrySell ? (Number.isFinite(Number(log.sellDay)) ? Number(log.sellDay) : S.batchDay) : -1;
           S.claimedLog = null;
           emit('pickupWood', api.npc);
         } else {
           if (log) log.claimed = false;
           S.claimedLog = null;
-          S.carrySell = false;
+          S.carrySell = false; S.carryingSellDay = -1;
         }
         enterThink(0.1);
       } else if (act.type === 'sellWood') {
         const shop = village && village.shop;
+        let happy = null;
         if (shop && S.carrying) {
           const paid = Math.min(WOOD_PRICE, Math.max(0, Math.floor(shop.till)));
           if (paid > 0) {
@@ -1230,16 +1240,38 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
             shop.wood = (shop.wood || 0) + 1;
             bumpReputation(0.01, 'sold-wood');
             emit('saleWood', { npc: api.npc, paid, coins: S.coins });
+            // quick-sale challenge: sell every log of the day's tree in under 30 s from the first cut
+            if (S.carrySell && S.batchDay >= 0 && S.carryingSellDay === S.batchDay) {
+              S.batchSold = (S.batchSold || 0) + 1;
+              if (S.batchSold >= S.batchSize) {
+                const nowT = (env && Number.isFinite(env.elapsed)) ? env.elapsed : lastSimTime;
+                const secs = Math.max(0, nowT - S.batchStart);
+                S.batchDay = -1; S.batchSold = 0; S.quickSaleStart = 0;
+                if (secs < 30) {
+                  if (S.isFollower) addDevotion(0.15, 'quick-sale'); else addTrust(10, 'quick-sale');
+                  bumpReputation(0.05, 'quick-sale');
+                  happy = { seconds: secs };
+                  emit('woodcutterHappy', { npc: api.npc, seconds: secs, devotion: S.isFollower ? 0.15 : 0, trust: S.isFollower ? 0 : 10 });
+                }
+              }
+            }
           }
         }
-        S.carrying = false; S.carrySell = false;
-        enterThink(0.35);
+        S.carrying = false; S.carrySell = false; S.carryingSellDay = -1;
+        if (happy) {
+          // beaming: a little cheer in place before getting back to it
+          S.state = 'act'; S.task = null; S.path = null; S.leg = null; S.navGoal = null;
+          S.act = { type: 'cheer', t: 0, dur: 1.8, clip: 'Cheer' };
+          anim.play('Cheer', { fade: 0.18, loop: false, clampEnd: true, restart: true });
+        } else {
+          enterThink(0.35);
+        }
       } else if (act.type === 'chopTree') {
         const tr = task && task.tree;
         if (tr && tr.reservedBy === S.id) tr.reservedBy = null;
         enterThink(0.9); // let the felled logs settle before gathering them
       } else if (act.type === 'stackWood') {
-        S.carrying = false; S.carrySell = false;
+        S.carrying = false; S.carrySell = false; S.carryingSellDay = -1;
         S.woodNeed = false; S.woodT = 0; S.woodIn = 70 + Math.random() * 26;
         home.addWood();
         repayWoodDebts(api.npc, env);
@@ -1675,16 +1707,31 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         if (!tr || !env.forest || !env.forest.alive(tr)) { finishAct(env); return; }
         S.targetYaw = Math.atan2(tr.x - pos.x, tr.z - pos.z);
         if (a.nextSwing === undefined) { a.nextSwing = 0.2; a.strikeAt = 0; }
+        const dayNow = (env && Number.isFinite(env.day)) ? env.day : Math.floor(((env && env.elapsed) || 0) / 480);
         if (a.t >= a.nextSwing) {
           a.nextSwing = a.t + 0.74;
           a.strikeAt = a.t + 0.27;
+          // the quick-sale clock starts with the first swing ("from the moment they started to cut")
+          if (a.sell && !a.timerStarted) {
+            a.timerStarted = true;
+            S.quickSaleStart = (env && Number.isFinite(env.elapsed)) ? env.elapsed : lastSimTime;
+          }
           anim.play('1H_Melee_Attack_Chop', { fade: 0.06, loop: false, clampEnd: true, timeScale: 1.22, restart: true });
         }
         if (a.strikeAt && a.t >= a.strikeAt) {
           a.strikeAt = 0;
-          const res = env.forest.hitTree(tr, 1, api.npc);
+          const res = env.forest.hitTree(tr, 1, api.npc, { sell: !!a.sell, day: dayNow });
           if (res && res.cut) {
-            S.lastChopDay = Math.floor(((env && env.elapsed) || 0) / 480);
+            const nowT = (env && Number.isFinite(env.elapsed)) ? env.elapsed : lastSimTime;
+            if (a.sell) {
+              S.lastChopDay = dayNow;
+              S.batchDay = dayNow;
+              S.batchSold = 0;
+              S.batchSize = res.logs || 3;
+              S.batchStart = Number.isFinite(S.quickSaleStart) && S.quickSaleStart > 0 ? S.quickSaleStart : nowT;
+            } else {
+              S.extraChopDay = dayNow;
+            }
             emit('treeFelled', { npc: api.npc, tree: tr });
             finishAct(env);
             return;
@@ -1704,6 +1751,11 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (S.dead) { if (axeMesh) axeMesh.visible = false; anim.update(dt); return; }
       if (axeMesh) axeMesh.visible = !!S.hasAxe && !S.carrying;
       S.env = env;
+      // yesterday's quick-sale challenge expires at the day boundary
+      if (S.batchDay >= 0) {
+        const envDay = Number.isFinite(env.day) ? env.day : Math.floor(((env.elapsed || 0)) / 480);
+        if (S.batchDay !== envDay) { S.batchDay = -1; S.batchSold = 0; S.quickSaleStart = 0; }
+      }
       const wx = env.wx;
       drawNameTag();
       favStar.visible = !!S.favourite;
@@ -2245,6 +2297,11 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           house: S.house ? { plotId: S.house.plotId, session: S.house.session, wait: S.house.wait || 0 } : null,
           hasRod: !!S.hasRod, fishIn: Math.max(0, Number(S.fishIn) || 0), rodWished: !!S.rodWished, fishFirst: !!S.fishFirst,
           hasAxe: !!S.hasAxe, lastChopDay: Number.isFinite(Number(S.lastChopDay)) ? Number(S.lastChopDay) : -1,
+          extraChopDay: Number.isFinite(Number(S.extraChopDay)) ? Number(S.extraChopDay) : -1,
+          batchDay: Number.isFinite(Number(S.batchDay)) ? Number(S.batchDay) : -1,
+          batchSold: Math.max(0, Math.floor(Number(S.batchSold) || 0)),
+          batchSize: Math.max(1, Math.floor(Number(S.batchSize) || 3)),
+          batchStart: Number(S.batchStart) || 0,
           hp: Math.round(S.hp === undefined ? 60 : S.hp), dead: !!S.dead,
           deadAt: Number(S.deadAt) || 0, graveBuilt: !!S.graveBuilt,
           name2: S.name, role2: S.role, model2: S.model, tint2: S.tint, h2: S.h, replacement: !!S.replacement,
@@ -2310,7 +2367,12 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.fishing = false;
         if (d.hasAxe !== undefined) S.hasAxe = !!d.hasAxe;
         S.lastChopDay = Number.isFinite(Number(d.lastChopDay)) ? Number(d.lastChopDay) : -1;
-        S.carrySell = false;
+        S.extraChopDay = Number.isFinite(Number(d.extraChopDay)) ? Number(d.extraChopDay) : -1;
+        S.batchDay = Number.isFinite(Number(d.batchDay)) ? Number(d.batchDay) : -1;
+        S.batchSold = Math.max(0, Math.floor(Number(d.batchSold) || 0));
+        S.batchSize = Math.max(1, Math.floor(Number(d.batchSize) || 3));
+        S.batchStart = Number(d.batchStart) || 0;
+        S.quickSaleStart = 0; S.carryingSellDay = -1; S.carrySell = false;
         if (axeMesh) axeMesh.visible = !!S.hasAxe && !S.dead;
         S.tenant = !!d.tenant; S.preset = d.preset === undefined ? null : d.preset;
         S.stance = S.isFollower ? 'follower' : S.trust >= 60 ? 'drawn' : S.trust >= 26 ? 'curious' : 'fanatic';

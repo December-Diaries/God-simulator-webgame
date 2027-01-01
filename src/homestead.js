@@ -248,6 +248,7 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
     return logs.filter((l) => l.state === 'rest' && !l.claimed).map((l) => ({
       x: +l.x.toFixed(2), z: +l.z.toFixed(2), yaw: +l.yaw.toFixed(3),
       ownerId: l.ownerId || null, ownerName: l.ownerName || null,
+      sellBatch: !!l.sellBatch, sellDay: Number.isFinite(Number(l.sellDay)) ? Number(l.sellDay) : -1,
     }));
   }
 
@@ -260,6 +261,8 @@ export function createHomestead({ world, scene, site = SHELTER_SITE, onLogLand =
       if (Math.hypot(x, z) < 3.3) continue;
       const l = makeRestingLog(x, z, Number(s.yaw) || 0, world.groundHeight(x, z) - 0.015);
       if (s.ownerId && s.ownerName) { l.ownerId = s.ownerId; l.ownerName = s.ownerName; }
+      l.sellBatch = !!s.sellBatch;
+      l.sellDay = Number.isFinite(Number(s.sellDay)) ? Number(s.sellDay) : -1;
       logs.push(l);
     }
   }

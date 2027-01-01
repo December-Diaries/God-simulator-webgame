@@ -189,7 +189,9 @@ village, shop) and the in-game day/time. **Show more events** opens a large cent
 box listing the full scrollable chronicle (newest first, up to 200 entries); close it with
 the ✕, the Close button, `Esc` or a click on the dimmed backdrop. While it is open the
 game's hotkeys wait so keystrokes don't leak into the valley. The feed is saved and
-restored with the valley.
+restored with the valley. A small **`›` chevron** in the card's header collapses the whole
+feed to just a glassy **`‹` button** (its direction flips); click that button to bring the
+card back. The collapsed/expanded choice is remembered in this browser.
 
 **Cooldowns on the ability buttons:** while an ability is resting its button turns dark,
 its seconds count down in bright cream (e.g. `12s`) and an amber fill rises from the bottom
@@ -632,15 +634,23 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   carries its trunk hit circle for the pilgrim, the herd, the villagers and nav routes.
   **Axes, felling & logs:** the **237 playable-area trees are cuttable resources** — the
   woodcutter **Bram** (and any later woodcutter settler, e.g. Corwin) spawns with an **axe
-  mesh in hand** and `hasAxe = true`. Each axe hit makes the **whole tree blink and
-  shudder** for 0.4 s — bark flashes warm gold + wobbles in the shader, the leaves light
-  up in sync (like an enemy hit-flash) — and takes 3–4 hits by size. When it breaks, the
-  tree vanishes (leaves hidden, trunk clipped from the main and shadow passes, trunk
-  collision removed) and **drops 2–3 logs** at its base (owned by the chopper, scattered
-  clear of the stump). Woodcutters fell **one tree per day** while the shop is open and
-  has coins, gather each log one by one and carry it to the shop, **selling every log for
-  3 coins** from the till (the shop keeps a wood stock); any other axe-bearer chops when
-  short of firewood. Felled/damaged trees, dropped logs and the axe survive saves.
+  mesh in hand** (blade facing forward) and `hasAxe = true`. Each axe hit makes the
+  **whole tree blink and shudder** for 0.4 s — bark flashes warm gold + wobbles in the
+  shader, the leaves light up in sync (like an enemy hit-flash) — and takes 3–4 hits by
+  size. When it breaks, the tree vanishes (leaves hidden, trunk clipped from the main and
+  shadow passes, trunk collision removed) and **drops 3 logs** at its base (owned by the
+  chopper, scattered clear of the stump). The woodcutter fells **one tree every day**
+  (never gated on the till or shop hours), gathers its logs one by one and sells each at
+  the shop for **3 coins** whenever it is open and can pay (otherwise the log goes on the
+  home firewood pile); the shop keeps a wood stock. **After the daily sale tree is cut he
+  may chop one extra tree per day for his own firewood** whenever his home pile is low
+  (or WoodNeed is up). **Quick-sale
+  challenge:** the clock starts at the first axe swing of the day's tree — if all **3 logs
+  are sold in under 30 s** (doable by **dragging the woodcutter** between the fallen logs
+  and the shop counter to skip the walk), he gets happy: a **Cheer**, **+15% devotion**
+  if he is a follower (otherwise **+10 trust**), a +0.05 reputation bump, a flash line
+  and a chronicle entry. Any other axe-bearer chops when short of firewood. Felled/damaged
+  trees, dropped logs, batch progress and the axe survive saves.
 - **Day/night (`src/daylight.js`)** — 480 s per day. A stop table keyed on sun elevation
   drives the sun arc (sunrise 05:54 east, sunset 18:51 west), a low moon behind the idol
   (rises 19:18, sets 05:24), sky colours, stars, light rig, fog, environment, exposure,
@@ -1001,6 +1011,11 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 (`wilds.wilds`, `spawnAt(kind, x, z)`, `hurtBySword(g, dmg, x, z, env)`, `snapshot()`,
 `restore(list)`; each wild has `grab()`, `holdTo(x, z)`, `release()`, `canGrab()`),
 `spawnAvatar()` / `summonAvatar()` / `avatarDowned` / `avatarFreeAt`,
+**Building push-out:** whenever a shed/coop is finished, a building plot goes solid
+(first session) or a cottage / Mira's shelter completes, every creature standing inside
+the new footprint — pilgrim, Mira, villagers, cattle/pets and wilds — is pushed to the
+nearest free spot outside it, so nobody is trapped when the walls go up. Loading a save
+where the pilgrim was left inside a solid building also steps them out automatically.
 `world.trees` (`id, x, z, r, h, hp, maxHp, alive, hitT, reservedBy`) / `world.hitTree(tree|id, dmg)` / `world.nearestTree(x, z, maxR)` / `world.snapshotTrees()` / `world.restoreTrees(list)` / `world.resetTrees()`;
 `forest.nearestChop(x, z, maxR, selfId)` / `forest.hitTree(tree, dmg, npc)` / `forest.alive(tree)`;
 `avatar.hp` / `avatar.maxHp` / `avatar.downed` / `avatar.hasSword` / `avatar.wielding` /

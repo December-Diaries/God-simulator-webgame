@@ -87,11 +87,16 @@ doubt, ask before building; **repeat these back when asked what is still pending
   choppable (3–4 axe hits by size). Every axe hit blinks & shudders the whole tree
   (bark shader flash + wobble, leaves brighten in sync, 0.4 s); a broken tree disappears
   (leaves hidden, trunk clipped in main + shadow pass, collision circle removed) and
-  drops 2–3 logs owned by the chopper. Bram the woodcutter starts with an axe in hand
-  (`hasAxe`, persisted); once per day while the shop is open and has coins he fells a
-  tree, gathers its logs and sells each for 3 coins from the till (shop keeps a wood
-  stock). Other woodcutter settlers (Corwin) spawn with axes too; any axe-bearer chops
-  when short of firewood. Tree damage/felled state and the axe are saved.
+  drops 3 logs owned by the chopper. Bram the woodcutter starts with an axe in hand
+  (`hasAxe`, persisted; blade now faces forward). He fells one tree every day regardless
+  of shop hours/till, gathers logs and sells each for 3 coins when the shop is open and
+  can pay (else they go on the home pile); after the daily sale tree he may chop one
+  extra tree per day for personal firewood. **Quick-sale challenge:** timer starts at the
+  first chop swing; selling all 3 logs in <30 s (by dragging him between logs and shop)
+  makes him Cheer and grants +15% devotion (follower) or +10 trust, a chronicle entry.
+  Building completion / plot solidification now pushes all creatures out of the new
+  footprint (and loading a save unsticks a pilgrim left inside a building). Other
+  woodcutter settlers (Corwin) spawn with axes too.
 - **Recent events feed & chronicle; shop succession/looting; rarer malice** — a
   right-hand **Recent events** card shows the five newest of conversions, thefts/caught
   thieves/banishments, deaths, newcomers/settlers and shop news with a category icon and

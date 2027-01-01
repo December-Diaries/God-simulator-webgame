@@ -140,6 +140,7 @@ const eventsPanelEl = document.getElementById('events-panel');
 const eventsListEl = document.getElementById('events-list');
 const eventsCountEl = document.getElementById('events-count');
 const eventsMoreEl = document.getElementById('events-more');
+const eventsToggleEl = document.getElementById('events-toggle');
 const eventsModalEl = document.getElementById('events-modal');
 const eventsModalListEl = document.getElementById('events-modal-list');
 const eventsModalSubEl = document.getElementById('events-modal-sub');
@@ -257,16 +258,22 @@ async function boot() {
     return null;
   }
   /** One axe hit: blink the tree; when it falls, drop 2-3 logs that belong to the chopper. */
-  function forestHitTree(tree, dmg = 1, npc = null) {
+  function forestHitTree(tree, dmg = 1, npc = null, opts = null) {
     const res = world.hitTree(tree, dmg);
     if (!res.hit) return res;
     if (res.cut) {
-      const count = tree.h >= 5.2 ? 3 : 2;
-      const dropped = homestead.spawnLogs(count, [{ x: tree.x, z: tree.z, r: tree.r + 0.55 }], { x: tree.x, z: tree.z });
+      // every felled tree yields 3 logs (the woodcutter's daily sale batch)
+      const dropped = homestead.spawnLogs(3, [{ x: tree.x, z: tree.z, r: tree.r + 0.55 }], { x: tree.x, z: tree.z });
+      const sellBatch = !!(opts && opts.sell);
+      const sellDay = opts && Number.isFinite(Number(opts.day)) ? Number(opts.day) : -1;
       for (const l of dropped) {
         if (npc) { l.ownerId = npc.id; l.ownerName = npc.name; }
+        l.sellBatch = sellBatch;
+        l.sellDay = sellBatch ? sellDay : -1;
       }
-      try { window.dispatchEvent(new CustomEvent('tree-felled', { detail: { tree, npc, logs: dropped.length } })); } catch (err) { /* ignore */ }
+      res.logs = dropped.length;
+      res.sellBatch = sellBatch;
+      try { window.dispatchEvent(new CustomEvent('tree-felled', { detail: { tree, npc, logs: dropped.length, sellBatch } })); } catch (err) { /* ignore */ }
     }
     return res;
   }
@@ -310,7 +317,8 @@ async function boot() {
     } else if (name === 'preachIgnored' || name === 'listenDone') {
       onPreachEvent(name, data);
     } else if (name === 'built') {
-      // Mira's shelter is home to her pets too
+      // Mira's shelter is home to her pets too — and anyone standing in the new hut steps clear
+      pushCreaturesOutOfCircle(homestead.site.x, homestead.site.z, 0.82 + 0.24);
       cattle.refreshShelter('first', 'shed', { x: homestead.door.x, z: homestead.door.z, roam: 2.2 });
       cattle.refreshShelter('first', 'coop', { x: homestead.door.x, z: homestead.door.z, roam: 2.2 });
     }
@@ -409,6 +417,16 @@ async function boot() {
     } else if (name === 'shopAbandoned') {
       logEvent('shop', 'The shop stands abandoned — no keeper is left');
       flashPreach('The shop stands abandoned — no keeper is left to tend it', true);
+    } else if (name === 'woodcutterHappy') {
+      const nm = data.npc ? data.npc.name : 'The woodcutter';
+      const secs = (Math.max(0, Number(data.seconds) || 0)).toFixed(1);
+      if (data.devotion > 0) {
+        flashPreach(`${nm} sold all 3 logs in ${secs} s — beaming with pride! Devotion rises`, false);
+        logEvent('faith', `${nm} sold all 3 logs in ${secs} s — devotion grows (+15%)`);
+      } else {
+        flashPreach(`${nm} sold all 3 logs in ${secs} s — the woodcutter is delighted!`, false);
+        logEvent('village', `${nm} sold all 3 logs in ${secs} s — the woodcutter is delighted`);
+      }
     } else if (name === 'shopLooter') {
       const nm = data.npc ? data.npc.name : 'Someone';
       if (data.reason === 'thief') logEvent('crime', `${nm}, who has robbed the shop before, slips toward the abandoned stall`);
@@ -421,10 +439,17 @@ async function boot() {
       npcs.hearSermon(data.preacher, data.x, data.z, undefined, data.pulse || 0);
     } else if (name === 'pray') {
       npcs.witnessPrayer(data.npc.pos.x, data.npc.pos.z, 7.5, data.npc);
+    } else if (name === 'shed') {
+      // a new shed / coop is now solid: shove anyone standing inside it out of the way
+      const sh = data && data.npc ? (village.sheds[data.npc.id] && village.sheds[data.npc.id][data.kind]) : null;
+      if (sh) pushCreaturesOutOfCircle(sh.x, sh.z, (sh.r || 1.0) + 0.3);
     } else if (name === 'houseStep') {
-      if (data.plot) follower.blockNavCircle(data.plot.x, data.plot.z, 2.55);
+      if (data.plot) {
+        follower.blockNavCircle(data.plot.x, data.plot.z, 2.55);
+        pushCreaturesOutOfCircle(data.plot.x, data.plot.z, (data.plot.r || 2.15) + 0.12);
+      }
     } else if (name === 'houseBuilt') {
-      // (no cue — music only)
+      if (data && data.hut) pushCreaturesOutOfCircle(data.hut.x, data.hut.z, 2.15 + 0.12);
     } else if (name === 'tenant') {
       queueToast('A newcomer arrives', `${data.npc.name}, a ${data.npc.role}, rents ${data.landlord ? data.landlord.name + "'s" : 'a'} new cottage`, 'A new home in the village — rent is paid each morning.');
       logEvent('village', `${data.npc.name}, a ${data.npc.role}, rented a new cottage`);
@@ -784,6 +809,7 @@ async function boot() {
   const EVENT_COMPACT = 5;
   const eventFeed = [];        // { type, text, t, tod } oldest → newest
   let eventsModalOpen = false;
+  let eventsCollapsed = false;
   const EVENT_ICON = {
     faith: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.2L20.5 12l-6.3 2.8L12 21l-2.2-6.2L3.5 12l6.3-2.8z"/></svg>',
     crime: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.2"/><path d="M14.6 9.4c-.5-.8-1.5-1.2-2.6-1.2-1.5 0-2.5.8-2.5 1.9 0 2.5 5.2 1.1 5.2 3.8 0 1.2-1.1 2-2.7 2-1.2 0-2.2-.4-2.8-1.3M12 6.8v10.4"/></svg>',
@@ -858,6 +884,18 @@ async function boot() {
     }
     renderEventPanel();
   }
+  function setEventsCollapsed(on) {
+    eventsCollapsed = !!on;
+    if (eventsPanelEl) eventsPanelEl.classList.toggle('collapsed', eventsCollapsed);
+    if (eventsToggleEl) {
+      eventsToggleEl.setAttribute('aria-expanded', eventsCollapsed ? 'false' : 'true');
+      eventsToggleEl.setAttribute('aria-label', eventsCollapsed ? 'Show recent events' : 'Hide recent events');
+      eventsToggleEl.title = eventsCollapsed ? 'Show recent events' : 'Hide recent events';
+    }
+    try { localStorage.setItem('sg:eventsCollapsed', eventsCollapsed ? '1' : '0'); } catch (err) { /* ignore */ }
+  }
+  try { if (localStorage.getItem('sg:eventsCollapsed') === '1') setEventsCollapsed(true); } catch (err) { /* ignore */ }
+  if (eventsToggleEl) eventsToggleEl.addEventListener('click', () => { setEventsCollapsed(!eventsCollapsed); eventsToggleEl.blur(); });
   if (eventsMoreEl) eventsMoreEl.addEventListener('click', () => { openEventsModal(); eventsMoreEl.blur(); });
   if (eventsModalCloseEl) eventsModalCloseEl.addEventListener('click', closeEventsModal);
   if (eventsModalClose2El) eventsModalClose2El.addEventListener('click', closeEventsModal);
@@ -3126,6 +3164,127 @@ async function boot() {
     }
   }
 
+  /**
+   * Shove every creature out of a circle that just became solid (a finished shed/coop/hut,
+   * a building site going up, Mira's finished shelter). The pilgrim is moved through
+   * avatar.place so their footing/camera stay valid; everyone else is nudged to the nearest
+   * free spot outside the new footprint.
+   */
+  function pushCreaturesOutOfCircle(x, z, r, { pad = 0.08 } = {}) {
+    if (!(r > 0) || !Number.isFinite(x) || !Number.isFinite(z)) return 0;
+    const obstacles = world.walkObstacles || world.obstacles;
+    const freeSpot = (px, pz, objR, selfBlock) => {
+      if (!Number.isFinite(px) || !Number.isFinite(pz)) return false;
+      if (Math.hypot(px, pz) > 71.5) return false;
+      if (world.river && world.river.isNear(px, pz, 0.35)) return false;
+      for (const o of obstacles) {
+        if (o === selfBlock || o.shedReserved) continue;
+        if (o.top !== undefined) continue; // low boulders / benches can be hopped, not walls
+        if (Math.hypot(px - o.x, pz - o.z) < o.r + objR * 0.45) return false;
+      }
+      return true;
+    };
+    const nudge = (obj, objR, apply, selfBlock = null) => {
+      const p = (obj && obj.pos) ? obj.pos : obj;
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) return false;
+      const dx = p.x - x, dz = p.z - z;
+      const d = Math.hypot(dx, dz);
+      const need = r + objR + pad;
+      if (d >= need) return false;
+      let ux, uz;
+      if (d < 1e-4) { ux = 1; uz = 0; }
+      else { ux = dx / d; uz = dz / d; }
+      let tx = x + ux * need, tz = z + uz * need;
+      if (!freeSpot(tx, tz, objR, selfBlock)) {
+        let found = false;
+        const a0 = Math.atan2(uz, ux);
+        for (let k = 1; k <= 20 && !found; k++) {
+          for (const sgn of [1, -1]) {
+            const a = a0 + sgn * k * 0.22;
+            const px = x + Math.cos(a) * need, pz = z + Math.sin(a) * need;
+            if (freeSpot(px, pz, objR, selfBlock)) { tx = px; tz = pz; found = true; break; }
+          }
+        }
+      }
+      apply(tx, tz);
+      return true;
+    };
+    let moved = 0;
+    // the pilgrim (walking, mid-transform or the god-view statue)
+    if (avatar && avatar.group && avatar.group.visible && !avatar.downed && !avatar.spawning) {
+      if (nudge(avatar, 0.34, (tx, tz) => { avatar.place(tx, tz, avatar.state.yaw); })) moved++;
+    }
+    // Mira
+    if (follower && follower.group && !follower.isDead && !follower.held && !follower.falling &&
+        !(follower.debug && follower.debug.act && (follower.debug.act.type === 'sleep' || follower.debug.act.type === 'shelter'))) {
+      if (nudge(follower, (follower.blocker && follower.blocker.r) || 0.3, (tx, tz) => {
+        follower.pos.x = tx; follower.pos.z = tz;
+        follower.pos.y = world.groundHeight(tx, tz) - 0.015;
+        if (follower.blocker) { follower.blocker.x = tx; follower.blocker.z = tz; }
+      })) moved++;
+    }
+    // villagers
+    for (const n of (npcs ? npcs.npcs : [])) {
+      const d = n.debug;
+      if (!d || d.dead || d.held || d.falling || d.wading || n.group.visible === false) continue;
+      if (d.act && (d.act.type === 'sleep' || d.act.type === 'shelter')) continue;
+      if (nudge(n, (d.blocker && d.blocker.r) || 0.26, (tx, tz) => {
+        n.pos.x = tx; n.pos.z = tz; n.pos.y = world.groundHeight(tx, tz) - 0.015;
+        if (d.blocker) { d.blocker.x = tx; d.blocker.z = tz; }
+        if (d.lastCheck) { d.lastCheck.x = tx; d.lastCheck.z = tz; }
+      })) moved++;
+    }
+    // the herd, chickens/ducks and pets
+    for (const g of (cattle ? cattle.goats : [])) {
+      if (g.held || g.falling || g.sleeping || g.state === 'arrive') continue;
+      if (nudge(g, g.r || 0.35, (tx, tz) => {
+        g.pos.x = tx; g.pos.z = tz; g.pos.y = world.groundHeight(tx, tz) - 0.015;
+        g.blocker.x = tx; g.blocker.z = tz;
+        g.target = null; g.state = 'idle'; g.stateT = 1.4 + Math.random() * 1.2;
+      })) moved++;
+    }
+    // wild animals
+    for (const w of (wilds ? wilds.wilds : [])) {
+      if (w.held || w.falling || w.state === 'arrive' || w.state === 'dying') continue;
+      if (nudge(w, w.cfg ? w.cfg.radius : 0.45, (tx, tz) => {
+        w.pos.x = tx; w.pos.z = tz; w.pos.y = world.groundHeight(tx, tz) - 0.015;
+        w.blocker.x = tx; w.blocker.z = tz;
+        w.path = null; w.pathGoal = null;
+      })) moved++;
+    }
+    return moved;
+  }
+
+  /** Loading an old save: if the pilgrim was left inside a solid building, step them out. */
+  function unstuckAvatarFromSolids() {
+    if (!avatar || avatar.downed || !avatar.group || !avatar.group.visible) return false;
+    for (const o of (world.walkObstacles || world.obstacles)) {
+      if (!o || o.top !== undefined || o.slab || o.rest || o.shedReserved || o.tree) continue;
+      const need = o.r + 0.34 + 0.1;
+      const dx = avatar.pos.x - o.x, dz = avatar.pos.z - o.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= need) continue;
+      const ux = d > 1e-4 ? dx / d : 1, uz = d > 1e-4 ? dz / d : 0;
+      let tx = o.x + ux * need, tz = o.z + uz * need;
+      const a0 = Math.atan2(uz, ux);
+      for (let k = 0; k <= 24; k++) {
+        const a = k === 0 ? a0 : a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.24;
+        const px = o.x + Math.cos(a) * need, pz = o.z + Math.sin(a) * need;
+        if (Math.hypot(px, pz) > 71.5) continue;
+        if (world.river && world.river.isNear(px, pz, 0.35)) continue;
+        let ok = true;
+        for (const q of (world.walkObstacles || world.obstacles)) {
+          if (q === o || q.top !== undefined || q.slab || q.rest || q.shedReserved) continue;
+          if (Math.hypot(px - q.x, pz - q.z) < q.r + 0.3) { ok = false; break; }
+        }
+        if (ok || k === 0) { tx = px; tz = pz; if (ok) break; }
+      }
+      avatar.place(tx, tz, avatar.state.yaw);
+      return true;
+    }
+    return false;
+  }
+
   function step(dt) {
     if (sim.hold) return 0;
     sim.time += dt;
@@ -3161,6 +3320,7 @@ async function boot() {
     const npcEnv = {
       wx, night: daytime.night, homestead, cattle, npcs, village, faith, forest,
       tod: sim.tod, elapsed: sim.time,
+      day: Math.floor(sim.time / (sim.dayLength > 0 ? sim.dayLength : 480)),
       avatarBlock: avatarShown ? aBlock : null, followerBlock,
       hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
       people: [...npcs.blockers.filter((b) => !b.graveDone), ...(avatarShown ? [aBlock] : []), ...(followerBlock ? [followerBlock] : []), ...wilds.blockerList],
@@ -3537,6 +3697,7 @@ async function boot() {
       for (let i = 0; i < village.huts.length; i++) village.huts[i].setWood(Number.isFinite(s.huts[i]) ? s.huts[i] : 2);
     }
     rebuildGraves();
+    unstuckAvatarFromSolids();
   }
 
   /** Write the current valley into the active slot. */
