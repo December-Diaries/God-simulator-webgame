@@ -101,7 +101,7 @@ move between devices) or a cloud backend without changing the slot model.
 
 | Input | God's-eye view | On foot (the pilgrim) |
 | --- | --- | --- |
-| `Tab` / mode pill | Wake the pilgrim **where they stand**: the stone statue turns back to flesh (height sweep, spin, golden ring) and the camera returns to the **pilgrim follow-camera framing** it last had. The god camera returns to its own remembered location | Turn back to stone **in place** (the pilgrim stays in the valley as a grey statue; no despawn, no flight) and the camera returns to the **god-view location** it was last at |
+| `Tab` / mode pill | Wake the pilgrim **where they stand**: the camera returns to the **pilgrim follow-camera framing** it last had and the stone statue turns back to flesh (height sweep, spin, golden ring). The god camera returns to its own remembered location on the next switch | Turn back to stone **in place** (the pilgrim stays in the valley as a grey statue; no despawn, no flight). The follow camera **holds on the pilgrim for the 0.7 s turn-to-stone animation**, then the view cuts to the **god-view location** it was last at |
 | `P` / pause button (top-right) | Pause / resume the valley — the pause screen also has **Resume**, **Save now** and **Return to menu** (`Esc` resumes) | same |
 | Locate (`F`, card / inspector crosshair) | Fly the god's eye to the follower / favourite / selected agent — the camera then **follows them** as they move until you press `WASD`/arrows or **left-drag** to pan the view (right-drag orbit and scroll/pinch zoom keep following) | — |
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
@@ -619,10 +619,13 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   plays a short **transformation animation** — a full turn, a soft scale pop, golden
   ground rings and a glowing **height sweep** that runs feet-to-head when turning to stone
   and head-to-feet when waking, blending the stone back into the pilgrim's colours over
-  0.7 s. Each mode remembers its own camera: the god view saves its focus, azimuth,
-  elevation and distance on the way in and restores them exactly on the way out, while
-  the pilgrim's follow camera (orbit, tilt, zoom) is saved on the way out and restored
-  around the same statue spot on the way back — so god ↔ avatar cycles never drift. A
+  0.7 s. Leaving avatar mode **holds the follow camera on the pilgrim** (with the on-foot
+  HUD still up) for that transformation, and only when it finishes does the camera move to
+  the god view. Each mode remembers its own camera: the god view saves its focus, azimuth,
+  elevation and distance on the way in and restores them exactly after the stone
+  animation, while the pilgrim's follow camera (orbit, tilt, zoom) is saved on the way out
+  and restored around the same statue spot on the way back — so god ↔ avatar cycles never
+  drift. Toggling back to the pilgrim mid-transformation reverses the sweep in place. A
   defeated pilgrim is the only one that respawns: summoning (30 FP / free after a day)
   materialises them at the god camera's coordinates with the golden-ring spawn animation.
   `WASD`

@@ -102,9 +102,10 @@ doubt, ask before building; **repeat these back when asked what is still pending
   own coordinates with a golden-ring spawn animation. The living pilgrim **never
   despawns**: in god view they stay in the valley as a grey stone statue, turning to stone
   /back to flesh with a 0.7 s transformation (height sweep of the stone texture, spin,
-  scale pop, golden rings). God view restores its remembered camera location on return;
-  avatar mode restores the saved pilgrim follow-camera framing around the statue — no
-  drift across cycles. State saves (HP, downed, free timer, position, facing, follow
+  scale pop, golden rings). Leaving avatar mode keeps the follow camera on the pilgrim for
+  that transformation, then cuts to the remembered god camera location; avatar mode
+  restores the saved pilgrim follow-camera framing around the statue — no drift across
+  cycles. State saves (HP, downed, free timer, position, facing, follow
   camera framing, sword drawn).
 - **Graves & vacant homes** — 1 game day (480 s) after a villager/Mira dies, the body
   vanishes and a named procedural **grave** (ink plaque, rounded headstone, mound,

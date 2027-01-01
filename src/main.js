@@ -472,7 +472,16 @@ async function boot() {
   });
   window.addEventListener('avatar-gone', () => {
     // legacy vanish path (only used by scripts/tests now): make sure the god view is live
-    if (mode === 'god' && !rig.enabled) { rig.enabled = true; rig.update(0); }
+    if (mode === 'god' && !rig.enabled) { restoreGodCam(); rig.enabled = true; rig.update(0); }
+  });
+  window.addEventListener('avatar-petrified', () => {
+    // the pilgrim has finished turning to stone on camera — now hand the view to the god camera
+    if (mode !== 'god') return;
+    petrifyHold = false;
+    rig.enabled = true;
+    restoreGodCam();
+    syncModeChrome(false);
+    if (!sim.cutsceneActive) rig.update(0);
   });
 
   // ---- graves: after one game day a fallen villager's body vanishes and a named grave takes its place ----
@@ -1891,7 +1900,7 @@ async function boot() {
     const st = faith.state;
     // ---- avatar health bar, summon button label & sword unlock ----
     avatar.setSword(faith.isUnlocked('wild'));
-    const onFoot = mode === 'avatar' && !avatar.downed;
+    const onFoot = (mode === 'avatar' || petrifyHold) && !avatar.downed;
     if (avatarHpEl) {
       avatarHpEl.hidden = !onFoot;
       if (onFoot) {
@@ -2115,6 +2124,7 @@ async function boot() {
 
   // ---------------- modes & buttons ----------------
   let mode = 'god';
+  let petrifyHold = false; // true while the pilgrim turns to stone on camera before the god view resumes
   let hintTimer = 0;
   const HINTS = {
     god: 'WASD roam · drag pan · right-drag orbit · click a follower · drag to lift · ‹ › switch · F locate',
@@ -2125,6 +2135,17 @@ async function boot() {
     document.body.classList.toggle('shift-lock', on);
     flashPreach(on ? 'Shift-lock on — move the mouse to look around (Q or Esc releases the cursor)' : 'Shift-lock off', false);
   });
+  /** Reflect the active mode on the mode pill, hint line and timer. */
+  function syncModeChrome(onFoot) {
+    if (modeBtn) {
+      modeBtn.classList.toggle('avatar', onFoot);
+      modeBtn.setAttribute('aria-label', onFoot ? 'Return to the god view' : 'Walk the meadow as the pilgrim');
+      modeBtn.title = onFoot ? 'Return to the god view (Tab)' : 'Walk the meadow (Tab)';
+    }
+    if (modeLabel) modeLabel.textContent = onFoot ? 'Return to the god view' : 'Walk the meadow';
+    if (hintText) hintText.textContent = HINTS[onFoot ? 'avatar' : 'god'];
+    if (hud.classList.contains('visible')) refreshHint(onFoot ? 12000 : 9000);
+  }
   function refreshHint(ms) {
     if (!hintEl) return;
     hintEl.classList.remove('faded');
@@ -2162,20 +2183,23 @@ async function boot() {
       avatarCamSaved = { az: avatar.state.tAz, el: avatar.state.tEl, dist: avatar.state.tDist };
       mode = 'god';
       avatar.setActive(false);
-      // the pilgrim stays in the valley and turns to stone; the god camera returns to its own spot
+      // the pilgrim stays in the valley and turns to stone in view of the follow camera;
+      // only once the stone transformation has finished (avatar-petrified) does the camera
+      // cut back to the god view's remembered location.
       if (avatar.group.visible && !avatar.downed && !avatar.spawning) avatar.beginPetrify();
-      restoreGodCam();
-      rig.enabled = true;
-      rig.update(0);
+      if (avatar.petrifying) {
+        // keep the pilgrim camera + on-foot HUD while the statue transformation plays out
+        petrifyHold = true;
+        rig.enabled = false;
+      } else {
+        petrifyHold = false;
+        restoreGodCam();
+        rig.enabled = true;
+        rig.update(0);
+      }
     }
-    if (modeBtn) {
-      modeBtn.classList.toggle('avatar', onFoot);
-      modeBtn.setAttribute('aria-label', onFoot ? 'Return to the god view' : 'Walk the meadow as the pilgrim');
-      modeBtn.title = onFoot ? 'Return to the god view (Tab)' : 'Walk the meadow (Tab)';
-    }
-    if (modeLabel) modeLabel.textContent = onFoot ? 'Return to the god view' : 'Walk the meadow';
-    if (hintText) hintText.textContent = HINTS[mode];
-    if (hud.classList.contains('visible')) refreshHint(onFoot ? 12000 : 9000);
+    if (onFoot) petrifyHold = false;
+    if (!petrifyHold) syncModeChrome(onFoot);
   }
 
   window.addEventListener('keydown', (e) => {
