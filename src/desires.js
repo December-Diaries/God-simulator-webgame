@@ -89,7 +89,7 @@ export function subReward(desire) {
  *     only offered for abilities the god has unlocked, skipped when that weather is
  *     already in the sky, and "sunlight at night" only after dark.
  */
-export function rollDesire({ allowSteal = true, offences = 0, ownedPets = [], allowEggPie = false, rand = Math.random, allowItem = false,
+export function rollDesire({ allowSteal = true, malice = 0.35, offences = 0, ownedPets = [], allowEggPie = false, rand = Math.random, allowItem = false,
   allowWeather = false, unlocked = [], night = false, currentWeather = 'clear' } = {}) {
   const pickDish = () => {
     // egg pie needs chickens (Tier III) so it only rolls once chickens are unlocked, and is worth a little more
@@ -124,8 +124,11 @@ export function rollDesire({ allowSteal = true, offences = 0, ownedPets = [], al
   }
 
   const r = rand();
-  // someone who has already done malicious acts is drawn back to them more often
-  const stealCut = allowSteal ? Math.min(0.62, 0.30 + 0.12 * Math.max(0, offences || 0)) : 0;
+  // Unkind wishes are rare: many villagers never roll one (malice 0), the rest only now
+  // and then. Repeat offenders fall back into old habits more easily, but the god's
+  // nudge is what usually tips a would-be thief into actually going through with it.
+  const m = Math.max(0, Math.min(1, Number(malice) || 0));
+  const stealCut = allowSteal ? Math.min(0.62, 0.28 * m + 0.10 * Math.max(0, offences || 0)) : 0;
   const mealCut = stealCut + 0.34;
 
   // ---- unkind wish: lift coins from the shop till ----
@@ -189,7 +192,7 @@ export function describeDesire(d) {
     return {
       type: 'steal', icon: 'coins',
       title: `${d.coins} coin${d.coins === 1 ? '' : 's'} from the shop till`,
-      detail: `An unkind wish: take ${d.coins} coin${d.coins === 1 ? '' : 's'} from the shop till. Nudge this villager to slip in when neither Orrin nor Mara is watching — or carry the shopkeeper away first. If the thief is caught, the coins stay in the till, and the town remembers who did it.`,
+      detail: `An unkind wish: take ${d.coins} coin${d.coins === 1 ? '' : 's'} from the shop till. Nudge this villager to slip in when no shopkeeper is watching — or carry the shopkeeper away first. If the thief is caught, the coins stay in the till, and the town remembers who did it.`,
       reward: d.reward, sub: 0,
       craving: d.coins,
     };

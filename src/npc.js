@@ -306,6 +306,11 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       autoSteal: false,             // this offender is on their way to steal on their own
       mischiefIn: 0,                // seconds until their next autonomous theft
       stealAuto: false,             // the current steal act is an autonomous one (no desire)
+      stealLoot: false,             // the current steal act empties the abandoned shop
+      shopThefts: 0,                // successful thefts from the village shop (first in line to loot it)
+      lootPending: false,           // chosen to go and empty the abandoned shop
+      // most people never wish to steal; a minority get the temptation now and then
+      malice: (() => { const r = Math.random(); return r > 0.90 ? 0.55 + Math.random() * 0.3 : r > 0.64 ? 0.2 + Math.random() * 0.3 : 0; })(),
       hunger: 0.2 + index * 0.045,
       carrying: false, claimedLog: null,
       woodNeed: false, woodIn: 46 + index * 9, woodT: 0,
@@ -425,6 +430,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       // the fallen body is a broad, solid hit box (no walking through the dead)
       blocker.r = 0.72;
       emit('died', { npc: api.npc, name: S.name });
+      if (isShop) handleShopkeeperLoss(api.npc);
     }
 
     function planPath(env) {
@@ -520,7 +526,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       const allowEggPie = !!(env.faith && env.faith.isUnlocked && env.faith.isUnlocked('chicken'));
       const unlocked = env.faith && env.faith.state ? env.faith.state.unlocked : [];
       return rollDesire({
-        allowSteal: !S.isFollower && !isShop, offences: S.offences || 0, ownedPets: ownedPetKinds(), allowEggPie,
+        allowSteal: !S.isFollower && !isShop, malice: S.malice || 0, offences: S.offences || 0, ownedPets: ownedPetKinds(), allowEggPie,
         allowWeather: !S.isFollower, unlocked,
         night: (env.night || 0) > 0.45,
         currentWeather: env.wx ? env.wx.weather : 'clear',
@@ -534,10 +540,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     function findWatcher() {
       const reach = 5.0 + 3.0 * townVigilance + 2.0 * (S.suspicion || 0);
       for (const n of npcs) {
-        if (n.id !== 'orrin' && n.id !== 'mara') continue;
+        if (!n.shopkeeper) continue;
         if (n === api.npc) continue;
         const W = n.debug;
-        if (W.dead) continue;                                // slain
+        if (W.dead || W.banned) continue;                   // slain or exiled
         if (W.held || W.falling || W.wading) continue;      // carried off in the god's hand
         if (n.group && n.group.visible === false) continue; // indoors asleep — cannot see
         if (Math.hypot(n.pos.x - pos.x, n.pos.z - pos.z) < reach) return n;
@@ -562,7 +568,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     function doBan() {
       if (S.banned) return;
       S.banned = true;
-      S.autoSteal = false; S.stealPending = false; S.stealAuto = false;
+      S.autoSteal = false; S.stealPending = false; S.stealAuto = false; S.lootPending = false; S.stealLoot = false;
       if (S.isFollower) S.zeal = (S.zeal || 0) + 1;
       // exile spot: a little way out on the trail side, away from the green
       let ex = VILLAGE.green.x + 15, ez = VILLAGE.green.z + 4;
@@ -827,8 +833,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       }
       if (S.carrying) return { type: 'deliverWood', target: { x: home.door.x, z: home.door.z } };
 
-      // ---- the shopkeepers: man the stall during their shift ----
-      if (isShop && SHOP.keeperOnShift(S.shiftIndex, tod) && night < 0.55) {
+      // ---- the shopkeepers: man the stall during their shift (the last survivor works all day) ----
+      if (isShop && shopkeeperOnShift(api.npc, tod) && night < 0.55) {
         return { type: 'tendShop', target: { x: SHOP.seller.x, z: SHOP.seller.z } };
       }
 
@@ -841,6 +847,14 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         emit('preachNoOne', api.npc);
       }
 
+      // chosen to empty the abandoned shop (a previous thief, or someone with a thieving wish)
+      if (S.lootPending) {
+        const shopNow = village && village.shop;
+        if (shopNow && shopNow.abandoned && shopNow.till > 0) {
+          return { type: 'steal', target: { x: SHOP.customer.x, z: SHOP.customer.z }, loot: true };
+        }
+        S.lootPending = false;
+      }
       // a nudged thief slips off to the shop (works day or night, as long as nobody watches the till)
       if (S.stealPending && !S.isFollower) {
         if (S.desire && S.desire.type === 'steal' && village && village.shop && village.shop.till > 0) {
@@ -922,7 +936,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       // ---- sell raw produce at the shop (when open) or cook a meal & share it ----
       const raw = S.inv.eggs + S.inv.milk;
       if (raw > 0 && !isShop) {
-        const shopOpen = SHOP.isOpen(tod);
+        const shopOpen = shopOpenNow(tod);
         if (shopOpen && (raw >= 2 || S.inv.meals >= 1)) return { type: 'sell', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
         if (S.inv.meals < 1) return { type: 'cook', target: cookSpot() };
         if (shopOpen) return { type: 'sell', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
@@ -1067,6 +1081,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         face(SHOP.x, SHOP.z);
         S.stealCaughtBy = null;
         S.stealAuto = !!task.auto;
+        S.stealLoot = !!task.loot || !!(village && village.shop && village.shop.abandoned);
         a('steal', 2.4, 'Interact', { loop: true, clampEnd: false, timeScale: 1.1 });
       } else if (task.type === 'exile') {
         // banished: settle on the spot beyond the village and keep watch on it from afar
@@ -1239,10 +1254,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         enterThink(0.4);
       } else if (act.type === 'steal') {
         S.stealPending = false;
+        S.lootPending = false;
         const d = S.desire;
         const shop = village && village.shop;
         const auto = !!S.stealAuto;
+        const loot = !!S.stealLoot;
         S.stealAuto = false;
+        S.stealLoot = false;
         const caughtBy = S.stealCaughtBy || null;
         S.stealCaughtBy = null;
         // being caught: reputation drops, the town grows wary, and the thief's feelings
@@ -1265,23 +1283,29 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           emit('theftFail', { npc: api.npc, reason: 'caught', catcher: catcher || 'the shopkeeper', offences: S.offences });
           maybeBan();
         };
-        // a successful theft (desire or autonomous): the coins move, and the thief is
-        // now a person who has done a malicious act — more thefts will follow
-        const succeed = (take, text) => {
+        // a successful theft (desire, habit or looting the abandoned shop): the coins move,
+        // and the thief is now a person who has done a malicious act — more thefts may follow
+        const succeed = (take, text, looted = false) => {
           shop.till -= take;
           S.coins += take;
+          S.shopThefts = (S.shopThefts || 0) + 1;
           S.offences = (S.offences || 0) + 1;
           S.suspicion = clamp((S.suspicion || 0) + 0.06, 0, 1);
-          emit('theft', { npc: api.npc, coins: take, auto });
+          if (looted) { shop.looted = true; shop.lootedBy = S.name; shop.lootedAt = lastSimTime; }
+          emit('theft', { npc: api.npc, coins: take, auto, looted: !!looted });
           if (d && d.type === 'steal') fulfillDesire(d.reward, text);
           maybeBan();
         };
         if (caughtBy) {
           fail(caughtBy.name);
-        } else if (shop && shop.till <= 0) {
+        } else if (!shop || shop.till <= 0) {
           dropStealDesire();
           emit('theftFail', { npc: api.npc, reason: 'empty' });
-        } else if (shop && d && d.type === 'steal') {
+        } else if (loot || shop.abandoned) {
+          // the shop has no keeper left: everything inside goes
+          const take = Math.floor(shop.till);
+          succeed(take, `clears out the abandoned shop — ${take} coin${take === 1 ? '' : 's'} in all.`, true);
+        } else if (d && d.type === 'steal') {
           // one last look before the coins leave the till — a returning shopkeeper catches them
           const watcher = findWatcher();
           if (watcher) {
@@ -1290,7 +1314,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
             const take = Math.min(d.coins, Math.floor(shop.till));
             succeed(take, `slips ${take} coin${take === 1 ? '' : 's'} out of the shop till unseen.`);
           }
-        } else if (shop) {
+        } else {
           // autonomous theft (no wish — just a bad habit): a handful of coins
           const watcher = findWatcher();
           if (watcher) {
@@ -1551,7 +1575,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         if (env.night < 0.35) { finishAct(env); return; }
       } else if (a.type === 'tendShop') {
         const tod = env.tod !== undefined ? env.tod : 12;
-        if (!(SHOP.keeperOnShift(S.shiftIndex, tod) && env.night < 0.55)) { finishAct(env); return; }
+        if (!(shopkeeperOnShift(api.npc, tod) && env.night < 0.55)) { finishAct(env); return; }
         S.targetYaw = SHOP.yaw;
       } else if (a.type === 'buildShed') {
         const plot = S.task && village && village.sheds[S.id] && village.sheds[S.id][S.task.shedKind];
@@ -2094,6 +2118,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           suspicion: Math.round((S.suspicion || 0) * 100) / 100, despise: Math.round((S.despise || 0) * 100) / 100,
           zeal: S.zeal || 0, banned: !!S.banned, exile: S.exile ? { x: S.exile.x, z: S.exile.z } : null,
           mischiefIn: Math.max(0, Math.round(S.mischiefIn || 0)),
+          shopThefts: S.shopThefts || 0, lootPending: !!S.lootPending,
+          malice: Math.round((S.malice || 0) * 100) / 100,
           desire: S.desire ? { ...S.desire } : null, desireCooldown: S.desireCooldown,
           desirePath: { ...S.desirePath }, trait: S.trait, lastFulfilledType: S.lastFulfilled ? S.lastFulfilled.type : null,
           woodNeed: !!S.woodNeed, woodIn: S.woodIn, woodT: S.woodT,
@@ -2137,7 +2163,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.banned = !!d.banned;
         S.exile = d.exile && Number.isFinite(Number(d.exile.x)) && Number.isFinite(Number(d.exile.z)) ? { x: Number(d.exile.x), z: Number(d.exile.z) } : null;
         S.mischiefIn = Math.max(0, Number(d.mischiefIn) || 0);
-        S.autoSteal = false; S.stealAuto = false;
+        S.shopThefts = Math.max(0, Math.floor(Number(d.shopThefts) || 0));
+        S.lootPending = !!d.lootPending;
+        if (Number.isFinite(Number(d.malice))) S.malice = clamp(Number(d.malice), 0, 1);
+        S.autoSteal = false; S.stealAuto = false; S.stealLoot = false;
         S.desire = d.desire && typeof d.desire === 'object' && d.desire.type ? { ...d.desire } : null;
         S.desireCooldown = Number.isFinite(Number(d.desireCooldown)) ? Math.max(0, Number(d.desireCooldown)) : (S.desire ? 0 : 4 + index * 2);
         S.desirePath = { pet: 0, meal: 0, steal: 0, ...(d.desirePath && typeof d.desirePath === 'object' ? d.desirePath : {}) };
@@ -2172,7 +2201,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.graveBuilt = !!d.graveBuilt;
         S.fleeT = 0; S.fleeFrom = null;
         if (S.dead) {
-          S.hp = 0; S.isFollower = false; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
+          S.hp = 0; S.isFollower = false; S.lootPending = false; S.stealPending = false; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
           S.state = 'act';
           anim.play('Death_A', { fade: 0, loop: false, clampEnd: true, restart: true });
           mark.visible = false; carryMesh.visible = false; nameTag.visible = false; favStar.visible = false;
@@ -2191,6 +2220,16 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       },
       /** Nudge a follower to preach — at once, or as soon as they are set down. */
       commandPreach() { S.preachPending = true; },
+      /** Drop an ordinary errand and think again at once (shop shift cover / abandoned-shop errand). */
+      wakeForDuty() {
+        if (S.dead || S.banned || S.held || S.falling || S.wading) return;
+        if (S.state === 'think' || S.state === 'walk') { enterThink(0.05); return; }
+        if (S.state === 'act' && S.act) {
+          const t = S.act.type;
+          if (t === 'sleep' || t === 'shelter' || t === 'convert' || t === 'preach' || t === 'listen' || t === 'steal' || t === 'dead' || t === 'hit') return;
+          enterThink(0.05);
+        }
+      },
       /** Break off a stroll or idle moment so a preach nudge takes effect at once. */
       wakeForPreach() {
         if (S.held || S.falling || S.wading) return;
@@ -2244,6 +2283,76 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
   const api = { npcs, blockers, group };
   const ledger = [];   // wood loans between households: { from, to, amount }
   for (let i = 0; i < village.huts.length; i++) createNpc(village.huts[i], village.huts[i], i);
+
+  // ---------------- the shop: succession, abandonment & looting ----------------
+  /** Shopkeepers still able to keep the stall (alive and not banished). */
+  function livingShopkeepers() {
+    return npcs.filter((n) => n.shopkeeper && !n.debug.dead && !n.debug.banned);
+  }
+  /** Is this keeper on duty right now? With one keeper left they cover the whole open day. */
+  function shopkeeperOnShift(npc, tod) {
+    if (!npc || !npc.shopkeeper) return false;
+    const shop = village && village.shop;
+    if (shop && shop.abandoned) return false;
+    if (!SHOP.isOpen(tod)) return false;
+    const living = livingShopkeepers();
+    if (!living.length) return false;
+    if (living.length === 1) return living[0] === npc;
+    return SHOP.keeperOnShift(npc.debug.shiftIndex, tod);
+  }
+  /** The shop is open for business only while at least one keeper lives and it is not abandoned. */
+  function shopOpenNow(tod) {
+    const shop = village && village.shop;
+    return !(shop && shop.abandoned) && SHOP.isOpen(tod) && livingShopkeepers().length > 0;
+  }
+  /**
+   * Somebody has to empty the abandoned shop: first pick is whoever has stolen from the
+   * shop before; if nobody has, whoever currently carries a thieving desire.
+   */
+  function assignAbandonedShopLooter(silent = false) {
+    const shop = village && village.shop;
+    if (!shop || !shop.abandoned || shop.looted || shop.till <= 0) return null;
+    if (npcs.some((n) => n.debug.lootPending && !n.debug.dead && !n.debug.banned)) return null;
+    const eligible = npcs.filter((n) => {
+      if (n.shopkeeper) return false;
+      const d = n.debug;
+      return !d.dead && !d.banned && !d.held && !d.falling && !d.script;
+    });
+    let cand = eligible.filter((n) => (n.debug.shopThefts || 0) > 0);
+    let reason = 'thief';
+    if (!cand.length) {
+      cand = eligible.filter((n) => n.debug.desire && n.debug.desire.type === 'steal');
+      reason = 'desire';
+    }
+    if (!cand.length) return null;
+    cand.sort((a, b) => (b.debug.shopThefts || 0) - (a.debug.shopThefts || 0));
+    const pick = cand[0];
+    pick.debug.lootPending = true;
+    pick.wakeForDuty();
+    if (!silent) emit('shopLooter', { npc: pick, reason });
+    return pick;
+  }
+  /** One shopkeeper has died: the survivor covers the full day, or the shop is abandoned. */
+  function handleShopkeeperLoss(npc) {
+    if (!npc || !npc.shopkeeper) return;
+    const shop = village && village.shop;
+    if (!shop) return;
+    const living = livingShopkeepers();
+    if (living.length === 1) {
+      emit('shopkeeperCover', { npc: living[0], dead: npc });
+      living[0].wakeForDuty();
+    } else if (living.length === 0) {
+      shop.abandoned = true;
+      shop.abandonedAt = lastSimTime;
+      shop.looted = false;
+      shop.lootedBy = null;
+      emit('shopAbandoned', { shop });
+      assignAbandonedShopLooter();
+    } else if (shop.abandoned) {
+      // (defensive) keepers can never return, but if they somehow do, the stall reopens
+      shop.abandoned = false;
+    }
+  }
 
   // ---------------- economy helpers (wood loans, sheds, shared meals) ----------------
   function npcWood(n) {
@@ -2564,9 +2673,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     const watchers = [];
     const watchR = 7.0 + 3.0 * townVigilance;
     for (const n of npcs) {
-      if (n.id !== 'orrin' && n.id !== 'mara') continue;
+      if (!n.shopkeeper) continue;
       const S = n.debug;
-      if (S.dead) continue; // slain
+      if (S.dead || S.banned) continue; // slain or exiled
       if (S.held || S.falling) continue; // carried away in the god's hand
       if (n.group && n.group.visible === false) continue; // asleep indoors
       if (Math.hypot(n.pos.x - SHOP.x, n.pos.z - SHOP.z) < watchR) watchers.push(n.name);
@@ -2606,12 +2715,36 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     },
     listenerReady,
     blockAllNav,
-    snapshotEconomy() { return { loans: ledger.map((l) => ({ ...l })), till: village && village.shop ? village.shop.till : 45, vigilance: Math.round(townVigilance * 100) / 100, nextReplacementAt }; },
+    snapshotEconomy() {
+      const sh = village && village.shop;
+      return {
+        loans: ledger.map((l) => ({ ...l })),
+        till: sh ? sh.till : 45,
+        vigilance: Math.round(townVigilance * 100) / 100,
+        nextReplacementAt,
+        shop: sh ? { abandoned: !!sh.abandoned, abandonedAt: sh.abandonedAt || 0, looted: !!sh.looted, lootedBy: sh.lootedBy || null, lootedAt: sh.lootedAt || 0 } : null,
+      };
+    },
     restoreEconomy(saved) {
       nextReplacementAt = saved && Number.isFinite(Number(saved.nextReplacementAt)) ? Number(saved.nextReplacementAt) : 0;
       ledger.length = 0;
       if (saved && Array.isArray(saved.loans)) for (const l of saved.loans) if (l && l.from && l.to && l.amount > 0) ledger.push({ from: l.from, to: l.to, amount: Math.floor(l.amount) });
-      if (saved && Number.isFinite(saved.till) && village && village.shop) village.shop.till = Math.max(0, saved.till);
+      const sh = village && village.shop;
+      if (sh) {
+        const ss = (saved && saved.shop) || {};
+        sh.till = saved && Number.isFinite(saved.till) ? Math.max(0, saved.till) : SHOP.till;
+        sh.abandoned = !!ss.abandoned;
+        sh.abandonedAt = Number.isFinite(Number(ss.abandonedAt)) ? Number(ss.abandonedAt) : 0;
+        sh.looted = !!ss.looted;
+        sh.lootedBy = ss.lootedBy ? String(ss.lootedBy) : null;
+        sh.lootedAt = Number.isFinite(Number(ss.lootedAt)) ? Number(ss.lootedAt) : 0;
+        // no keeper left (older saves may not have stored this): the shop is abandoned
+        if (!livingShopkeepers().length) {
+          sh.abandoned = true;
+          if (!sh.abandonedAt) sh.abandonedAt = lastSimTime;
+        }
+        if (sh.abandoned && !sh.looted && sh.till > 0) assignAbandonedShopLooter(true);
+      }
       townVigilance = saved && Number.isFinite(saved.vigilance) ? clamp(saved.vigilance, 0, 1) : 0;
     },
     getVigilance() { return townVigilance; },

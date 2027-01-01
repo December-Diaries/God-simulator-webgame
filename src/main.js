@@ -136,6 +136,16 @@ const wildCostEl = document.getElementById('wild-cost');
 const avatarHpEl = document.getElementById('avatar-hp');
 const avatarHpFillEl = document.getElementById('avatar-hp-fill');
 const avatarHpNumEl = document.getElementById('avatar-hp-num');
+const eventsPanelEl = document.getElementById('events-panel');
+const eventsListEl = document.getElementById('events-list');
+const eventsCountEl = document.getElementById('events-count');
+const eventsMoreEl = document.getElementById('events-more');
+const eventsModalEl = document.getElementById('events-modal');
+const eventsModalListEl = document.getElementById('events-modal-list');
+const eventsModalSubEl = document.getElementById('events-modal-sub');
+const eventsModalCloseEl = document.getElementById('events-modal-close');
+const eventsModalClose2El = document.getElementById('events-modal-close2');
+const eventsModalBackdropEl = document.getElementById('events-modal-backdrop');
 
 const faithBoxEl = document.getElementById('faith-card');
 const faithPanelEl = document.getElementById('faith-panel');
@@ -290,10 +300,12 @@ async function boot() {
       const nm = data.npc ? data.npc.name : 'Someone';
       queueToast('Banished from the village', `${nm} is driven out beyond the green`, 'Repeated offences and a ruined name — the townsfolk will not have them back.');
       flashPreach(`${nm} has been banished from the village`, true);
+      logEvent('crime', `${nm} was banished from the village`);
       updateGuidance();
     } else if (name === 'convert') {
       const tr = traitLabel(data.trait);
       queueToast('A new follower', `${data.name} joins the faith`, `${data.role}${tr ? ` · ${tr}` : ''} · the halo finds them · Faith grows`);
+      logEvent('faith', `${data.name} joined the faith`);
       updateGuidance();
     } else if (name === 'readyConvert') {
       queueToast('A heart is opening', `${data.npc.name} is ready to believe`, 'They will come to the idol soon and take the halo.');
@@ -305,9 +317,15 @@ async function boot() {
       if (data.npc && data.npc.revealed) flashPreach(`${data.npc.name}'s passing wish fades like a cloud — too late`, false);
     } else if (name === 'theft') {
       const c = data.coins === 1 ? 'coin' : 'coins';
-      flashPreach(data.auto
-        ? `${data.npc.name} sneaks ${data.coins} ${c} out of the till while no one is looking`
-        : `${data.npc.name} pockets ${data.coins} ${c} from the shop till`, false);
+      if (data.looted) {
+        flashPreach(`${data.npc.name} empties the abandoned shop — ${data.coins} ${c} gone`, true);
+        logEvent('crime', `${data.npc.name} emptied the abandoned shop and took ${data.coins} ${c}`);
+      } else {
+        flashPreach(data.auto
+          ? `${data.npc.name} sneaks ${data.coins} ${c} out of the till while no one is looking`
+          : `${data.npc.name} pockets ${data.coins} ${c} from the shop till`, false);
+        logEvent('crime', `${data.npc.name} stole ${data.coins} ${c} from the shop till`);
+      }
     } else if (name === 'theftFail') {
       const msg = data.reason === 'caught'
         ? `${data.npc.name} is caught red-handed by ${data.catcher || 'the shopkeeper'} — the coins stay in the till`
@@ -315,6 +333,21 @@ async function boot() {
         : data.reason === 'changed' ? `${data.npc.name} thinks better of it`
         : `${data.npc.name} finds the till empty`;
       flashPreach(msg, true);
+      if (data.reason === 'caught') logEvent('crime', `${data.npc.name} was caught stealing by ${data.catcher || 'a shopkeeper'}`);
+    } else if (name === 'died') {
+      logEvent('death', `${data.name || 'A villager'} was slain`);
+    } else if (name === 'shopkeeperCover') {
+      const deadN = data.dead && data.dead.name ? data.dead.name : 'A shopkeeper';
+      const liveN = data.npc && data.npc.name ? data.npc.name : 'The survivor';
+      logEvent('shop', `${liveN} now keeps the shop from open to close`);
+      flashPreach(`${deadN} is gone — ${liveN} will keep the shop from open to close`, true);
+    } else if (name === 'shopAbandoned') {
+      logEvent('shop', 'The shop stands abandoned — no keeper is left');
+      flashPreach('The shop stands abandoned — no keeper is left to tend it', true);
+    } else if (name === 'shopLooter') {
+      const nm = data.npc ? data.npc.name : 'Someone';
+      if (data.reason === 'thief') logEvent('crime', `${nm}, who has robbed the shop before, slips toward the abandoned stall`);
+      else logEvent('crime', `${nm} eyes the abandoned shop, nursing a thieving wish`);
     } else if (name === 'fishFirst') {
       flashPreach(`${data.npc.name} takes the new fishing rod to the river and casts a line — fishing has begun (catches come later)`, false);
     } else if (name === 'preachIgnored' || name === 'listenDone') {
@@ -329,8 +362,10 @@ async function boot() {
       // (no cue — music only)
     } else if (name === 'tenant') {
       queueToast('A newcomer arrives', `${data.npc.name}, a ${data.npc.role}, rents ${data.landlord ? data.landlord.name + "'s" : 'a'} new cottage`, 'A new home in the village — rent is paid each morning.');
+      logEvent('village', `${data.npc.name}, a ${data.npc.role}, rented a new cottage`);
     } else if (name === 'settler') {
       flashPreach(`${data.npc.name} the ${data.npc.role} moves into the vacant cottage and starts anew`, false);
+      logEvent('village', `${data.npc.name} the ${data.npc.role} moved into the vacant cottage`);
     }
   };
 
@@ -644,6 +679,7 @@ async function boot() {
         if (selected === p) deselect();
         const nm = p === follower ? 'Mira' : p.name;
         flashPreach(`You have slain ${nm}!${p === follower ? ' The first follower is gone.' : ` ${nm} will not be getting up again.`}${seen}`, true);
+        if (p === follower) logEvent('death', 'Mira was slain');
         updatePowersHud();
       } else if (p === follower) {
         flashPreach(`You strike Mira — she reels back, her devotion shaken, and flees${seen}`, true);
@@ -677,6 +713,91 @@ async function boot() {
   };
   const daytime = makeDaylightSample();
   const HOME = { az: rig.home.az, el: rig.home.el, dist: rig.home.dist };
+
+  // ---------------- recent events: right-hand feed + expandable centred chronicle ----------------
+  const EVENT_FEED_MAX = 200;
+  const EVENT_COMPACT = 5;
+  const eventFeed = [];        // { type, text, t, tod } oldest → newest
+  let eventsModalOpen = false;
+  const EVENT_ICON = {
+    faith: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 6.2L20.5 12l-6.3 2.8L12 21l-2.2-6.2L3.5 12l6.3-2.8z"/></svg>',
+    crime: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.2"/><path d="M14.6 9.4c-.5-.8-1.5-1.2-2.6-1.2-1.5 0-2.5.8-2.5 1.9 0 2.5 5.2 1.1 5.2 3.8 0 1.2-1.1 2-2.7 2-1.2 0-2.2-.4-2.8-1.3M12 6.8v10.4"/></svg>',
+    death: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 20.5V11a5.5 5.5 0 0 1 11 0v9.5z"/><path d="M12 8.5v5M9.6 11h4.8"/></svg>',
+    village: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5L12 4l8 7.5"/><path d="M6 10.5V20h12v-9.5"/><path d="M10 20v-5h4v5"/></svg>',
+    shop: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 9.5L6 4.5h12l1.5 5"/><path d="M4.5 9.5h15M6 9.5V20h12V9.5"/><path d="M9.5 20v-5.5h5V20"/></svg>',
+  };
+  const escHtml = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function eventTimeLabel(ev) {
+    const dl = sim.dayLength > 0 ? sim.dayLength : 480;
+    const day = 1 + Math.floor((Number(ev.t) || 0) / dl);
+    const tod = ((Number(ev.tod) || 0) % 24 + 24) % 24;
+    const hh = Math.floor(tod), mm = Math.floor((tod - hh) * 60);
+    return `Day ${day} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+  function eventRowHtml(ev) {
+    const type = EVENT_ICON[ev.type] ? ev.type : 'village';
+    return `<li class="event-row ${type}"><span class="event-ico" aria-hidden="true">${EVENT_ICON[type]}</span><div class="event-body"><span class="event-text">${escHtml(ev.text)}</span><span class="event-meta">${eventTimeLabel(ev)}</span></div></li>`;
+  }
+  function renderEventPanel() {
+    if (eventsListEl) {
+      const recent = eventFeed.slice(-EVENT_COMPACT).reverse();
+      eventsListEl.innerHTML = recent.length
+        ? recent.map(eventRowHtml).join('')
+        : '<li class="event-empty">All is quiet in the valley so far.</li>';
+    }
+    if (eventsCountEl) eventsCountEl.textContent = eventFeed.length ? String(eventFeed.length) : '';
+    if (eventsModalOpen) renderEventsModal();
+  }
+  function renderEventsModal() {
+    if (!eventsModalListEl) return;
+    const all = eventFeed.slice().reverse();
+    eventsModalListEl.innerHTML = all.length
+      ? all.map(eventRowHtml).join('')
+      : '<li class="event-empty">Nothing has happened yet — the valley is quiet.</li>';
+    if (eventsModalSubEl) {
+      eventsModalSubEl.textContent = all.length
+        ? `${all.length} recent event${all.length === 1 ? '' : 's'}, newest first — every conversion, theft, death and arrival in the valley.`
+        : 'Every conversion, theft, death and arrival in the valley will appear here.';
+    }
+  }
+  function openEventsModal() {
+    if (eventsModalOpen) return;
+    eventsModalOpen = true;
+    if (eventsModalEl) { eventsModalEl.hidden = false; eventsModalEl.classList.add('on'); }
+    renderEventsModal();
+    if (eventsModalCloseEl && eventsModalCloseEl.focus) { try { eventsModalCloseEl.focus({ preventScroll: true }); } catch (err) { /* ignore */ } }
+  }
+  function closeEventsModal() {
+    if (!eventsModalOpen) return;
+    eventsModalOpen = false;
+    if (eventsModalEl) { eventsModalEl.classList.remove('on'); eventsModalEl.hidden = true; }
+  }
+  function logEvent(type, text) {
+    if (!text || !EVENT_ICON[type]) return;
+    eventFeed.push({ type, text: String(text), t: sim.time, tod: sim.tod });
+    if (eventFeed.length > EVENT_FEED_MAX) eventFeed.splice(0, eventFeed.length - EVENT_FEED_MAX);
+    renderEventPanel();
+  }
+  function clearEventFeed() {
+    eventFeed.length = 0;
+    closeEventsModal();
+    renderEventPanel();
+  }
+  function loadEventFeed(list) {
+    eventFeed.length = 0;
+    if (Array.isArray(list)) {
+      for (const e of list.slice(-EVENT_FEED_MAX)) {
+        if (!e || !EVENT_ICON[e.type] || typeof e.text !== 'string') continue;
+        eventFeed.push({ type: e.type, text: e.text, t: Number(e.t) || 0, tod: Number(e.tod) || 0 });
+      }
+    }
+    renderEventPanel();
+  }
+  if (eventsMoreEl) eventsMoreEl.addEventListener('click', () => { openEventsModal(); eventsMoreEl.blur(); });
+  if (eventsModalCloseEl) eventsModalCloseEl.addEventListener('click', closeEventsModal);
+  if (eventsModalClose2El) eventsModalClose2El.addEventListener('click', closeEventsModal);
+  if (eventsModalBackdropEl) eventsModalBackdropEl.addEventListener('click', closeEventsModal);
+  renderEventPanel();
 
   // ---------------- the opening cutscene ----------------
   const cutscene = createCutscene({ camera, rig, follower, home: HOME });
@@ -2212,6 +2333,11 @@ async function boot() {
 
   window.addEventListener('keydown', (e) => {
     if (sim.cutsceneActive) return;
+    if (eventsModalOpen) {
+      // reading the chronicle: Esc closes it; other game hotkeys wait until it is closed
+      if (e.code === 'Escape') { e.preventDefault(); closeEventsModal(); }
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
     if (!veil.classList.contains('hidden')) return;
     if (e.key === 'Tab') {
@@ -3243,6 +3369,7 @@ async function boot() {
       v: 1,
       elapsed: sim.time,
       tod: sim.tod,
+      events: eventFeed.map((e) => ({ ...e })),
       weather: { weather: weather.state.weather, timeLeft: weather.state.timeLeft },
       faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
       avatar: (() => {
@@ -3279,6 +3406,7 @@ async function boot() {
     if (!s) return;
     sim.time = Math.max(0, Number(s.elapsed) || 0);
     sim.tod = (((Number(s.tod) || 0) % 24) + 24) % 24;
+    loadEventFeed(s.events || []);
     sim.prayer = 0;
     sim.intro = 0; sim.introActive = false;
     sim.cutAwake = 1;
@@ -3372,6 +3500,7 @@ async function boot() {
     activeSlot = slot; playerName = cleanName(name) || 'Keeper';
     avatarFreeAt = 0;
     godCamSaved = null; avatarCamSaved = null;
+    clearEventFeed();
     avatar.setSword(false);
     avatar.restoreVitals({ hp: avatar.maxHp, downed: false, wielding: false, stone: true });
     clearGraves();
@@ -3585,6 +3714,9 @@ async function boot() {
     renderSlots,
     setMode,
     get mode() { return mode; },
+    get events() { return eventFeed.map((e) => ({ ...e })); },
+    openEventsModal, closeEventsModal,
+    get eventsModalOpen() { return eventsModalOpen; },
     get faithValue() { return faith.state.faith; },
     get faithPoints() { return faith.state.points; },
     setFaithPoints(v) { faith.setPoints(v); updatePowersHud(); },

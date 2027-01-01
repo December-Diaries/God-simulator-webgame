@@ -249,6 +249,38 @@
           <div id="guidance" class="guidance" aria-live="polite"></div>
           <div id="notice-list" class="notice-list" aria-live="polite"></div>
         </aside>
+        <!-- recent events: a small live chronicle on the right, expandable to a centred reading box -->
+        <aside id="events-panel" class="events-panel" aria-label="Recent events">
+          <div class="events-head">
+            <span class="events-title">Recent events</span>
+            <span class="events-count" id="events-count"></span>
+          </div>
+          <ul id="events-list" class="events-list" aria-live="polite"></ul>
+          <button id="events-more" class="events-more" type="button">
+            <span>Show more events</span>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+          </button>
+        </aside>
+        <div id="events-modal" class="events-modal" hidden>
+          <div class="events-modal-backdrop" id="events-modal-backdrop"></div>
+          <section class="events-modal-card" role="dialog" aria-modal="true" aria-labelledby="events-modal-title">
+            <header class="events-modal-head">
+              <div>
+                <div class="events-modal-kicker">The valley remembers</div>
+                <h2 class="events-modal-title" id="events-modal-title">Recent events</h2>
+              </div>
+              <button id="events-modal-close" class="events-modal-x" type="button" aria-label="Close recent events" title="Close (Esc)">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </header>
+            <p class="events-modal-sub" id="events-modal-sub">Every conversion, theft, death and arrival in the valley.</p>
+            <ul class="events-modal-list" id="events-modal-list"></ul>
+            <footer class="events-modal-foot">
+              <span class="events-modal-hint">Press <kbd>Esc</kbd> or click outside to close</span>
+              <button id="events-modal-close2" class="events-modal-done" type="button">Close</button>
+            </footer>
+          </section>
+        </div>
         <div id="preach-hint" class="preach-hint" aria-live="polite"></div>
         <div id="place-hint" class="preach-hint place-hint" aria-live="polite"></div>
         <div id="prayer-note" class="prayer-note">

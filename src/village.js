@@ -1025,8 +1025,14 @@ export function createVillage({ world, scene }) {
       h.winMat.emissiveIntensity = 0.22 + glow * 1.45 + 0.05 * Math.sin(time * 2.1 + h.index);
     }
     if (shop.lanternMat) {
-      shop.lanternMat.emissiveIntensity = 0.3 + glow * 1.9 * flick;
-      shop.lanternLight.intensity = (0.1 + glow * 0.95) * flick;
+      if (shop.abandoned) {
+        // nobody tends the stall any more: the lantern gutters out
+        shop.lanternMat.emissiveIntensity = 0.04;
+        shop.lanternLight.intensity = 0;
+      } else {
+        shop.lanternMat.emissiveIntensity = 0.3 + glow * 1.9 * flick;
+        shop.lanternLight.intensity = (0.1 + glow * 0.95) * flick;
+      }
     }
   }
   const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);

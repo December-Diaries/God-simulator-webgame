@@ -179,6 +179,17 @@ else (hearts stirring, scoffs, shop sales, loans, shared meals, shop hours, anim
 sheds built, cottage plans) is left out of the screen and lives only in the world itself,
 the toasts' absence being the point: the walk and the inspector tell you the rest.
 
+**Recent events (right-hand feed + expandable chronicle):** a compact **Recent events** card
+sits on the right under the pause/save buttons (it slides left of the follower inspector
+when that opens). It shows the **five newest** entries — a villager joining the faith, a
+theft or a thief caught, a banishment, a death, a newcomer/settler moving in, and shop news
+(keeper succession, abandonment, looters) — each with a category icon (faith, crime, death,
+village, shop) and the in-game day/time. **Show more events** opens a large centred reading
+box listing the full scrollable chronicle (newest first, up to 200 entries); close it with
+the ✕, the Close button, `Esc` or a click on the dimmed backdrop. While it is open the
+game's hotkeys wait so keystrokes don't leak into the valley. The feed is saved and
+restored with the valley.
+
 **Cooldowns on the ability buttons:** while an ability is resting its button turns dark,
 its seconds count down in bright cream (e.g. `12s`) and an amber fill rises from the bottom
 until it is ready; a line under the ability row spells it out — *Resting · Resources 12s ·
@@ -547,11 +558,22 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   it is closed at night. Villagers sell raw eggs (2 coins each) and milk (3 coins each) at
   the customer side; the seller hands over from behind the counter and coins come out of the
   **till** (45 coins to start; saved). The till can also be **stolen from** by a villager
-  with a `steal` desire: draw every shopkeeper (Orrin and Mara) out of sight of the till (they catch a thief within ~5 m, further in a wary town; see *Crime, suspicion & banishment*)
-  stall — grab them and carry them off — then nudge the thief; they sneak to the counter and
+  with a `steal` desire: draw every living shopkeeper out of sight of the till (they catch
+  a thief within ~5 m, further in a wary town; see *Crime, suspicion & banishment*) —
+  grab them and carry them off — then nudge the thief; they sneak to the counter and
   pocket the coins (till −= coins, thief's purse += coins). Sales, loans, meals and new
   sheds raise toasts, and the inspector shows **Purse**, goods carried and the animals
   someone keeps.
+  **Succession & the abandoned shop:** if one of the two shopkeepers is slain (or banished),
+  the **survivor works the whole open day** (08:00–19:24, covering both shifts) — no midday
+  handover gap. If the second keeper dies too, the shop becomes **abandoned** (closed for
+  good, lantern out, no vendors or sellers). Someone then goes to **empty the shop
+  completely**: first pick is **anyone who has stolen from the shop before** (a successful
+  theft); if nobody has, **whoever currently holds a thieving desire** does it (even an
+  unrevealed one). They walk to the counter and take **every remaining coin** in one go.
+  If neither exists, the till stays put — though any later thief or nudge will also clear
+  it out entirely. Both the surviving keeper's all-day shift and the abandoned/looted
+  state persist in saves.
 - **API / tests:** `castAbility('cattle')` with no options still drops goats in the
   right-hand meadow; the UI always asks where.
 
@@ -755,15 +777,19 @@ for followers who get whims):
   only rain, Sunbeam answers sunlight; the night wish needs a sunbeam cast after dark) and
   the villager's trust leaps at once — often straight to ready-to-believe. A wish already
   in the sky is not offered again. Expired wishes slip away quietly unless the heart is open.
-- **A theft** (unkind wish, strangers only, base 30% of rolls — rising with **malicious
-  history**, see *Crime, suspicion & banishment* below; never shopkeepers) — *X coins
-  from the shop till* (8–14, **+34–43 trust**). **Nudge to steal costs 6 Faith Points**
-  (inspector button, or `E` while carrying them): they slip to the counter and take
-  **2.4 s** to lift the coins. The attempt can **succeed or fail** — if **Orrin or Mara**
-  (the shopkeeper on shift *or* the shopkeeper's spouse) is within sight of the thief at
-  any moment during the lift, they **catch the thief**: no coins leave the till, the thief
-  loses 6 trust and **0.4 reputation**, and the town remembers it. Otherwise the coins move
-  from the till to the thief's purse and the wish is fulfilled. **After one attempt — success
+- **A theft** (unkind wish, strangers only; never shopkeepers) — *X coins from the shop
+  till* (8–14, **+34–43 trust**). **Unkind wishes are uncommon**: many villagers have
+  **no inclination to steal at all**, while the rest carry a hidden `malice` (most 20–50%,
+  a few 55–85%) that gives a small chance per desire roll (`28% × malice`, +10% per past
+  offence, capped at 62% — typically ~6–14%, rising for repeat offenders; see *Crime,
+  suspicion & banishment*). **The god's nudge is what usually turns the wish into action**
+  — **Nudge to steal costs 6 Faith Points** (inspector button, or `E` while carrying them):
+  they slip to the counter and take **2.4 s** to lift the coins. The attempt can **succeed
+  or fail** — if **any living shopkeeper** (Orrin or Mara — on shift, or the off-shift
+  spouse) is within sight of the thief at any moment during the lift, they **catch the
+  thief**: no coins leave the till, the thief loses 6 trust and **0.4 reputation**, and the
+  town remembers it. Otherwise the coins move from the till to the thief's purse and the
+  wish is fulfilled. **After one attempt — success
   or failure — the theft wish is spent and `Nudge to steal` disappears** until the villager
   rolls a new steal desire. Ordinary villagers never suspect anything. The inspector says
   whether anyone is watching the stall (the nudge is still allowed — it is just risky). At
@@ -777,10 +803,11 @@ for followers who get whims):
 more of them:
 
 - **Offences** count every successful theft and every time a thief is caught. A villager
-  with a past is **more likely to wish for theft again** (steal chance `30% + 12%` per
-  offence, capped at 62%); with **2+ offences** they stop waiting for a nudge and
-  **slip off to steal from the till on their own** every ~45–105 s when a coin is in it —
-  risky, because the town is watching them more closely.
+  with a past is **more likely to wish for theft again** (steal chance `28% × malice +
+  10%` per offence, capped at 62%; characters with no malice never roll one); with **2+
+  offences** they stop waiting for a nudge and **slip off to steal from the till on their
+  own** every ~45–105 s when a coin is in it — risky, because the town is watching them
+  more closely.
 - **Being caught** raises **town vigilance** (+0.22, fading slowly) and the offender's
   own **suspicion** (+0.55, fading over days). Shopkeepers spot a thief from further away
   in a wary town or for a known suspect (`5 m + 3 m × vigilance + 2 m × suspicion`, up to

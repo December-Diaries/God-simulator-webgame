@@ -83,6 +83,18 @@ doubt, ask before building; **repeat these back when asked what is still pending
 
 ## Notes on newer requests (already built — kept here so the reasoning is not lost)
 
+- **Recent events feed & chronicle; shop succession/looting; rarer malice** — a
+  right-hand **Recent events** card shows the five newest of conversions, thefts/caught
+  thieves/banishments, deaths, newcomers/settlers and shop news with a category icon and
+  in-game day/time; **Show more events** opens a large centred scrollable reading box
+  (close via ✕, Close, Esc or backdrop; game hotkeys wait while open). Up to 200 events
+  are kept and saved with the valley. Shop rules: if one shopkeeper dies or is banished
+  the survivor works the full 08:00–19:24 day; if the last keeper dies the shop is
+  abandoned (closed, lantern out) and is emptied entirely by a previous thief of that shop
+  if one exists, else by whoever currently has a steal desire; otherwise it stays until a
+  later thief clears it. Steal desires are now rare: ~64% of villagers have `malice = 0`
+  and never wish to steal, the rest have a low hidden malice giving roughly `28% × malice`
+  per desire roll (+10% per offence); the god's nudge is the usual trigger.
 - **Faith progression panel, animal-face dropdown icons & one Weather tab** — clicking the
   Faith card opens *The Path of Faith* (all nine tiers, thresholds, unlocked + planned
   future unlocks); the Spawn Animals dropdown uses animal-face icons; Rain/Sunbeam/Storm
