@@ -607,7 +607,8 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   drops them from the sky (fall animation, no screen flash; the follow camera falls with
   them) at the **centre of the screen**; returning to god view makes them rise into the
   sky and vanish while the follow camera stays on the ground watching them go — only once
-  they have vanished does the god camera take over. `WASD`
+  they have vanished does the god camera take over, starting from the spot the pilgrim
+  rose from and keeping the same viewing direction as the follow camera. `WASD`
   camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**, **`1` draws/sheathes the
   sword** (the knight's own `1H_Sword`, unlocked at Tier VI with Wild Animals, hidden
   while sheathed), **left-click sword** (works while running and while right-drag orbits

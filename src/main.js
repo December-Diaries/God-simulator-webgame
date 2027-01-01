@@ -2097,6 +2097,14 @@ async function boot() {
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => hintEl.classList.add('faded'), ms);
   }
+  /** When leaving the avatar, start the god view from the spot the pilgrim went up from,
+   *  keeping the same viewing direction as the avatar follow camera. */
+  function alignGodViewToAvatar() {
+    const az = avatar.state && Number.isFinite(avatar.state.az) ? avatar.state.az
+      : (Number.isFinite(avatar.state && avatar.state.tAz) ? avatar.state.tAz : HOME.az);
+    rig.setFocus(avatar.pos.x, avatar.pos.z, true);
+    rig.setView(az, HOME.el, HOME.dist);
+  }
   function setMode(next, { silent = false, flash = true, fromSpawn = false } = {}) {
     if (sim.cutsceneActive) return;
     next = next === 'avatar' ? 'avatar' : 'god';
@@ -2119,10 +2127,12 @@ async function boot() {
       rig.enabled = false;
     } else if (willAscend) {
       // keep the avatar's ground-level follow camera while the pilgrim rises into the sky;
-      // the god rig takes over only when 'avatar-gone' fires
+      // the god rig is lined up on the departure spot and takes over when 'avatar-gone' fires
+      alignGodViewToAvatar();
       rig.enabled = false;
       avatar.beginAscend();
     } else {
+      alignGodViewToAvatar();
       rig.enabled = true;
       rig.update(0);
     }

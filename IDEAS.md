@@ -100,7 +100,8 @@ doubt, ask before building; **repeat these back when asked what is still pending
   at 0 HP drops to god view (body disappears after a short Death_A); summon costs 30 FP
   or is free after 480 s (one game day). Spawning/returning uses a sky fall/ascent
   animation (no flash; the follow camera drops with the pilgrim, and on ascent stays on
-  the ground watching the pilgrim rise until they vanish and the god camera returns),
+  the ground watching the pilgrim rise until they vanish and the god camera takes over
+  from that departure spot with the same viewing direction),
   the avatar is despawned in god mode, and every entry/summon drops the pilgrim at the
   **centre of the screen** (the god camera's focus point) — the two-option sky-drop menu
   was removed on request. State saves (HP, downed,
