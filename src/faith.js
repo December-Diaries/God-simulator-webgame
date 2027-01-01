@@ -28,8 +28,7 @@ export const TIERS = [
   { n: 4, roman: 'IV', name: 'Storm-Caller', at: 55, unlocks: ['storm'], line: 'Storm' },
   { n: 5, roman: 'V', name: 'Small God', at: 85, unlocks: ['cow'], line: 'Cows — the valley takes notice' },
   {
-    n: 6, roman: 'VI', name: 'Kindled Village', at: 125, unlocks: [], line: 'Cottages glow in your name',
-    planned: [{ label: 'Wild Animals', detail: 'Spawning Wolf · Bear — aggressive toward villagers, cattle & pets', group: 'wild' }],
+    n: 6, roman: 'VI', name: 'Kindled Village', at: 125, unlocks: ['wild'], line: 'Wild Animals — Wolves & Bears',
   },
   {
     n: 7, roman: 'VII', name: 'Wondrous', at: 175, unlocks: [], line: 'Pilgrims speak of you beyond the wood',
@@ -74,13 +73,15 @@ export const ABILITIES = {
   rain: { key: 'rain', name: 'Rain', verb: 'raining', cost: 14, cooldown: 48 },
   sunbeam: { key: 'sunbeam', name: 'Sunbeam', verb: 'sunbeam', cost: 11, cooldown: 38 },
   storm: { key: 'storm', name: 'Storm', verb: 'storm', cost: 24, cooldown: 75 },
+  wild: { key: 'wild', name: 'Wild Animals', verb: 'wild animals', cost: 18, cooldown: 18 },
 };
-// The three HUD tabs (and hotkeys 1–3): Spawn Resources, Spawn Animals, Weather.
-// Weather is one button whose selected sky is one of WEATHER_ORDER.
-export const ABILITY_ORDER = ['timber', 'cattle', 'weather'];
+// The four HUD tabs (and hotkeys 1–4): Spawn Resources, Spawn Animals, Weather, Wild Animals.
+// Weather is one button whose selected sky is one of WEATHER_ORDER; Wild Animals is one
+// button whose selected beast is one of the wild species (see wild.js, unlocked at Tier VI).
+export const ABILITY_ORDER = ['timber', 'cattle', 'weather', 'wild'];
 export const WEATHER_ORDER = ['rain', 'sunbeam', 'storm'];
 // every castable ability key, in cooldown/status order
-export const ABILITY_KEYS = ['timber', 'cattle', 'rain', 'sunbeam', 'storm'];
+export const ABILITY_KEYS = ['timber', 'cattle', 'rain', 'sunbeam', 'storm', 'wild'];
 
 // Animals the god can drop into the valley. Goats come with Tier I, chickens
 // with Tier III, cows with Tier V. `shed` is the shelter their owner must

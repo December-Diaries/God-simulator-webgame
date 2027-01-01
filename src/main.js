@@ -15,6 +15,7 @@ import { createVillage, SHOP, VILLAGE } from './village.js';
 import { loadVillagers } from './npc.js';
 import { loadCattle } from './cattle.js';
 import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, ABILITY_KEYS, WEATHER_ORDER, ANIMALS, ANIMAL_ORDER, START_POINTS, FOLLOWERS_BASE, FOLLOWERS_DEVOTION, PREACH_MIN_DEVOTION } from './faith.js';
+import { loadWilds, WILDS, WILD_ORDER } from './wild.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrab } from './grab.js';
@@ -128,6 +129,9 @@ const cattleCostEl = document.getElementById('cattle-cost');
 const weatherMenuEl = document.getElementById('weather-menu');
 const weatherPickBtn = document.getElementById('weather-pick');
 const weatherCostEl = document.getElementById('weather-cost');
+const wildMenuEl = document.getElementById('wild-menu');
+const wildPickBtn = document.getElementById('wild-pick');
+const wildCostEl = document.getElementById('wild-cost');
 const faithBoxEl = document.getElementById('faith-card');
 const faithPanelEl = document.getElementById('faith-panel');
 const faithCloseEl = document.getElementById('faith-close');
@@ -244,6 +248,10 @@ async function boot() {
     firepit: VILLAGE.firepit, // pets without a home gather around the campfire at night
   });
 
+  // wild animals (unlocked at Faith Tier VI): wolves & bears that hunt villagers, cattle & pets
+  setStatus('loosing the wilds');
+  const wilds = await loadWilds({ world, scene });
+
   /** A pet whose owner never built it a home has just slipped away into the wilds. */
   function onPetLeft(info) {
     if (selected && selected.isAnimal && !cattle.goats.includes(selected)) deselect();
@@ -348,7 +356,7 @@ async function boot() {
   let muted = false;
 
   // the player's golden pilgrim (the god's own avatar body; hidden during the story)
-  const avatar = await loadAvatar({ world, scene, camera, dom: stage, idolField: idol.collision, others: () => [follower, ...npcs.blockers, ...cattle.blockerList] });
+  const avatar = await loadAvatar({ world, scene, camera, dom: stage, idolField: idol.collision, others: () => [follower, ...npcs.blockers, ...cattle.blockerList, ...wilds.blockerList] });
   follower.setBlockers([avatar.blocker, ...npcs.blockers]);
   avatar.group.visible = !WANT_CUTSCENE;
 
@@ -483,7 +491,7 @@ async function boot() {
 
   // Every ability (and each animal drop) has a cooldown in seconds, ticked by the
   // simulation and saved with the valley — reloading a save cannot dodge it.
-  const abilityCd = { timber: 0, cattle: 0, rain: 0, sunbeam: 0, storm: 0 };
+  const abilityCd = { timber: 0, cattle: 0, rain: 0, sunbeam: 0, storm: 0, wild: 0 };
   function tickCooldowns(dt) {
     for (const k in abilityCd) if (abilityCd[k] > 0) abilityCd[k] = Math.max(0, abilityCd[k] - dt);
   }
@@ -634,10 +642,12 @@ async function boot() {
   }
 
   /** Push a requested spawn spot to somewhere valid (not in water, on the plinth, in a tree…) or null. */
-  function resolveSpawn(x, z, kind, animal) {
-    const rMax = kind === 'logs' ? 70 : (animal === 'cow' ? 68 : 70);
+  function resolveSpawn(x, z, kind, animal, wild = null) {
+    const wildCfg = kind === 'wild' ? (WILDS[wild] || WILDS.wolf) : null;
+    const rMax = kind === 'logs' ? 70 : ((animal === 'cow' || kind === 'wild') ? 68 : 70);
     const minR = kind === 'logs' ? 4.3 : 4.0;
-    const pad = kind === 'logs' ? 0.55 : (animal === 'cow' ? 0.95 : animal === 'chicken' ? 0.42 : (animal === 'dog' ? 0.55 : animal === 'cat' ? 0.45 : animal === 'duck' ? 0.42 : 0.62));
+    const pad = kind === 'logs' ? 0.55 : wildCfg ? wildCfg.radius + 0.3
+      : (animal === 'cow' ? 0.95 : animal === 'chicken' ? 0.42 : (animal === 'dog' ? 0.55 : animal === 'cat' ? 0.45 : animal === 'duck' ? 0.42 : 0.62));
     for (let pass = 0; pass < 4; pass++) {
       let r = Math.hypot(x, z) || 1e-4;
       if (r > rMax) { x *= rMax / r; z *= rMax / r; }
@@ -679,7 +689,7 @@ async function boot() {
       const t = (h - ray.origin.y) / ray.direction.y;
       if (!(t > 0)) break;
       const px = ray.origin.x + ray.direction.x * t, pz = ray.origin.z + ray.direction.z * t;
-      hit = resolveSpawn(px, pz, placing.kind, placing.animal);
+      hit = resolveSpawn(px, pz, placing.kind, placing.animal, placing.wild);
       if (!hit) break;
       h = hit.groundY;
     }
@@ -691,6 +701,10 @@ async function boot() {
   function placeHintText() {
     if (!placing) return '';
     if (placing.kind === 'logs') return '<kbd>Click</kbd> drop three logs here · right-drag orbits · <kbd>Esc</kbd> cancel';
+    if (placing.kind === 'wild') {
+      const w = WILDS[placing.wild] || WILDS.wolf;
+      return `<kbd>Click</kbd> loose the ${w.noun} here · right-drag orbits · <kbd>Esc</kbd> cancel`;
+    }
     const a = ANIMALS[placing.animal];
     return `<kbd>Click</kbd> drop the ${a.name.toLowerCase()} here · right-drag orbits · <kbd>Esc</kbd> cancel`;
   }
@@ -708,12 +722,15 @@ async function boot() {
     if (mode !== 'god' || sim.cutsceneActive) return false;
     closeAnimalMenu();
     closeWeatherMenu();
-    placing = { kind: cfg.kind, animal: cfg.animal || null, x: 0, z: 0, ready: false };
+    closeWildMenu();
+    placing = { kind: cfg.kind, animal: cfg.animal || null, wild: cfg.wild || null, x: 0, z: 0, ready: false };
     stage.classList.add('placing');
     placeRing.visible = placeInner.visible = true;
-    const sc = cfg.kind === 'logs' ? 1 : ({ cow: 1.45, chicken: 0.62, dog: 0.74, cat: 0.6, duck: 0.56 })[cfg.animal] || 1;
+    const sc = cfg.kind === 'logs' ? 1
+      : cfg.kind === 'wild' ? ((WILDS[cfg.wild] || WILDS.wolf).ring || 1.3)
+      : ({ cow: 1.45, chicken: 0.62, dog: 0.74, cat: 0.6, duck: 0.56 })[cfg.animal] || 1;
     placeRing.scale.setScalar(sc); placeInner.scale.setScalar(sc);
-    const spot = resolveSpawn(rig.focus.tx, rig.focus.tz, placing.kind, placing.animal) || resolveSpawn(3.5, 5.5, placing.kind, placing.animal);
+    const spot = resolveSpawn(rig.focus.tx, rig.focus.tz, placing.kind, placing.animal, placing.wild) || resolveSpawn(3.5, 5.5, placing.kind, placing.animal, placing.wild);
     if (spot) { placing.x = spot.x; placing.z = spot.z; placing.ready = true; placeGhost(spot.x, spot.z, spot.groundY); }
     updatePlaceHint(true);
     updatePowersHud();
@@ -730,8 +747,8 @@ async function boot() {
   function confirmPlacement() {
     if (!placing || !placing.ready || mode !== 'god') return false;
     const p = placing;
-    const key = p.kind === 'logs' ? 'timber' : 'cattle';
-    const ok = castAbility(key, { at: { x: p.x, z: p.z }, animal: p.animal || undefined });
+    const key = p.kind === 'logs' ? 'timber' : p.kind === 'wild' ? 'wild' : 'cattle';
+    const ok = castAbility(key, { at: { x: p.x, z: p.z }, animal: p.animal || undefined, wild: p.wild || undefined });
     cancelPlacement();
     return ok;
   }
@@ -740,7 +757,7 @@ async function boot() {
   // other mouse button is left alone so right-drag still orbits (and middle-drag pans) the
   // camera while the ghost ring keeps following the pointer. Only Esc cancels placement.
   stage.addEventListener('pointerdown', (e) => {
-    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); if (weatherMenuOpen) closeWeatherMenu(); if (faithPanelOpen) setFaithPanel(false); return; }
+    if (!placing) { if (animalMenuOpen) closeAnimalMenu(); if (weatherMenuOpen) closeWeatherMenu(); if (wildMenuOpen) closeWildMenu(); if (faithPanelOpen) setFaithPanel(false); return; }
     if (e.pointerType === 'mouse' && e.button !== 0) return; // right/middle: camera orbit/pan keeps working
     e.stopPropagation();
     e.preventDefault();
@@ -821,7 +838,7 @@ async function boot() {
       if (em.textContent !== sub) em.textContent = sub;
     }
   }
-  function toggleAnimalMenu() { animalMenuOpen = !animalMenuOpen; if (animalMenuOpen) { weatherMenuOpen = false; updateWeatherMenu(); syncWeatherButton(); } updateAnimalMenu(); syncAnimalButton(); }
+  function toggleAnimalMenu() { animalMenuOpen = !animalMenuOpen; if (animalMenuOpen) { weatherMenuOpen = false; updateWeatherMenu(); syncWeatherButton(); if (wildMenuOpen) closeWildMenu(); } updateAnimalMenu(); syncAnimalButton(); }
   function closeAnimalMenu() { if (animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); syncAnimalButton(); } }
   function closeAllMenus() { closeAnimalMenu(); closeWeatherMenu(); }
   /**
@@ -843,6 +860,7 @@ async function boot() {
     syncAnimalButton();
     closeAnimalMenu();
     closeWeatherMenu();
+    closeWildMenu();
     updatePowersHud();
     if (autoStart) {
       // same flow as pressing the Spawn Animals button (checks cost/cooldown, then the
@@ -939,7 +957,10 @@ async function boot() {
   }
   function toggleWeatherMenu() {
     weatherMenuOpen = !weatherMenuOpen;
-    if (weatherMenuOpen && animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); syncAnimalButton(); }
+    if (weatherMenuOpen) {
+      if (animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); syncAnimalButton(); }
+      if (wildMenuOpen) closeWildMenu();
+    }
     updateWeatherMenu(); syncWeatherButton();
   }
   function closeWeatherMenu() { if (weatherMenuOpen) { weatherMenuOpen = false; updateWeatherMenu(); syncWeatherButton(); } }
@@ -960,6 +981,7 @@ async function boot() {
     syncWeatherButton();
     closeWeatherMenu();
     closeAnimalMenu();
+    closeWildMenu();
     updatePowersHud();
     if (autoStart) uiAbilityClick('weather');
     else flashPreach(`Weather will now cast ${ab.name} (${ab.cost} pts)`, false);
@@ -981,11 +1003,129 @@ async function boot() {
   renderWeatherMenu();
   syncWeatherButton();
 
+
+  // ---- Wild Animals: one HUD button with a dropdown of wolves & bears (Tier VI) ----
+  let wildMenuOpen = false;
+  let selectedWild = 'wolf';
+  const WILD_FACE = {};
+  for (const [k, cls] of [['wolf', 'wf-wolf'], ['bear', 'wf-bear']]) {
+    const src = abilityBtns.wild && abilityBtns.wild.querySelector('.' + cls);
+    if (src) WILD_FACE[k] = src.outerHTML.replace(/class="[^"]*"/, 'class="ao-face"').replace(/width="\d+"\s+height="\d+"/, 'width="19" height="19"');
+  }
+  function renderWildMenu() {
+    if (!wildMenuEl) return;
+    wildMenuEl.innerHTML = '';
+    for (const k of WILD_ORDER) {
+      const w = WILDS[k];
+      const btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'animal-opt wild-opt'; btn.dataset.wild = k; btn.setAttribute('role', 'menuitemradio');
+      btn.innerHTML = `<span class="ao-icon" aria-hidden="true">${WILD_FACE[k === 'wolf' ? 'wolf' : 'bear'] || ''}</span><span class="ao-text"><b>${w.label}</b><em>${w.cost} pts · hunts villagers &amp; beasts</em></span><span class="ao-state"></span>`;
+      wildMenuEl.appendChild(btn);
+    }
+  }
+  /** Reflect the chosen beast on the Wild Animals button (icon, cost, aria) and its arrow. */
+  function syncWildButton() {
+    const w = WILDS[selectedWild] || WILDS.wolf;
+    const b = abilityBtns.wild;
+    if (b) { b.dataset.wild = w.key; b.dataset.wildType = w.key === 'wolf' ? 'wolf' : 'bear'; }
+    if (wildCostEl) {
+      const txt = String(w.cost);
+      if (wildCostEl.textContent !== txt) wildCostEl.textContent = txt;
+      wildCostEl.title = `${w.label} costs ${w.cost} Faith Points`;
+    }
+    if (wildPickBtn) {
+      wildPickBtn.title = `Choose which wild animal to loose — now ${w.label}`;
+      wildPickBtn.setAttribute('aria-label', `Choose which wild animal to loose — now ${w.label}`);
+      wildPickBtn.setAttribute('aria-expanded', wildMenuOpen ? 'true' : 'false');
+      wildPickBtn.classList.toggle('open', wildMenuOpen);
+    }
+  }
+  function updateWildMenu() {
+    if (!wildMenuEl) return;
+    const open = wildMenuOpen && mode === 'god' && !sim.cutsceneActive && !placing;
+    if (wildMenuEl.classList.contains('on') !== open) {
+      wildMenuEl.classList.toggle('on', open);
+      wildMenuEl.setAttribute('aria-hidden', open ? 'false' : 'true');
+    }
+    if (wildPickBtn) {
+      wildPickBtn.classList.toggle('open', open);
+      wildPickBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (!wildMenuEl.classList.contains('on')) return;
+    const tier = lockTierFor('wild');
+    const unlocked = faith.isUnlocked('wild');
+    for (const btn of wildMenuEl.querySelectorAll('.wild-opt')) {
+      const k = btn.dataset.wild; const w = WILDS[k];
+      const sel = k === selectedWild;
+      btn.classList.toggle('locked', !unlocked);
+      btn.classList.toggle('selected', sel && unlocked);
+      btn.setAttribute('aria-checked', sel && unlocked ? 'true' : 'false');
+      const st = btn.querySelector('.ao-state');
+      const txt = !unlocked ? `Faith ${tier ? tier.at : '?'}` : sel ? 'In use' : 'Loose';
+      if (st.textContent !== txt) st.textContent = txt;
+      const em = btn.querySelector('em');
+      const sub = !unlocked ? `${w.cost} pts · unlocks at Faith ${tier ? tier.at : '?'} (${tier ? tier.name : ''})` : `${w.cost} pts · hunts villagers & beasts`;
+      if (em.textContent !== sub) em.textContent = sub;
+    }
+  }
+  function toggleWildMenu() {
+    wildMenuOpen = !wildMenuOpen;
+    if (wildMenuOpen) {
+      if (animalMenuOpen) { animalMenuOpen = false; updateAnimalMenu(); syncAnimalButton(); }
+      if (weatherMenuOpen) { weatherMenuOpen = false; updateWeatherMenu(); syncWeatherButton(); }
+    }
+    updateWildMenu(); syncWildButton();
+  }
+  function closeWildMenu() { if (wildMenuOpen) { wildMenuOpen = false; updateWildMenu(); syncWildButton(); } }
+  /**
+   * Pick which wild animal Wild Animals looses (only once Tier VI is unlocked).
+   * Picking from the dropdown also starts placement straight away; `autoStart: false`
+   * only changes the selection (used by the setWild test helper).
+   */
+  function chooseWild(k, { autoStart = true } = {}) {
+    const w = WILDS[k];
+    if (!w) return false;
+    if (!faith.isUnlocked('wild')) {
+      if (powersEl) { powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny'); }
+      const tier = lockTierFor('wild');
+      flashPreach(`Wild Animals are still locked — reach Faith ${tier ? tier.at : '?'}`, true);
+      return false;
+    }
+    selectedWild = k;
+    syncWildButton();
+    closeWildMenu();
+    closeAnimalMenu();
+    closeWeatherMenu();
+    updatePowersHud();
+    if (autoStart) {
+      uiAbilityClick('wild');
+    } else {
+      flashPreach(`Wild Animals will now loose a ${w.noun} (${w.cost} pts)`, false);
+    }
+    return true;
+  }
+  if (wildMenuEl) {
+    wildMenuEl.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('.wild-opt'); if (!btn) return;
+      chooseWild(btn.dataset.wild);
+    });
+  }
+  if (wildPickBtn) {
+    wildPickBtn.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!faith.isUnlocked('wild')) return;
+      toggleWildMenu();
+    });
+  }
+  renderWildMenu();
+  syncWildButton();
+
   // ---- Faith progression panel: click the Faith card to see the whole road ----
   let faithPanelOpen = false;
   const UNLOCK_TITLE = (k) => {
     if (k === 'timber') return 'Spawn Resources — three logs (12 pts)';
     if (k === 'cattle') return 'Spawn Animals — Goat · Dog · Cat · Duck (8–14 pts)';
+    if (k === 'wild') return 'Wild Animals — Gray Wolf · Black Bear · Brown Bear · Grizzly · Cave Bear (18–40 pts)';
     if (ANIMALS[k]) return `${ANIMALS[k].name} (${ANIMALS[k].cost} pts)`;
     if (ABILITIES[k]) return `${ABILITIES[k].name} (${ABILITIES[k].cost} pts)`;
     return k;
@@ -1025,7 +1165,7 @@ async function boot() {
         </div>`;
       fpListEl.appendChild(li);
     }
-    if (fpFootEl) fpFootEl.innerHTML = '<b>On the horizon</b> · planned unlocks for the tiers ahead (wild animals, spells and extinct creatures are not in the valley yet).';
+    if (fpFootEl) fpFootEl.innerHTML = '<b>On the horizon</b> · planned unlocks for the tiers ahead (spells and extinct creatures are not in the valley yet).';
   }
   function setFaithPanel(open) {
     faithPanelOpen = !!open;
@@ -1035,7 +1175,7 @@ async function boot() {
     }
     if (faithBoxEl) faithBoxEl.setAttribute('aria-expanded', faithPanelOpen ? 'true' : 'false');
     if (faithPanelOpen) {
-      closeAnimalMenu(); closeWeatherMenu();
+      closeAnimalMenu(); closeWeatherMenu(); closeWildMenu();
       renderFaithPanel();
     }
   }
@@ -1048,7 +1188,7 @@ async function boot() {
   }
   if (faithCloseEl) faithCloseEl.addEventListener('click', (e) => { e.stopPropagation(); setFaithPanel(false); });
 
-  function checkCast(key, animalKey = null) {
+  function checkCast(key, animalKey = null, wildKey = null) {
     const ab = ABILITIES[key];
     if (!ab) return { ok: false, reason: 'unknown' };
     if (sim.cutsceneActive || !hud.classList.contains('visible')) return { ok: false, reason: 'inactive' };
@@ -1058,10 +1198,13 @@ async function boot() {
       const a = ANIMALS[animalKey || selectedAnimal] || ANIMALS.goat;
       if (!faith.isUnlocked(a.unlock)) return { ok: false, reason: 'locked' };
       cost = a.cost;
+    } else if (key === 'wild') {
+      const w = WILDS[wildKey || selectedWild] || WILDS.wolf;
+      cost = w.cost;
     }
     if (abilityCd[key] > 0.05) return { ok: false, reason: 'cooldown', left: abilityCd[key] };
     if (faith.state.points < cost) return { ok: false, reason: 'points', cost };
-    return { ok: true, cost, animalKey: key === 'cattle' ? (animalKey || selectedAnimal) : null };
+    return { ok: true, cost, animalKey: key === 'cattle' ? (animalKey || selectedAnimal) : null, wildKey: key === 'wild' ? (wildKey || selectedWild) : null };
   }
 
   /** Spawn an animal; whoever is within sight of the spot claims it, otherwise it is a stray. */
@@ -1080,33 +1223,35 @@ async function boot() {
   function castAbility(key, opts = {}) {
     const ab = ABILITIES[key];
     if (!ab) return false;
-    const chk = checkCast(key, key === 'cattle' ? (opts.animal || selectedAnimal) : null);
+    const chk = checkCast(key, key === 'cattle' ? (opts.animal || selectedAnimal) : null, key === 'wild' ? (opts.wild || selectedWild) : null);
     if (!chk.ok) {
       if (powersEl && (chk.reason === 'points' || chk.reason === 'cooldown' || chk.reason === 'locked')) {
         powersEl.classList.remove('deny'); void powersEl.offsetWidth; powersEl.classList.add('deny');
       }
       if (chk.reason === 'cooldown') flashPreach(`${ab.name} is resting — ready in ${Math.ceil(chk.left)}s`, true);
       else if (chk.reason === 'points') {
-        const what = key === 'cattle' ? `Spawn Animals: ${(ANIMALS[opts.animal || selectedAnimal] || ANIMALS.goat).name}` : ab.name;
+        const what = key === 'cattle' ? `Spawn Animals: ${(ANIMALS[opts.animal || selectedAnimal] || ANIMALS.goat).name}`
+          : key === 'wild' ? `Wild Animals: ${(WILDS[opts.wild || selectedWild] || WILDS.wolf).label}` : ab.name;
         flashPreach(`${what} needs ${chk.cost} Faith Points — you have ${Math.floor(faith.state.points)}`, true);
       }
       else if (chk.reason === 'locked') {
         const selA = ANIMALS[opts.animal || selectedAnimal] || ANIMALS.goat;
+        const selW = WILDS[opts.wild || selectedWild] || WILDS.wolf;
         const lt = key === 'cattle' ? TIERS.find((t) => t.unlocks.includes(selA.unlock)) : lockTierFor(key);
-        flashPreach(`${key === 'cattle' ? selA.plural : ab.name} locked — reach Faith ${lt ? lt.at : '?'}`, true);
+        flashPreach(`${key === 'cattle' ? selA.plural : key === 'wild' ? selW.plural || selW.label : ab.name} locked — reach Faith ${lt ? lt.at : '?'}`, true);
       }
       updatePowersHud();
       return false;
     }
     let at = null;
-    if ((key === 'timber' || key === 'cattle') && opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z)) {
-      at = resolveSpawn(opts.at.x, opts.at.z, key === 'timber' ? 'logs' : chk.animalKey);
+    if ((key === 'timber' || key === 'cattle' || key === 'wild') && opts.at && Number.isFinite(opts.at.x) && Number.isFinite(opts.at.z)) {
+      at = resolveSpawn(opts.at.x, opts.at.z, key === 'timber' ? 'logs' : key === 'wild' ? 'wild' : 'animal', key === 'cattle' ? chk.animalKey : null, key === 'wild' ? chk.wildKey : null);
       if (!at) { flashPreach('Nothing can be placed there', true); return false; }
     }
     // pay
     faith.state.points = Math.max(0, faith.state.points - chk.cost);
     faith.state.lastSpend = 0.9;
-    abilityCd[key] = key === 'cattle' ? ANIMALS[chk.animalKey].cooldown : ab.cooldown;
+    abilityCd[key] = key === 'cattle' ? ANIMALS[chk.animalKey].cooldown : key === 'wild' ? (WILDS[chk.wildKey] || WILDS.wolf).cooldown : ab.cooldown;
 
     const b = abilityButtonFor(key);
     if (b) {
@@ -1118,6 +1263,10 @@ async function boot() {
       homestead.spawnLogs(3, [{ x: follower.pos.x, z: follower.pos.z, r: 0.9 }], at ? { x: at.x, z: at.z } : null);
     } else if (key === 'cattle') {
       spawnAnimalAt(chk.animalKey, at ? at.x : NaN, at ? at.z : NaN);
+    } else if (key === 'wild') {
+      const w = WILDS[chk.wildKey] || WILDS.wolf;
+      const g = wilds.spawnAt(w.key, at ? at.x : (Number.isFinite(rig.focus.tx) ? rig.focus.tx : 8), at ? at.z : (Number.isFinite(rig.focus.tz) ? rig.focus.tz : 8));
+      if (g) flashPreach(`A ${w.noun} drops into the valley — it will hunt villagers and their animals`, false);
     } else if (key === 'rain') {
       weather.cast('rain');
       follower.devotion = clamp(follower.devotion + 0.01, 0, 1);
@@ -1128,7 +1277,7 @@ async function boot() {
       weather.cast('storm');
     }
     // the whole village sees (or feels) the miracle — hearts move toward you
-    npcs.onMiracle(key);
+    if (key !== 'wild') npcs.onMiracle(key);
     // …and anyone who was wishing for exactly this sky right now gets their wish at once
     if (key === 'rain' || key === 'sunbeam' || key === 'storm') npcs.onWeather(key, (sim.night || 0) > 0.45);
     if (powersEl) {
@@ -1140,7 +1289,7 @@ async function boot() {
     return true;
   }
 
-  /** Button clicks: Spawn Resources and Spawn Animals choose a target; Weather casts at once. */
+  /** Button clicks: Resources, Animals and Wild Animals choose a target; Weather casts at once. */
   function uiAbilityClick(key) {
     if (sim.cutsceneActive || !hud.classList.contains('visible')) return;
     if (key === 'weather') key = selectedWeather;
@@ -1148,21 +1297,31 @@ async function boot() {
       const chk = checkCast('cattle', selectedAnimal);
       if (!chk.ok) { castAbility('cattle', { animal: selectedAnimal }); return; }
       if (placing) cancelPlacement();
-      closeAnimalMenu(); closeWeatherMenu();
+      closeAnimalMenu(); closeWeatherMenu(); closeWildMenu();
       startPlacement({ kind: 'animal', animal: selectedAnimal });
+      return;
+    }
+    if (key === 'wild') {
+      const chk = checkCast('wild', null, selectedWild);
+      if (!chk.ok) { castAbility('wild', { wild: selectedWild }); return; }
+      if (placing && placing.kind === 'wild' && placing.wild === selectedWild) { cancelPlacement(); return; }
+      if (placing) cancelPlacement();
+      closeAnimalMenu(); closeWeatherMenu(); closeWildMenu();
+      startPlacement({ kind: 'wild', wild: selectedWild });
       return;
     }
     if (key === 'timber') {
       const chk = checkCast('timber');
       if (!chk.ok) { castAbility('timber'); return; }
       if (placing && placing.kind === 'logs') { cancelPlacement(); return; }
-      closeWeatherMenu();
+      closeWeatherMenu(); closeWildMenu();
       startPlacement({ kind: 'logs' });
       return;
     }
     if (placing) cancelPlacement();
     closeAnimalMenu();
     closeWeatherMenu();
+    closeWildMenu();
     castAbility(key);
   }
 
@@ -1187,6 +1346,7 @@ async function boot() {
     if (follower && follower.isFollower && follower.favourite) list.push(follower);
     for (const n of npcs.npcs) if (n.favourite) list.push(n);
     for (const g of cattle.goats) if (g.favourite) list.push(g);
+    for (const g of wilds.wilds) if (g.favourite) list.push(g);
     return list;
   }
 
@@ -1349,7 +1509,7 @@ async function boot() {
 
   // ---------------- HUD: powers panel, guidance, prayer caption ----------------
   const powerCache = { tier: -1, faith: -1, next: '', fill: -1, points: -1, rate: '', pfill: -1, name: '', act: '', dev: -1, wx: '', cd: '', btn: {} };
-  const CD_NAME = { timber: 'Resources', cattle: 'Animals', rain: 'Rain', sunbeam: 'Sunbeam', storm: 'Storm' };
+  const CD_NAME = { timber: 'Resources', cattle: 'Animals', rain: 'Rain', sunbeam: 'Sunbeam', storm: 'Storm', wild: 'Wilds' };
   // ---- top-left switcher card: Followers  /  Favourites (‹ › steps through it) ----
   const cardCache = { tabs: '', name: '', act: '', nav: -1, dev: -1, devLbl: '', wish: '', wishShown: null, devHidden: null };
   function updateFollowCard() {
@@ -1482,8 +1642,8 @@ async function boot() {
     }
     updateFollowCard();
     const wx = weather.state;
-    // three HUD buttons: Spawn Resources, Spawn Animals, Weather (the last casts the
-    // selected sky — Rain, Sunbeam or Storm — and shares the one cooldown badge slot)
+    // four HUD buttons: Spawn Resources, Spawn Animals, Weather, Wild Animals (the Weather
+    // and Wild buttons cast/loose whichever sky or beast their dropdown has selected)
     for (let i = 0; i < ABILITY_ORDER.length; i++) {
       const hudKey = ABILITY_ORDER[i];
       const b = abilityBtns[hudKey];
@@ -1491,16 +1651,17 @@ async function boot() {
       const castKey = hudKey === 'weather' ? selectedWeather : hudKey;
       const ab = ABILITIES[castKey];
       const selDef = hudKey === 'cattle' ? (ANIMALS[selectedAnimal] || ANIMALS.goat) : null;
+      const selWild = hudKey === 'wild' ? (WILDS[selectedWild] || WILDS.wolf) : null;
       const unlocked = hudKey === 'weather' ? faith.isUnlocked(castKey) : faith.isUnlocked(hudKey);
-      const cost = selDef ? selDef.cost : ab.cost;
+      const cost = selDef ? selDef.cost : selWild ? selWild.cost : ab.cost;
       const cd = abilityCd[castKey] || 0;
-      const cdMax = selDef ? selDef.cooldown : ab.cooldown;
+      const cdMax = selDef ? selDef.cooldown : selWild ? selWild.cooldown : ab.cooldown;
       const cooling = unlocked && cd > 0.05;
       const poor = unlocked && st.points < cost;
       const active = hudKey === 'weather' && wx.weather === castKey;
-      const isPlacing = !!placing && ((hudKey === 'timber' && placing.kind === 'logs') || (hudKey === 'cattle' && placing.kind === 'animal'));
+      const isPlacing = !!placing && ((hudKey === 'timber' && placing.kind === 'logs') || (hudKey === 'cattle' && placing.kind === 'animal') || (hudKey === 'wild' && placing.kind === 'wild'));
       const cdSec = cooling ? Math.ceil(cd) : 0;
-      const sig = (unlocked ? 'u' : 'l') + (poor ? 'p' : 'a') + (active ? '1' : '0') + (cooling ? 'c' + cdSec : '') + (isPlacing ? 'P' : '') + (selDef ? selectedAnimal + cost : '') + (hudKey === 'weather' ? selectedWeather + cost : '');
+      const sig = (unlocked ? 'u' : 'l') + (poor ? 'p' : 'a') + (active ? '1' : '0') + (cooling ? 'c' + cdSec : '') + (isPlacing ? 'P' : '') + (selDef ? selectedAnimal + cost : '') + (hudKey === 'weather' ? selectedWeather + cost : '') + (selWild ? selectedWild + cost : '');
       if (powerCache.btn[hudKey] !== sig) {
         powerCache.btn[hudKey] = sig;
         b.classList.toggle('locked', !unlocked);
@@ -1515,9 +1676,10 @@ async function boot() {
         if (unlocked) {
           if (hudKey === 'timber') tip = `Spawn Resources — ${cost} faith points (${i + 1}) · choose where three logs fall`;
           else if (hudKey === 'cattle') tip = `Spawn Animals: ${selDef.name} — ${cost} faith points (${i + 1}) · click, then choose where to drop (the small arrow switches animal)`;
+          else if (hudKey === 'wild') tip = `Wild Animals: ${selWild.label} — ${cost} faith points (${i + 1}) · click, then choose where to loose it (the small arrow switches beast)`;
           else tip = `Weather: ${ab.name} — ${cost} faith points (${i + 1}) · cast now, or use the small arrow to switch sky (Rain / Sunbeam / Storm)`;
         } else {
-          const nm = hudKey === 'cattle' ? 'Spawn Animals' : hudKey === 'weather' ? 'Weather' : ab.name;
+          const nm = hudKey === 'cattle' ? 'Spawn Animals' : hudKey === 'weather' ? 'Weather' : hudKey === 'wild' ? 'Wild Animals' : ab.name;
           tip = `${nm} — locked. Reach Faith ${lt ? lt.at : '?'} (${lt ? lt.name : ''}) to unlock.`;
         }
         if (cooling) tip += ` · resting, ready in ${cdSec}s`;
@@ -1527,6 +1689,7 @@ async function boot() {
         if (cdEl) cdEl.textContent = cooling ? `${cdSec}s` : '';
         if (hudKey === 'cattle' && animalPickBtn) animalPickBtn.hidden = !unlocked;
         if (hudKey === 'weather' && weatherPickBtn) weatherPickBtn.hidden = !WEATHER_ORDER.some((k) => faith.isUnlocked(k));
+        if (hudKey === 'wild' && wildPickBtn) wildPickBtn.hidden = !unlocked;
       }
       if (hudKey === 'cattle' && animalPickBtn) {
         // the chevron goes faint along with the button when the selected animal is unaffordable
@@ -1536,6 +1699,10 @@ async function boot() {
       if (hudKey === 'weather' && weatherPickBtn) {
         weatherPickBtn.classList.toggle('poor', unlocked && poor);
         weatherPickBtn.classList.toggle('cooling', cooling);
+      }
+      if (hudKey === 'wild' && wildPickBtn) {
+        wildPickBtn.classList.toggle('poor', unlocked && poor);
+        wildPickBtn.classList.toggle('cooling', cooling);
       }
       if (cooling) {
         const sweep = b.querySelector('.ab-sweep');
@@ -1547,6 +1714,7 @@ async function boot() {
     }
     updateAnimalMenu();
     updateWeatherMenu();
+    updateWildMenu();
     if (faithPanelOpen) {
       const ps = `${st.tier}|${Math.floor(st.faith + 1e-6)}`;
       if (powerCache.panelSig !== ps) { powerCache.panelSig = ps; renderFaithPanel(); }
@@ -1693,6 +1861,7 @@ async function boot() {
       if (placing) { cancelPlacement(); return; }
       if (animalMenuOpen) { closeAnimalMenu(); return; }
       if (weatherMenuOpen) { closeWeatherMenu(); return; }
+      if (wildMenuOpen) { closeWildMenu(); return; }
       if (faithPanelOpen) { setFaithPanel(false); return; }
       if (!grab.busy) deselect();
       return;
@@ -1853,7 +2022,7 @@ async function boot() {
     inspectorEl.classList.remove('stranger');
     if (inspHaloEl) inspHaloEl.style.display = 'none';
     setText(inspNameEl, 'name', info.name);
-    setText(inspRoleEl, 'role', `${info.role}${info.ownerName ? '' : ' · stray'}`);
+    setText(inspRoleEl, 'role', info.wild ? info.role : `${info.role}${info.ownerName ? '' : ' · stray'}`);
     if (inspMoodBlockEl) inspMoodBlockEl.hidden = false;
     setText(inspMoodLabelEl, 'moodLabel', 'Doing');
     // "Doing" is always a verb phrase ("trotting around", "purring softly") — never a label
@@ -1867,9 +2036,11 @@ async function boot() {
         ? `Affection: ${info.affection}/100 — has a ${info.kind === 'duck' ? 'coop' : 'shelter'} to sleep in.`
         : `Affection: ${info.affection}/100 — no home yet; sleeps by the campfire and loses heart.`);
     }
-    setText(inspMoodLineEl, 'moodLine', info.ownerName
-      ? `Lives with ${info.ownerName}.${detail.length ? ' ' + detail.join(' ') : ''}`
-      : 'No one has taken them in yet — bring them near a villager or Mira.');
+    setText(inspMoodLineEl, 'moodLine', info.wild
+      ? detail.join(' ')
+      : info.ownerName
+        ? `Lives with ${info.ownerName}.${detail.length ? ' ' + detail.join(' ') : ''}`
+        : 'No one has taken them in yet — bring them near a villager or Mira.');
     if (inspBarBlockEl) inspBarBlockEl.hidden = true;
     if (inspPurseBlockEl) inspPurseBlockEl.hidden = true;
     if (inspDesiresBlockEl) inspDesiresBlockEl.hidden = true;
@@ -2068,7 +2239,11 @@ async function boot() {
     if (id === 'first' || id === 'mira') return selectAgent(follower);
     if (typeof id === 'string' && id.startsWith('animal:')) {
       const key = id.slice(7);
-      const g = cattle.goats.find((x) => x.name === key);
+      const g = cattle.goats.find((x) => x.name === key) || wilds.wilds.find((x) => x.name === key);
+      return g ? selectAgent(g) : false;
+    }
+    if (typeof id === 'string' && id.startsWith('wild:')) {
+      const g = wilds.wilds.find((x) => x.name === id.slice(5));
       return g ? selectAgent(g) : false;
     }
     const n = npcs.npcs.find((x) => x.id === id);
@@ -2285,9 +2460,11 @@ async function boot() {
     if (!r.width || !r.height) return null;
     const px = clientX - r.left, py = clientY - r.top;
     let best = null, bestScore = 1;
-    for (const g of cattle.goats) {
-      if (g.sleeping || g.held || g.falling || g.state === 'arrive') continue;
-      if (!g.root || g.root.visible === false) continue;
+    const picks = [
+      ...cattle.goats.filter((g) => !(g.sleeping || g.held || g.falling || g.state === 'arrive') && g.root && g.root.visible !== false),
+      ...wilds.wilds.filter((g) => g.state !== 'arrive'),
+    ];
+    for (const g of picks) {
       _av.set(g.pos.x, g.pos.y + g.cfg.height * 0.55, g.pos.z);
       const dist = camera.position.distanceTo(_av);
       if (dist < 0.5) continue;
@@ -2332,6 +2509,31 @@ async function boot() {
     if (todLabel && todLabel.textContent !== daytime.label) todLabel.textContent = daytime.label;
   }
 
+  // A wild animal lands a bite/claw: message (throttled) and hand the blow to its prey.
+  let lastWildMsgAt = 0;
+  function onWildStrike(target, wild) {
+    if (!target || !target.ref) return;
+    const cfg = wild.cfg;
+    const now = performance.now();
+    if (target.kind === 'person') {
+      const p = target.ref;
+      const res = p.hitByWild ? p.hitByWild(wild) : { ok: false };
+      if (res.ok && now - lastWildMsgAt > 1800) {
+        lastWildMsgAt = now;
+        flashPreach(`A ${cfg.noun} savages ${p.name} — they break off and run!`, true);
+      }
+    } else {
+      const res = cattle.hurtByWild(target.ref, wild.pos.x, wild.pos.z);
+      if (!res || !res.hit) return;
+      if (selected && selected.isAnimal && !cattle.goats.includes(selected) && !wilds.wilds.includes(selected)) deselect();
+      if (now - lastWildMsgAt > 1800) {
+        lastWildMsgAt = now;
+        if (res.killed) flashPreach(`A ${cfg.noun} has mauled ${res.info.name}${res.info.ownerName ? ` (${res.info.ownerName}'s)` : ''}!`, true);
+        else flashPreach(`A ${cfg.noun} attacks ${res.info.name} — it bolts away in terror`, true);
+      }
+    }
+  }
+
   function step(dt) {
     if (sim.hold) return 0;
     sim.time += dt;
@@ -2368,7 +2570,7 @@ async function boot() {
       tod: sim.tod, elapsed: sim.time,
       avatarBlock: aBlock, followerBlock,
       hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
-      people: [...npcs.blockers, aBlock, ...(followerBlock ? [followerBlock] : [])],
+      people: [...npcs.blockers, aBlock, ...(followerBlock ? [followerBlock] : []), ...wilds.blockerList],
     };
     follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw, npcs, elapsed: sim.time });
     npcs.update(dt, sim.time, npcEnv);
@@ -2381,6 +2583,8 @@ async function boot() {
     for (const b of npcs.blockers) avoid.push({ x: b.x, z: b.z, r: 0.26, person: true });
     for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
     cattle.update(dt, sim.time, avoid, { night: daytime.night, rain: wx.rain, storm: wx.storm });
+    wilds.update(dt, sim.time, { people: [follower, ...npcs.npcs], cattle, onStrike: onWildStrike });
+    if (selected && selected.isWild && !wilds.wilds.includes(selected)) deselect();
 
     // ---- faith: from the follower's devotion → tiers (permanent unlocks) → faith points ----
     const newly = faith.update(believers(), dt);
@@ -2638,6 +2842,8 @@ async function boot() {
       cooldowns: { ...abilityCd },
       animal: selectedAnimal,
       weatherSel: selectedWeather,
+      wild: selectedWild,
+      wilds: wilds.snapshot(),
       npcs: npcs.npcs.map((n) => n.snapshot()),
       huts: village.huts.map((h) => h.woodCount),
       sheds: village.snapshotSheds(),
@@ -2670,6 +2876,10 @@ async function boot() {
     if (!faith.isUnlocked(selectedWeather)) selectedWeather = firstUnlockedWeather();
     syncWeatherButton();
     updateWeatherMenu();
+    selectedWild = (s.wild && WILDS[s.wild]) ? s.wild : 'wolf';
+    wildMenuOpen = false;
+    syncWildButton();
+    wilds.restore(s.wilds || []);
     if (faithPanelOpen) { powerCache.panelSig = null; renderFaithPanel(); }
     follower.restore({
       ...(s.follower || {}),
@@ -2817,6 +3027,7 @@ async function boot() {
       if (placing) cancelPlacement();
       closeAnimalMenu();
       closeWeatherMenu();
+      closeWildMenu();
       setFaithPanel(false);
       if (avatar && avatar.shiftLock) avatar.setShiftLock(false);
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -2920,7 +3131,7 @@ async function boot() {
 
   // ---------------- debug / automation hook ----------------
   const api = {
-    THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, homestead, village, npcs, sound, rig, post, sim,
+    THREE, scene, camera, renderer, world, idol, follower, avatar, cattle, wilds, homestead, village, npcs, sound, rig, post, sim,
     daylight: daytime, faith, weather, cutscene, grab,
     ready: false,
     enter,
@@ -2947,7 +3158,7 @@ async function boot() {
     cancelPlacement,
     placeAt(x, z) {
       if (!placing) return false;
-      const hit = resolveSpawn(x, z, placing.kind, placing.animal);
+      const hit = resolveSpawn(x, z, placing.kind, placing.animal, placing.wild);
       if (!hit) return false;
       placing.x = hit.x; placing.z = hit.z; placing.ready = true;
       return confirmPlacement();
@@ -2960,6 +3171,10 @@ async function boot() {
     chooseWeather,
     get selectedWeather() { return selectedWeather; },
     setWeather(k) { return chooseWeather(k, { autoStart: false }); },
+    toggleWildMenu,
+    chooseWild,
+    get selectedWild() { return selectedWild; },
+    setWild(k) { return chooseWild(k, { autoStart: false }); },
     toggleFaithPanel,
     setFaithPanel,
     get faithPanelOpen() { return faithPanelOpen; },

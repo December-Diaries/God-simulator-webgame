@@ -119,7 +119,7 @@ move between devices) or a cloud backend without changing the slot model.
 | Right-drag (middle-drag also pans) | Orbit around the focus point | Orbit the follow camera around the pilgrim |
 | Scroll / pinch | Move closer or further away | Zoom the follow camera |
 | `C` / `Home` | Glide back to the idol's home framing | — |
-| `1` … `3` / the round ability buttons | Spawn Resources · Spawn Animals · Weather (the chosen sky: Rain / Sunbeam / Storm, switched with the small arrow) — spend faith points | same |
+| `1` … `4` / the round ability buttons | Spawn Resources · Spawn Animals · Weather (the chosen sky: Rain / Sunbeam / Storm, switched with the small arrow) · **Wild Animals** (Gray Wolf / Black / Brown / Grizzly / Cave Bear, unlocked at Tier VI, switched with the small arrow) — spend faith points | same |
 | Sound button | Mute / unmute the background music | same |
 | Save chip (top-right) | Save now into the active slot (autosave runs every 30 s too) | same |
 
@@ -338,7 +338,7 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   | III | Answered Prayer | 38 | Weather — Sunbeam · Chicken | — |
   | IV | Storm-Caller | 55 | Weather — Storm | — |
   | V | Small God | 85 | Cow | — |
-  | VI | Kindled Village | 125 | (milestone) | **Wild Animals** — spawn Wolf · Bear (aggressive toward villagers, cattle & pets) |
+  | VI | Kindled Village | 125 | **Wild Animals** — Gray Wolf (18), Black Bear (26), Brown Bear (30), Grizzly Bear (34), Cave Bear (40) | — |
   | VII | Wondrous | 175 | (milestone) | **Spells** — Love Potion · Berserker (cast on living things) |
   | VIII | Blessed Vale | 235 | (milestone) | **Extinct Creatures** — T. rex · Triceratops · Stegosaurus (a very high tier) |
   | IX | Living Legend | 300 | (milestone) | **Spell** — Zombie (turns a living thing undead) |
@@ -350,8 +350,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   is still needed for the next one, and the **planned** future unlocks above (dashed
   "Planned" pills, with their own colours for wild animals, spells and extinct creatures).
   `Esc` or the × closes it; it also closes when you click the meadow, open the pause menu
-  or open a picker. Wild animals, spells and extinct creatures are **not implemented yet**
-  — the panel shows the road ahead only (`planned` entries in `src/faith.js`).
+  or open a picker. Wild animals are implemented (Tier VI). Spells and extinct creatures
+  are **not implemented yet** — the panel shows that part of the road ahead only
+  (`planned` entries in `src/faith.js`).
 - **Faith Points** are the spendable currency — and deliberately scarce, so each point
   counts. Every new journey **starts with 40 Faith Points** (`START_POINTS`; `?points=`
   overrides it for tests). They are produced **passively and continuously** at
@@ -367,10 +368,12 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   pilgrimage) does not itself pay points — it nudges their devotion a little, which nudges
   Faith, which nudges the passive rate slightly (devotion also drifts down slowly on its
   own).
-- **Abilities** (three HUD buttons + keys `1`–`3`): **Spawn Resources 12** · **Spawn
+- **Abilities** (four HUD buttons + keys `1`–`4`): **Spawn Resources 12** · **Spawn
   Animals** 8–20 (**Goat 14**, **Dog 12**, **Cat 10**, **Duck 8**, **Chicken 10**,
   **Cow 20**) · **Weather** — one button with a dropdown tab for **Rain 14**, **Sunbeam
-  11** and **Storm 24**. Nudging costs Faith Points too: **Nudge to
+  11** and **Storm 24** · **Wild Animals** (Tier VI) — one button with a dropdown for
+  **Gray Wolf 18**, **Black Bear 26**, **Brown Bear 30**, **Grizzly Bear 34** and
+  **Cave Bear 40**. Nudging costs Faith Points too: **Nudge to
   preach 4**, **Nudge to steal 6**. Other spends: Read their heart 8 · Give a fishing rod 5.
   **Devotion cannot be bought** — there is no Bless button any more; devotion only grows
   organically (wishes fulfilled, prayers, pilgrimages, sermons, miracles, needs met).
@@ -388,9 +391,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 - **HUD (top-left)** — the Faith card (tier name, big Faith number, progress to the next
   tier), the Faith Points bar with its live rate, the **Followers / ★ Favourites card**
   (tabs to browse either list with ‹ › and locate; a wish line under the bar), the five
-  three ability buttons (Spawn Resources, Spawn Animals, Weather) and the current weather.
-  The Faith card itself is clickable — it opens **The Path of Faith** tier progression
-  panel (see above). First-time tier crossings raise a centred banner (“Faith II ·
+  four ability buttons (Spawn Resources, Spawn Animals, Weather, Wild Animals) and the
+  current weather. The Faith card itself is clickable — it opens **The Path of Faith** tier
+  progression panel (see above). First-time tier crossings raise a centred banner (“Faith II ·
   Kindled Flame — Rain unlocked”).
 - **Guidance** — a soft line under the title nudges the first steps (raise a shelter → send
   cattle → watch Faith grow → try rain/sunbeam).
@@ -418,6 +421,24 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
     (tier V, 20 pts), Mint's animated GLB models. Goats and cows give **milk** (1 and 2 per
     milking, ~36 s / 46 s); chickens lay **eggs** (~28 s). In rain or after dusk an animal
     with a shelter sleeps inside and wakes at dawn.
+- **Wild Animals (18–40, 18–40 s, picker; Tier VI — Faith 125)** — one HUD button with a
+  dropdown of Mint's live wolf and bear models (`src/wild.js`, models in
+  `public/models/animals/wild/`):
+  **Gray Wolf** (18 pts, fast pack hunter), **Black Bear** (26), **Brown Bear** (30),
+  **Grizzly Bear** (34), **Cave Bear** (40, the biggest). Dropped where you choose (same
+  golden placement ring as Spawn Animals). They are **aggressive to villagers, Mira,
+  livestock and pets**: each prowls its territory until prey comes within its aggro
+  radius (15–20 m), chases it down (Run / Attack clips), and strikes. A struck villager
+  or Mira plays `Hit_A`, loses trust (−5) or devotion (−7%), then **turns and runs**
+  (`Running_A`, breaking off whatever they were doing) for ~9–12 s while the beast gives
+  chase. Livestock and pets lose one hit of condition per blow (chicken/duck 1, goat/cat/
+  dog 2, cow 3), bolt away from the attacker, and are **mauled** when their hits run out
+  (removed with a flash like *A wolf has mauled Nessa's goat!*). Wild animals prowl
+  around the spot they were dropped, ignore the pilgrim, cannot be lifted by the god's
+  hand (only pets can), are inspect-only / starrable as favourites, wear a *Wild …* label
+  that turns red and reads *· hunting* while on the chase, and are saved/restored with the
+  valley. Up to 12 live at once; the oldest gives way when a thirteenth is loosed.
+
 - **Ownership** — whoever is within **sight range** (9 m) of the drop — the nearest of the
   villagers **or Mira** — claims a newly dropped animal; dropping it at someone's feet
   gives it to them and a golden ring pulses under that keeper. Dropped out of sight of
@@ -856,6 +877,8 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `chooseWeather(k, { autoStart })` / `setWeather(k)` / `selectedWeather`,
 `toggleWeatherMenu` / `weatherMenuOpen`, `toggleFaithPanel` / `setFaithPanel(bool)` /
 `faithPanelOpen`, `toggleAnimalMenu` / `chooseAnimal(k)` / `setAnimal(k)` / `selectedAnimal`,
+`toggleWildMenu` / `chooseWild(k, { autoStart })` / `setWild(k)` / `selectedWild`, `wilds`
+(`wilds.wilds`, `spawnAt(kind, x, z)`, `snapshot()`, `restore(list)`),
 `avatar.shiftLock` / `avatar.pointerLocked` / `avatar.setShiftLock(bool)` / `avatar.toggleShiftLock()`,
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
 `select(id)` (`'first'`, `'bram'`, `'animal:Dog_0'`, …) — any villager or creature —
@@ -908,7 +931,8 @@ src/faith.js          Faith from followers' devotion, tiers & permanent unlocks,
 src/desires.js        trust & desire definitions: pets/dish/theft/weather/item wishes, rewards, substitutes, temporary-wish timers, traits
 src/star.js           shared golden favourite-star sprite (canvas texture) + bob/twinkle helper
 src/homestead.js      felled logs, the shelter site and its three build stages
-src/cattle.js         animals & pets: Mint goat/chicken/cow + golden-retriever dog, bengal cat & farm-duck GLBs, roaming AI, hit boxes, produce timers, ownership tags, favourite stars, shed sleeping, verb-style "doing" info, god-hand lift/carry for pets
+src/cattle.js         animals & pets: Mint goat/chicken/cow + golden-retriever dog, bengal cat & farm-duck GLBs, roaming AI, hit boxes, produce timers, ownership tags, favourite stars, shed sleeping, verb-style "doing" info, god-hand lift/carry for pets, wild-animal wound/flee
+src/wild.js           wild animals (Tier VI): Mint wolf & bear GLBs, prowling, hunting villagers/cattle/pets, attack/hit/flee, names, snapshot/restore
 src/weather.js        rain / storm / sunbeam channels, timers and lightning
 src/heightfield.js    top-down solid height field rasterised from the idol's triangles
 src/nav.js            nav grid + A* + string-pulling around static solids and the pilgrim
@@ -943,7 +967,10 @@ tools/blender/        build_idol.py — source of truth for the idol mesh
    and weather that matters to more of their decisions.
 7. ~~Save slots in the browser profile (three named keepers), autosave + manual save,
    load from the title screen~~ — done.
-8. **Atmosphere & feel polish** — palette tuning per time of day and weather, camera
+8. **Spells & extinct creatures (planned tiers)** — Love Potion / Berserker (Tier VII),
+   T. rex / Triceratops / Stegosaurus (Tier VIII) and the Zombie spell (Tier IX) are listed
+   on the Faith path as *Planned* only; wild animals (Tier VI) are now implemented.
+9. **Atmosphere & feel polish** — palette tuning per time of day and weather, camera
    framing, sound balance; optional save export/import for moving a valley between devices.
 9. ~~Trust-based conversion, desires (pets / dishes / theft / weather wishes / fishing-rod
    item), reading hearts, favourites & Favourites card, one-to-one preaching with

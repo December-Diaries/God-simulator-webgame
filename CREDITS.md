@@ -57,6 +57,16 @@ Small Gods' first slice stands on generous open work. Thank you to everyone belo
   chihuahua are kept for possible future breeds and are not used yet. As with the farm
   animals, the files carry no licence text — treat them as the owner's assets and confirm
   redistribution terms with the source before publishing.
+- **Mint (mint.gg) wild animals — wolves & bears** — files supplied by the project owner
+  (downloaded Dec 31, from the Windows Downloads folder on Jan 1). Copies live in the
+  asset library at `free-3d-assets/creatures/mint/wild/` (`mint-animated-gray-wolf.glb`,
+  `mint-animated-black-bear.glb`, `mint-animated-walking-brown-bear.glb`,
+  `mint-animated-grizzly-bear.glb`, `mint-animated-cave-bear.glb`). **Used in the game:**
+  `public/models/animals/wild/{gray-wolf,black-bear,brown-bear,grizzly-bear,cave-bear}.glb`.
+  Each contains the skinned mesh, embedded textures and clips (Idle, LookAround, Walk,
+  Trot, Run, Eat, Attack, Hit, Call, Jump, Die); loaded in `src/wild.js`. As with the other
+  Mint files they carry no licence text — treat them as the owner's assets and confirm
+  redistribution terms with the source before publishing.
 - The shelter, logs, halo mark and the earlier procedural cows were original three.js shapes;
   the cows have been replaced by the goat asset above. The favourite stars are original
   canvas-drawn sprites (`src/star.js`).

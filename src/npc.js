@@ -309,6 +309,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       // housing: a rental cottage this villager is building, campfire nights, tenant info
       house: null, stayFire: false, fireNightKey: null,
       tenant: !!extra.tenant, preset: extra.preset === undefined ? null : extra.preset, hutId: hut.id,
+      // wild animals: when struck, stagger from the blow and bolt away for a while
+      fleeT: 0, fleeFrom: null,
     };
     S.nav = nav; S.hut = hut;
 
@@ -372,7 +374,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     // ---------------- helpers ----------------
     const dist2 = (x, z) => Math.hypot(x - pos.x, z - pos.z);
     const face = (x, z) => { S.targetYaw = Math.atan2(x - pos.x, z - pos.z); };
-    const playWalk = () => anim.play('Walking_A', { fade: 0.24, timeScale: WALK_TS });
+    const playWalk = () => {
+      if (S.task && S.task.type === 'flee') anim.play('Running_A', { fade: 0.2, loop: true, timeScale: 1.35, restart: true });
+      else anim.play('Walking_A', { fade: 0.24, timeScale: WALK_TS });
+    };
 
     function cancelTask() {
       if (S.claimedLog) { S.claimedLog.claimed = false; S.claimedLog = null; }
@@ -769,6 +774,16 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         const ex = S.exile || { x: VILLAGE.green.x + 15, z: VILLAGE.green.z + 4 };
         return { type: 'exile', target: ex };
       }
+      // a wild animal is after them: run away from it and keep running until it loses interest
+      if (S.fleeT > 0 && S.fleeFrom) {
+        let ax = pos.x - S.fleeFrom.x, az = pos.z - S.fleeFrom.z;
+        let d = Math.hypot(ax, az);
+        if (d < 0.2) { const a = Math.random() * TAU; ax = Math.cos(a); az = Math.sin(a); d = 1; }
+        let tx = pos.x + (ax / d) * 12, tz = pos.z + (az / d) * 12;
+        const tr = Math.hypot(tx, tz);
+        if (tr > 74) { tx *= 74 / tr; tz *= 74 / tr; }
+        return { type: 'flee', target: { x: tx, z: tz } };
+      }
       // repeat offenders (and fanatical believers) slip off to steal on their own
       if (S.autoSteal) {
         if (village && village.shop && village.shop.till > 0) {
@@ -956,7 +971,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       buildShed: 'to build a shelter for the animals', collect: 'to tend their animals', sell: 'to the shop',
       cook: 'to cook a meal', share: 'to share a meal', tendShop: 'to the stall',
       fireNight: 'to the campfire', buildHouse: 'to build a cottage', stroll: 'wandering the meadow',
-      steal: 'sneaking toward the shop', fish: 'to the river to fish', exile: 'walking into exile',
+      steal: 'sneaking toward the shop', fish: 'to the river to fish', exile: 'walking into exile', flee: 'fleeing a wild beast',
     };
 
     function startArrivalAct(task, env) {
@@ -1059,6 +1074,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       } else if (task.sit) {
         face(VILLAGE.firepit.x, VILLAGE.firepit.z);
         a('sit', 5.0 + Math.random() * 4.0, 'Sit_Floor_Idle', { loop: true, clampEnd: false });
+      } else if (task.type === 'flee') {
+        // catch a breath, then bolt again while the beast is still after them
+        a('idle', 0.35 + Math.random() * 0.45, 'Idle', { loop: true });
       } else {
         a('idle', 1.6 + Math.random() * 2.6, 'Idle', { loop: true, clampEnd: false });
       }
@@ -1416,7 +1434,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         if (wi !== S.wpIdx) { S.wpIdx = wi; S.wpBestD = Infinity; S.wpT = 0; }
         const sx = tx - pos.x, sz = tz - pos.z;
         const sd = Math.hypot(sx, sz) || 1e-4;
-        const step = Math.min(sd, WALK_SPEED * dt);
+        const step = Math.min(sd, (task.type === 'flee' ? WALK_SPEED * 2.15 : WALK_SPEED) * dt);
         const ox = pos.x, oz = pos.z;
         pos.x = ox + (sx / sd) * step;
         pos.z = oz + (sz / sd) * step;
@@ -1532,6 +1550,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (S.isFollower) S.sinceHomePray += dt;
       S.sinceIdolPray += dt;
       S.preachCooldown = Math.max(0, S.preachCooldown - dt);
+      if (S.fleeT > 0) S.fleeT = Math.max(0, S.fleeT - dt);
       S.emitT = Math.max(0, S.emitT - dt);
       if (S.house && S.house.wait > 0) S.house.wait = Math.max(0, S.house.wait - dt);
       // the town slowly forgets: suspicion & a grudge against your faith fade over days
@@ -1764,6 +1783,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           case 'listen': return 'listening to a follower';
           case 'convert': return 'touched by grace';
           case 'greet': return 'greeting you';
+          case 'hit': return 'struck by a wild beast';
           case 'watch': return S.stance === 'fanatic' ? 'watching the fanatic' : 'watching the idol';
           case 'sit': return 'by the fire';
           case 'collect': {
@@ -1964,6 +1984,24 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           S.aweT = 0;
           anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
         }
+      },
+      /** Struck by a wild animal: drop everything, reel from the blow, then bolt away. */
+      hitByWild(beast) {
+        if (S.held || S.falling || S.wading || S.script) return { ok: false };
+        if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) return { ok: false };
+        cancelTask();
+        S.aweT = 0; S.aweBy = null; S.aweLook = null;
+        S.fleeT = 9 + Math.random() * 3;
+        S.fleeFrom = beast && beast.pos ? { x: beast.pos.x, z: beast.pos.z } : { x: 0, z: 0 };
+        if (S.isFollower) addDevotion(-0.07, 'mauled');
+        else { S.trust = clamp(S.trust - 5, 0, TRUST_MAX); S.lastGain = 'mauled'; checkStance(); }
+        bumpReputation(-0.01, 'mauled');
+        const ax = S.fleeFrom.x - pos.x, az = S.fleeFrom.z - pos.z;
+        if (ax || az) S.targetYaw = Math.atan2(-ax, -az);
+        S.state = 'act';
+        S.act = { type: 'hit', t: 0, dur: 1.05, clip: 'Hit_A' };
+        anim.play('Hit_A', { fade: 0.1, loop: false, clampEnd: true, restart: true });
+        return { ok: true };
       },
       /** On-foot greeting from the pilgrim: drop the errand, turn, cheer back visibly, warm a little. */
       greet(ax, az, time = 0) {

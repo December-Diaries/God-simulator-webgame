@@ -188,6 +188,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     preaching: false, preachPending: false, preachTrip: false, preachCooldown: 0,
     autoPreachIn: 52, sincePreach: 0,
     hasJumpIdle: gltf.animations.some((c) => c.name === 'Jump_Idle'),
+    fleeT: 0, fleeFrom: null,
   };
   pos.set(start.x, world.groundHeight(start.x, start.z) - 0.015, start.z);
   group.rotation.y = y0;
@@ -210,7 +211,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   }
 
   function playWalk() {
-    anim.play('Walking_A', { fade: 0.24, timeScale: WALK_TS });
+    if (S.task && S.task.type === 'flee') anim.play('Running_A', { fade: 0.2, loop: true, timeScale: 1.4, restart: true });
+    else anim.play('Walking_A', { fade: 0.24, timeScale: WALK_TS });
   }
 
   // When the hut is finished it becomes a solid obstacle for the nav grid; the
@@ -265,6 +267,17 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   function chooseTask(env) {
     const { wx, night, homestead, cattle } = env;
     const wet = wx.rain > 0.3 || wx.storm > 0.15;
+    // a wild animal is after Mira: run from it until it gives up
+    if (S.fleeT > 0 && S.fleeFrom) {
+      let ax = pos.x - S.fleeFrom.x, az = pos.z - S.fleeFrom.z;
+      let d = Math.hypot(ax, az);
+      if (d < 0.2) { const a = Math.random() * TAU; ax = Math.cos(a); az = Math.sin(a); d = 1; }
+      let tx = pos.x + (ax / d) * 10, tz = pos.z + (az / d) * 10;
+      const tr = Math.hypot(tx, tz);
+      const lim = WALK_R - 1;
+      if (tr > lim) { tx *= lim / tr; tz *= lim / tr; }
+      return { type: 'flee', target: { x: tx, z: tz } };
+    }
     if (S.carrying) {
       return { type: 'deliver', target: { x: homestead.door.x, z: homestead.door.z } };
     }
@@ -397,6 +410,9 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     } else if (t.type === 'sleep') {
       beginAct('sleep', 0.2, 'Sit_Floor_Idle', { loop: true });
       S.targetYaw = env.homestead.site.yaw + 0.5;
+    } else if (t.type === 'flee') {
+      // catch a breath, then bolt again while the beast is still after her
+      beginAct('idle', 0.35 + Math.random() * 0.45, 'Idle', { loop: true });
     } else { // wander
       const d = 1.2 + Math.random() * 2.2;
       beginAct('idle', d, 'Idle', { loop: true });
@@ -554,7 +570,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       if (wi !== S.wpIdx) { S.wpIdx = wi; S.wpBestD = Infinity; S.wpT = 0; }
       const sx = tx - pos.x, sz = tz - pos.z;
       const sd = Math.hypot(sx, sz) || 1e-4;
-      const step = Math.min(sd, WALK_SPEED * dt);
+      const step = Math.min(sd, (task.type === 'flee' ? WALK_SPEED * 2.05 : WALK_SPEED) * dt);
       const ox = pos.x, oz = pos.z;
       pos.x = ox + (sx / sd) * step;
       pos.z = oz + (sz / sd) * step;
@@ -663,6 +679,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     if (!S.script) S.sincePray += dt;
     S.sincePreach += dt;
     S.preachCooldown = Math.max(0, S.preachCooldown - dt);
+    if (S.fleeT > 0) S.fleeT = Math.max(0, S.fleeT - dt);
 
     // gentle push toward a nudge: an idle or strolling follower turns to it at once
     if (!S.held && !S.falling && !S.wading && !S.script) {
@@ -780,10 +797,10 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     else if (S.script) word = S.script.type === 'pray' ? 'praying' : 'walking the path';
     else if (S.state === 'think') word = S.hunger > 0.75 ? 'hungry' : 'looking around';
     else if (S.state === 'act') {
-      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', collect: 'tending her animals', pray: 'praying', preach: 'preaching', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting', greet: 'greeting you' };
+      const m = { pickLog: 'gathering wood', deposit: 'building', eat: 'milking a goat', collect: 'tending her animals', pray: 'praying', preach: 'preaching', shelter: 'sheltering', sleep: 'sleeping', idle: 'resting', greet: 'greeting you', hit: 'struck by a wild beast' };
       word = m[S.act ? S.act.type : ''] || 'busy';
     } else if (S.state === 'walk' && S.task) {
-      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a goat', collect: 'to her animals', pray: 'to pray', preach: 'to preach', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling' };
+      const m = { getLog: 'fetching timber', deliver: 'carrying timber', eat: 'to a goat', collect: 'to her animals', pray: 'to pray', preach: 'to preach', shelter: 'to shelter', sleep: 'to bed', wander: 'strolling', flee: 'fleeing a wild beast' };
       word = m[S.task.type] || 'walking';
     }
     S.activity = word;
@@ -875,6 +892,23 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         S.state = 'act'; S.act = { type: 'idle', t: 0, dur: 1.5, clip: 'Cheer' };
         anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
       }
+    },
+    /** Struck by a wild animal: drop everything, reel from the blow, then bolt away. */
+    hitByWild(beast) {
+      if (S.held || S.falling || S.script || S.wading) return { ok: false };
+      if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) return { ok: false };
+      if (S.act && S.act.type === 'preach') { S.preaching = false; S.talkTarget = null; }
+      enterThink(0.2);
+      S.fleeT = 9 + Math.random() * 3;
+      S.fleeFrom = beast && beast.pos ? { x: beast.pos.x, z: beast.pos.z } : { x: 0, z: 0 };
+      S.devotion = clamp(S.devotion - 0.07, 0, 1);
+      const ax = S.fleeFrom.x - pos.x, az = S.fleeFrom.z - pos.z;
+      if (ax || az) faceTowards(S.fleeFrom.x, S.fleeFrom.z);
+      S.state = 'act';
+      S.task = null;
+      S.act = { type: 'hit', t: 0, dur: 1.0, clip: 'Hit_A' };
+      anim.play('Hit_A', { fade: 0.1, loop: false, clampEnd: true, restart: true });
+      return { ok: true };
     },
     /** On-foot greeting from the pilgrim: drop whatever she is doing, turn and cheer back visibly. */
     greet(ax, az, time = 0) {

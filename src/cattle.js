@@ -529,6 +529,28 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
     return true;
   }
 
+  /**
+   * A wild animal strikes this creature: it loses one hit of condition; if it has
+   * none left it is mauled (removed, with its details returned); otherwise it bolts
+   * away from the attacker for a few seconds. Returns { hit, killed, info }.
+   */
+  function hurtByWild(g, fromX, fromZ) {
+    if (!g || g.sleeping || g.held || g.falling || g.state === 'arrive' || g.leaving) return { hit: false };
+    const baseHp = g.cfg.key === 'cow' ? 3 : (g.cfg.key === 'chicken' || g.cfg.key === 'duck') ? 1 : 2;
+    g.hp = (g.hp === undefined ? baseHp : g.hp) - 1;
+    g.startle = 1.5;
+    if (g.hp <= 0) {
+      const info = { name: displayName(g), kindName: g.kindName, ownerId: g.ownerId, ownerName: g.ownerName || null, kind: g.kind, pet: !!g.cfg.pet };
+      removeCow(g);
+      return { hit: true, killed: true, info };
+    }
+    g.fleeT = 6.0;
+    g.fleeFrom = { x: Number.isFinite(fromX) ? fromX : g.home.x, z: Number.isFinite(fromZ) ? fromZ : g.home.z };
+    setState(g, 'flee');
+    g.stateT = 1.1;
+    return { hit: true, killed: false, info: { name: displayName(g), kindName: g.kindName, ownerName: g.ownerName || null, kind: g.kind, pet: !!g.cfg.pet } };
+  }
+
   /** Its produce was taken (milked / eggs collected / shared for a meal): needs time to give again. */
   function tend(g) {
     if (!g || !g.cfg.produces) return;
@@ -607,6 +629,8 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       if (g.leaving <= 0 || Math.hypot(g.pos.x - g.leaveTarget.x, g.pos.z - g.leaveTarget.z) < 0.8) leavingOut.add(g);
       return;
     }
+    // hurt by a wild animal: let the main loop's flee branch run instead of following
+    if (g.fleeT > 0) { g.chasingOwner = false; return; }
     const owner = ownerOfPet(g);
     const anchor = owner && owner.pos ? owner.pos : g.home;
 
@@ -908,6 +932,17 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
         }
       }
 
+      // ---- hurt by a wild animal: bolt away from the attacker ----
+      if (g.fleeT > 0) {
+        g.fleeT = Math.max(0, g.fleeT - dt);
+        const fx = g.fleeFrom ? g.fleeFrom.x : g.home.x, fz = g.fleeFrom ? g.fleeFrom.z : g.home.z;
+        let ax = g.pos.x - fx, az = g.pos.z - fz;
+        const ad = Math.hypot(ax, az) || 1; ax /= ad; az /= ad;
+        g.target = { x: clamp(g.pos.x + ax * 9, -70, 70), z: clamp(g.pos.z + az * 9, -70, 70) };
+        if (g.state !== 'flee') setState(g, 'flee');
+        g.stateT = 1.1;
+      }
+
       // ---- state machine ----
       g.stateT -= dt;
       let moving = false, wantSpeed = 0;
@@ -1067,7 +1102,7 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
 
   return {
     group, goats, blockerList, species: SPECIES, spawn, spawnAnimal, restore, snapshot, update,
-    nearestReady, nearestReadyFor, nearestAny, pet, anyCow, tend, removeCow, setOwner, refreshShelter,
+    nearestReady, nearestReadyFor, nearestAny, pet, anyCow, tend, hurtByWild, removeCow, setOwner, refreshShelter,
     setFavourite, displayName, animalInfo,
     get count() { return goats.length; },
   };

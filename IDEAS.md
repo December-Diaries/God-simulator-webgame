@@ -37,13 +37,12 @@ doubt, ask before building; **repeat these back when asked what is still pending
    will do it in next run."* So in the next run, move the god options box (the abilities /
    pickers row, likely with the weather & animal tabs) into that bottom strip; **do not do
    it before then**.
-8. **Higher-tier god options — planned in the Faith path only (not built yet):**
-   - **Wild animals** (Tier VI, Faith 125): spawning **wolves and bears** that are
-     aggressive toward villagers, cattle and pets. Assets exist in
-     `free-3d-assets/creatures/quaternius/ultimate-animated-animals/` (`Wolf.glb`, plus
-     `Husky`, `Fox`, `Deer`…) and monster packs; the bear model still has to be sourced/
-     checked. **Wildlife spawn buttons, AI and attacks are not implemented yet** — the
-     progression panel lists them as *Planned*.
+8. **Higher-tier god options — spells & extinct creatures still planned in the Faith path only:**
+   - **Wild animals** (Tier VI, Faith 125) — **now built** (`src/wild.js`): Gray Wolf,
+     Black Bear, Brown Bear, Grizzly Bear and Cave Bear from the Mint models supplied in
+     Downloads (copies in `public/models/animals/wild/` and
+     `free-3d-assets/creatures/mint/wild/`). They hunt villagers, Mira, livestock and pets.
+     Any further wild species (fox, boar, etc.) can be added to `WILDS` in `src/wild.js`.
    - **Spells** (Tier VII, Faith 175 — Love Potion & Berserker; Tier IX, Faith 300 — Zombie
      Spell): all cast on **living things**. **Not implemented yet** — panel tags them
      *Planned*.
@@ -52,8 +51,8 @@ doubt, ask before building; **repeat these back when asked what is still pending
      `free-3d-assets/creatures/quaternius/animated-dinosaurs/` and
      `ultimate-monsters/Dino.glb`. **Not implemented yet** — panel tags them *Planned*.
    - When building these, keep them as new HUD tabs/options unlocked by their tier (tabs
-     stay locked until the tier is reached, like animals do today); the current tier table
-     lives in `src/faith.js` (`TIERS[].planned`).
+     stay locked until the tier is reached, like animals and wild animals do today); the
+     current tier table lives in `src/faith.js` (`TIERS[].planned`).
 
 ## Explicitly not wanted / re-check before doing
 
@@ -88,6 +87,14 @@ doubt, ask before building; **repeat these back when asked what is still pending
   Faith card opens *The Path of Faith* (all nine tiers, thresholds, unlocked + planned
   future unlocks); the Spawn Animals dropdown uses animal-face icons; Rain/Sunbeam/Storm
   are grouped under one Weather button with its own dropdown (keys are now `1`–`3`).
+- **Wild animals (Tier VI)** — one `Wild Animals` HUD tab (4th button, key `4`) with a
+  dropdown picker for Gray Wolf (18 pts), Black Bear (26), Brown Bear (30), Grizzly Bear
+  (34) and Cave Bear (40). Models are Mint's animated GLBs supplied by the owner (copied
+  from Downloads to `public/models/animals/wild/` and the free-asset library). They prowl
+  around where they are loosed, hunt villagers/Mira/cattle/pets within 15–20 m, attack
+  with the Attack clip; villagers/Mira play `Hit_A` then run with `Running_A`, and
+  livestock/pets bolt and are mauled after 1–3 hits. Inspectable, starrable, saved with
+  the valley; max 12 alive (`src/wild.js`).
 - **Avatar shift-lock (`Q`), jumpable campfire logs, named plots** — `Q` in avatar mode
   toggles a Roblox-style shift-lock: Pointer Lock traps the cursor in the centre of the
   screen (with a centre reticle), plain mouse movement rotates the camera and pilgrim
