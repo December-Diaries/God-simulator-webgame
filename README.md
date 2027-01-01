@@ -427,10 +427,11 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 - **Wild Animals (18–40, 18–40 s, picker; Tier VI — Faith 125)** — one HUD button with a
   dropdown of Mint's live wolf and bear models (`src/wild.js`, models in
   `public/models/animals/wild/`):
-  **Gray Wolf** (18 pts, 40 HP, 10 dmg, 85% flee), **Black Bear** (26, 60 HP, 15 dmg,
-  70%), **Brown Bear** (30, 80 HP, 18 dmg, 65%), **Grizzly Bear** (34, 100 HP, 22 dmg,
-  50%), **Cave Bear** (40, 120 HP, 28 dmg, 35%). Dropped where you choose (same golden
-  placement ring as Spawn Animals). They are **aggressive to villagers, Mira, livestock,
+  **Gray Wolf** (18 pts, 40 HP, 10 dmg), **Black Bear** (26, 60 HP, 15 dmg),
+  **Brown Bear** (30, 80 HP, 18 dmg), **Grizzly Bear** (34, 100 HP, 22 dmg),
+  **Cave Bear** (40, 120 HP, 28 dmg). Dropped where you choose (same golden placement
+  ring as Spawn Animals). **They never flee — once provoked or hunting they attack until
+  slain.** They are **aggressive to villagers, Mira, livestock,
   pets and — only while you are in avatar mode — the pilgrim**: each prowls its territory
   until prey comes within its aggro radius (15–20 m), chases it down (Run / Attack clips),
   and strikes. In **god mode** the pilgrim is an untouchable statue and wild animals ignore
@@ -438,22 +439,28 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   (−5) or devotion (−7%), then **turns and runs** (`Running_A`) for ~9–12 s while the
   beast gives chase. Livestock and pets lose one hit of condition per blow (chicken/duck
   1, goat/cat/dog 2, cow 3), bolt away from the attacker, and are **mauled** when their
-  hits run out. Wild animals prowl around the spot they were dropped, cannot be lifted,
-  are inspect-only / starrable as favourites, show **Health n/max** in the inspector,
-  wear a *Wild …* label that turns red (*· hunting* / *· fleeing* / *· recovering*), and
-  are saved/restored with the valley (including HP). Up to 12 live at once.
-- **Sword, wounds & fleeing wild animals** — the sword unlocks with Wild Animals at Tier
-  VI; a left-click swing deals 20 damage to every creature in the arc. Wild animals at low
-  health roll their species' **flee chance once**: if it passes they **bolt to a set
-  distance from the village (~31 m), lie low for 15 s recovering to full HP, then come
-  back hunting later**; if the roll fails they become **enraged** and fight to their last
-  breath. Slain animals play `Die`, lie for ~4 s and are removed. **Slaying a wild animal
-  raises the trust (+8) of villagers within 12 m** who see it (followers +3% devotion).
+  hits run out. Wild animals **pathfind with the same A* nav grid as the villagers**
+  (around trees, rocks, huts, the idol plinth and the river), prowl around the spot they
+  were dropped, **can be lifted and carried by the god's hand** like pets/villagers (they
+  hover under the cursor, drop when released, and settle around where they land), are
+  inspect-only / starrable as favourites, show **Health n/max** in the inspector, wear a
+  *Wild …* label that turns red with *· hunting* while on the chase, and are saved/restored
+  with the valley (including HP). Up to 12 live at once.
+- **Sword, wounds & killing wild animals** — the sword unlocks with Wild Animals at Tier
+  VI; a left-click swing deals 20 damage to every creature in the arc. **Wild animals never
+  flee**: a hit provokes them straight onto the attacker and they keep attacking until
+  their HP reaches 0. Slain animals play `Die`, lie for ~4 s and are removed. **Slaying a
+  wild animal raises the trust (+8) of villagers within 12 m** who see it (followers +3%
+  devotion).
   The sword also hits **livestock/pets** (same 1–3 hit wounds, they bolt or die) and
   **villagers / Mira**: a struck villager loses 8 trust (Mira 10% devotion) and flees;
   villagers have 60 HP (3 sword blows) and recover 4 HP/s after 6 s out of danger. Killing
   a villager or Mira is permanent (they play `Death_A` and lie where they fell, removed
-  from Faith, favourites, shopkeeping and interactions; saves remember it).
+  from Faith, favourites, shopkeeping and interactions; saves remember it). **The sword
+  itself collides with the world**: its hit box is taken each frame from the knight's
+  `1H_Sword` geometry bounding box (corners + samples along the blade), transformed into
+  avatar space, so the blade stops against trees, rocks and huts instead of clipping
+  through them.
 - **The pilgrim's health, defeat & summoning** — the avatar has **100 HP** shown as a
   bar above the bottom pill in avatar mode (turns red at ≤30%). Wild bites/claws deal
   their species damage (10/15/18/22/28) after a ~0.42 s windup — **stepping out of reach
@@ -582,8 +589,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
   god view ↔ walking; `WASD` camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**,
   **left-click sword** (once Tier VI unlocks Wild Animals — the knight's own `1H_Sword`
-  is restored from the model, kept hidden before that), **100 HP** with regen/defeat/
-  summoning (see the combat section above),
+  is restored from the model, kept hidden before that, and its geometry box is a solid
+  hit box against trees/rocks/huts), **100 HP** with regen/defeat/summoning (see the
+  combat section above),
   (Pointer Lock traps the cursor in the centre of the screen with a small reticle; plain
   mouse movement turns the camera and the pilgrim together — mouse left/right rotates the
   view, up/down tilts it — the camera stays behind the pilgrim and `A`/`D` strafe;
@@ -909,7 +917,8 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `faithPanelOpen`, `toggleAnimalMenu` / `chooseAnimal(k)` / `setAnimal(k)` / `selectedAnimal`,
 `toggleWildMenu` / `chooseWild(k, { autoStart })` / `setWild(k)` / `selectedWild`, `wilds`
 (`wilds.wilds`, `spawnAt(kind, x, z)`, `hurtBySword(g, dmg, x, z, env)`, `snapshot()`,
-`restore(list)`), `summonAvatar()` / `avatarDowned` / `avatarFreeAt`, `avatar.hp` /
+`restore(list)`; each wild has `grab()`, `holdTo(x, z)`, `release()`, `canGrab()`),
+`avatar.swordHitbox` / `avatar.swordBlockedAt(x, z, yaw, feet)`, `summonAvatar()` / `avatarDowned` / `avatarFreeAt`, `avatar.hp` /
 `avatar.maxHp` / `avatar.downed` / `avatar.hasSword` / `avatar.tryAttack()` /
 `avatar.hurt(dmg)` / `avatar.summon()` / `avatar.setSword(bool)` / `avatar.restoreVitals()`,
 `avatar.shiftLock` / `avatar.pointerLocked` / `avatar.setShiftLock(bool)` / `avatar.toggleShiftLock()`,

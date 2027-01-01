@@ -89,22 +89,28 @@ doubt, ask before building; **repeat these back when asked what is still pending
   are grouped under one Weather button with its own dropdown (keys are now `1`–`3`).
 - **Sword combat, avatar HP & summoning** — the pilgrim's sword (`1H_Sword` from the
   Knight GLB) unlocks with Wild Animals at Tier VI and swings on left-click (20 dmg, 120°
-  arc, 2.35 m). It hits **every creature**: wilds (HP 40–120, low-HP flee roll → run ~31 m
-  from the village, recover 15 s, return hunting; failed roll = enrage and fight to the
-  death; kill gives +8 trust to villagers within 12 m), livestock/pets (1–3 hits), and
-  villagers/Mira (60 HP, trust −8 / devotion −10%, flee; 3 blows = dead, permanent).
-  Avatar has 100 HP, wild hits dodgeable by stepping out of reach during the windup,
-  regen 2 HP/s after 6 s, and at 0 HP drops to god view; summon costs 30 FP or is free
-  after 480 s (one game day); state saves. Statue rule: wilds never target the avatar in
-  god mode.
+  arc, 2.35 m). The sword's own geometry bounding box is a movement collider against
+  trees/rocks/huts (so the blade doesn't clip into them). It hits **every creature**:
+  wilds (HP 40–120, never flee, 2–6 hits; kill gives +8 trust to villagers within 12 m),
+  livestock/pets (1–3 hits), and villagers/Mira (60 HP, trust −8 / devotion −10%, flee;
+  3 blows = dead, permanent). Avatar has 100 HP, wild hits dodgeable by stepping out of
+  reach during the windup, regen 2 HP/s after 6 s, and at 0 HP drops to god view; summon
+  costs 30 FP or is free after 480 s (one game day); state saves. Statue rule: wilds
+  never target the avatar in god mode.
+- **Next (owner's plan, NOT built yet):** rework wild-animal attacks into a boss-like
+  fight (pouncing + telegraphs) and add a four-direction **dash** (left/right/forward/
+  back) for the avatar to dodge attacks. The owner asked first to see the animals'
+  existing animation clips before the rework.
 - **Wild animals (Tier VI)** — one `Wild Animals` HUD tab (4th button, key `4`) with a
   dropdown picker for Gray Wolf (18 pts), Black Bear (26), Brown Bear (30), Grizzly Bear
   (34) and Cave Bear (40). Models are Mint's animated GLBs supplied by the owner (copied
   from Downloads to `public/models/animals/wild/` and the free-asset library). They prowl
-  around where they are loosed, hunt villagers/Mira/cattle/pets within 15–20 m, attack
-  with the Attack clip; villagers/Mira play `Hit_A` then run with `Running_A`, and
+  around where they are loosed, hunt villagers/Mira/cattle/pets/avatar within 15–20 m,
+  attack with the Attack clip; villagers/Mira play `Hit_A` then run with `Running_A`, and
   livestock/pets bolt and are mauled after 1–3 hits. Inspectable, starrable, saved with
-  the valley; max 12 alive (`src/wild.js`).
+  the valley; max 12 alive (`src/wild.js`). **Never flee** — once hit they fight to the
+  death. **Liftable by the god's hand** in god view. Pathfind with an A* nav grid
+  (`nav.js`) around trees/rocks/huts/plinth/river.
 - **Avatar shift-lock (`Q`), jumpable campfire logs, named plots** — `Q` in avatar mode
   toggles a Roblox-style shift-lock: Pointer Lock traps the cursor in the centre of the
   screen (with a centre reticle), plain mouse movement rotates the camera and pilgrim

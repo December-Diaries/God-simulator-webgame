@@ -253,7 +253,7 @@ async function boot() {
 
   // wild animals (unlocked at Faith Tier VI): wolves & bears that hunt villagers, cattle & pets
   setStatus('loosing the wilds');
-  const wilds = await loadWilds({ world, scene });
+  const wilds = await loadWilds({ world, scene, idolField: idol.collision });
 
   /** A pet whose owner never built it a home has just slipped away into the wilds. */
   function onPetLeft(info) {
@@ -448,10 +448,6 @@ async function boot() {
         const witnessed = npcs.rewardSlay(g.pos.x, g.pos.z, 12, 8) + (follower.isFollower && !follower.isDead && Math.hypot(follower.pos.x - g.pos.x, follower.pos.z - g.pos.z) <= 12 ? 1 : 0);
         if (follower.isFollower && !follower.isDead && Math.hypot(follower.pos.x - g.pos.x, follower.pos.z - g.pos.z) <= 12) follower.debug.devotion = clamp(follower.devotion + 0.03, 0, 1);
         flashPreach(`You slay the ${g.cfg.noun}!${witnessed ? ' The villagers who saw it will remember — their trust in you rises.' : ''}`, false);
-      } else if (res.fled) {
-        flashPreach(`The ${g.cfg.noun} is badly wounded and bolts for the wilds — it will recover and come back`, false);
-      } else if (g.enraged) {
-        flashPreach(`You strike the ${g.cfg.noun} (${res.hp}/${res.maxHp} HP) — it will fight to its last breath!`, false);
       } else {
         flashPreach(`You strike the ${g.cfg.noun} (${res.hp}/${res.maxHp} HP)`, false);
       }
@@ -2592,7 +2588,7 @@ async function boot() {
   const grab = createGrab({
     camera, dom: stage,
     // villagers & Mira can be lifted — and so can pets (dog / cat / duck)
-    getTargets: () => [...(follower.isDead ? [] : [follower]), ...npcs.npcs.filter((n) => !n.isDead), ...cattle.goats.filter((g) => g.cfg.pet)],
+    getTargets: () => [...(follower.isDead ? [] : [follower]), ...npcs.npcs.filter((n) => !n.isDead), ...cattle.goats.filter((g) => g.cfg.pet), ...wilds.wilds],
     enabled: () => mode === 'god' && !sim.cutsceneActive && !sim.hold && !placing && veil.classList.contains('hidden'),
     resolve: resolveDrop,
     onHover: (t) => { ringState.hover = t || null; updateLiftRing(); },

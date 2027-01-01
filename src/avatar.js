@@ -157,6 +157,65 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
 
   // ---- sword & combat ----
   const SWING_CLIPS = ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Chop'];
+  // The sword's own collision box: the exact geometry bounding box of the knight's
+  // 1H_Sword, sampled at its corners and along its long axis, transformed into avatar-local
+  // space each frame. Walking is blocked when any sample would enter a tree/rock/hut.
+  let swordPts = null;
+  const _swordInv = new THREE.Matrix4(), _swordM = new THREE.Matrix4(), _swordV = new THREE.Vector3();
+  function swordLocalCorners() {
+    if (!state.hasSword || !swordNodes.length) return null;
+    const node = swordNodes[0];
+    const geo = node.geometry;
+    if (!geo) return null;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    node.updateWorldMatrix(true, false);
+    group.updateWorldMatrix(true, false);
+    _swordInv.copy(group.matrixWorld).invert();
+    _swordM.multiplyMatrices(_swordInv, node.matrixWorld);
+    const xs = [bb.min.x, bb.max.x], ys = [bb.min.y, bb.max.y], zs = [bb.min.z, bb.max.z];
+    const xm = (bb.min.x + bb.max.x) / 2, ym = (bb.min.y + bb.max.y) / 2, zm = (bb.min.z + bb.max.z) / 2;
+    const dx = bb.max.x - bb.min.x, dy = bb.max.y - bb.min.y, dz = bb.max.z - bb.min.z;
+    const pts = [];
+    // corners + centre
+    for (const x of xs) for (const y of ys) for (const z of zs) {
+      _swordV.set(x, y, z).applyMatrix4(_swordM);
+      pts.push([_swordV.x, _swordV.y, _swordV.z]);
+    }
+    _swordV.set(xm, ym, zm).applyMatrix4(_swordM);
+    pts.push([_swordV.x, _swordV.y, _swordV.z]);
+    // samples along the longest axis (the blade)
+    const axis = dx >= dy && dx >= dz ? 'x' : (dy >= dz ? 'y' : 'z');
+    for (const t of [0.2, 0.4, 0.6, 0.8]) {
+      const x = axis === 'x' ? bb.min.x + dx * t : xm;
+      const y = axis === 'y' ? bb.min.y + dy * t : ym;
+      const z = axis === 'z' ? bb.min.z + dz * t : zm;
+      _swordV.set(x, y, z).applyMatrix4(_swordM);
+      pts.push([_swordV.x, _swordV.y, _swordV.z]);
+    }
+    return pts;
+  }
+  /** Is the sword's hit box at candidate (x, z) intersecting a solid tree/rock/hut? */
+  function swordBlockedAt(x, z, yaw, feet) {
+    if (!swordPts || !swordPts.length) return false;
+    const cs = Math.cos(yaw), sn = Math.sin(yaw);
+    for (const o of (world.walkObstacles || world.obstacles)) {
+      if (o.slab || o.rest) continue;
+      const dx0 = x - o.x, dz0 = z - o.z;
+      const reach = o.r + 1.3;
+      if (dx0 * dx0 + dz0 * dz0 > reach * reach) continue;
+      const rr = o.r + 0.025;
+      for (const p of swordPts) {
+        // skip obstacles lower than the sword sample (boulders / log benches)
+        if (o.top !== undefined && feet + p[1] > o.top + 0.04) continue;
+        const wx = x + p[0] * cs + p[2] * sn;
+        const wz = z - p[0] * sn + p[2] * cs;
+        const dx = wx - o.x, dz = wz - o.z;
+        if (dx * dx + dz * dz < rr * rr) return true;
+      }
+    }
+    return false;
+  }
   /** Show/hide the knight's sword (only once Wild Animals / Tier VI is unlocked). */
   function setSword(on) {
     on = !!on && swordNodes.length > 0;
@@ -426,8 +485,8 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   function otherR(v) { return v.r !== undefined ? v.r : (v.radius !== undefined ? v.radius : 0.25); }
 
   // Move with wall sliding: if the direct step is blocked, try each axis alone.
-  function resolveMove(ox, oz, nx, nz, feet) {
-    const free = (x, z) => !stoneBlocks(x, z, feet) && !circleBlocked(x, z, feet);
+  function resolveMove(ox, oz, nx, nz, feet, yaw = state.yaw) {
+    const free = (x, z) => !stoneBlocks(x, z, feet) && !circleBlocked(x, z, feet) && !swordBlockedAt(x, z, yaw, feet);
     let x = nx, z = nz;
     if (!free(x, z)) {
       if (free(nx, oz)) { x = nx; z = oz; }
@@ -588,8 +647,9 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     state.running = moving && running;
 
     // --- walk & slide along stone (blocking is judged at our current feet height) ---
+    swordPts = swordLocalCorners();
     const ox = pos.x, oz = pos.z;
-    const [nx, nz] = resolveMove(ox, oz, ox + state.mx * state.speed * dt, oz + state.mz * state.speed * dt, state.feetY);
+    const [nx, nz] = resolveMove(ox, oz, ox + state.mx * state.speed * dt, oz + state.mz * state.speed * dt, state.feetY, state.yaw);
     pos.x = nx; pos.z = nz;
     const moved = Math.hypot(pos.x - ox, pos.z - oz);
 
@@ -674,6 +734,8 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     get hasSword() { return state.hasSword; },
     get attacking() { return state.attackT > 0; },
     setSword, tryAttack, attack: tryAttack, hurt, summon, restoreVitals,
+    swordBlockedAt: (x, z, yaw = state.yaw, feet = state.feetY) => { swordPts = swordLocalCorners(); return swordBlockedAt(x, z, yaw, feet); },
+    get swordHitbox() { swordPts = swordLocalCorners(); return swordPts ? swordPts.map((p) => p.slice()) : null; },
     /** snap the follow camera (azimuth around the pilgrim, elevation, distance) */
     setCam(az = state.yaw + Math.PI, el = CAM.el, dist = CAM.dist) {
       state.tAz = state.az = az;

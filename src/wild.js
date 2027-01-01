@@ -6,53 +6,55 @@
 // Mira, livestock and pets within their aggro radius, run them down, and attack
 // with their Attack clip. Villagers and Mira break off and flee; livestock and
 // pets bolt, lose "condition" with each hit and are mauled (removed) when their
-// hits run out. They cannot be lifted by the god's hand (only pets can).
+// hits run out. They can be lifted by the god's hand in god view, pathfind around
+// trees, rocks, huts and the river (A* nav grid), and — once provoked — fight on
+// until they are slain (no fleeing).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { Anim } from './villagers.js';
-import { clamp, dampAngle, TAU } from './util.js';
+import { clamp, damp, dampAngle, TAU } from './util.js';
+import { createNav, buildNavBase } from './nav.js';
 
 export const WILD_MAX = 12;
-const RECOVER_TIME = 15;     // seconds spent licking wounds out of the way before hunting again
 const DIE_TIME = 4.0;        // seconds a slain wild animal lies before it is removed
-const FLEE_RADIUS = 31;      // how far from the village centre a fleeing beast runs to recover
+const LIFT = 2.1;            // hover height while held by the god's hand
 
 export const WILDS = {
   wolf: {
     key: 'wolf', label: 'Gray Wolf', noun: 'wolf', url: './models/animals/wild/gray-wolf.glb',
     cost: 18, cooldown: 18, height: 0.98, radius: 0.42, ring: 1.15,
     walk: 1.15, run: 3.0, aggro: 20, leash: 52, roam: 11, dropH: 2.3,
-    attackDur: 1.15, cool: 1.25, hp: 40, damage: 10, fleeChance: 0.85, fleeAt: 0.5,
+    attackDur: 1.15, cool: 1.25, hp: 40, damage: 10,
   },
   blackBear: {
     key: 'blackBear', label: 'Black Bear', noun: 'black bear', url: './models/animals/wild/black-bear.glb',
     cost: 26, cooldown: 26, height: 1.22, radius: 0.58, ring: 1.35,
     walk: 0.82, run: 2.35, aggro: 15, leash: 44, roam: 9, dropH: 2.7,
-    attackDur: 1.3, cool: 1.5, hp: 60, damage: 15, fleeChance: 0.70, fleeAt: 0.35,
+    attackDur: 1.3, cool: 1.5, hp: 60, damage: 15,
   },
   brownBear: {
     key: 'brownBear', label: 'Brown Bear', noun: 'brown bear', url: './models/animals/wild/brown-bear.glb',
     cost: 30, cooldown: 30, height: 1.42, radius: 0.66, ring: 1.45,
     walk: 0.78, run: 2.2, aggro: 15, leash: 44, roam: 9, dropH: 2.9,
-    attackDur: 1.35, cool: 1.55, hp: 80, damage: 18, fleeChance: 0.65, fleeAt: 0.3,
+    attackDur: 1.35, cool: 1.55, hp: 80, damage: 18,
   },
   grizzly: {
     key: 'grizzly', label: 'Grizzly Bear', noun: 'grizzly bear', url: './models/animals/wild/grizzly-bear.glb',
     cost: 34, cooldown: 34, height: 1.52, radius: 0.72, ring: 1.5,
     walk: 0.8, run: 2.25, aggro: 16, leash: 46, roam: 9, dropH: 3.0,
-    attackDur: 1.35, cool: 1.55, hp: 100, damage: 22, fleeChance: 0.50, fleeAt: 0.25,
+    attackDur: 1.35, cool: 1.55, hp: 100, damage: 22,
   },
   caveBear: {
     key: 'caveBear', label: 'Cave Bear', noun: 'cave bear', url: './models/animals/wild/cave-bear.glb',
     cost: 40, cooldown: 40, height: 1.78, radius: 0.84, ring: 1.65,
     walk: 0.72, run: 2.1, aggro: 17, leash: 48, roam: 9, dropH: 3.2,
-    attackDur: 1.45, cool: 1.6, hp: 120, damage: 28, fleeChance: 0.35, fleeAt: 0.2,
+    attackDur: 1.45, cool: 1.6, hp: 120, damage: 28,
   },
 };
 export const WILD_ORDER = ['wolf', 'blackBear', 'brownBear', 'grizzly', 'caveBear'];
 
-export async function loadWilds({ world, scene }) {
+export async function loadWilds({ world, scene, idolField = null }) {
   const loader = new GLTFLoader();
   const templates = {};
   await Promise.all(WILD_ORDER.map(async (kind) => {
@@ -93,6 +95,20 @@ export async function loadWilds({ world, scene }) {
   const gy = (x, z) => world.groundHeight(x, z) - 0.015;
   const obstacles = () => (world.walkObstacles || world.obstacles);
 
+  // One shared static navigation grid (like the villagers'): A* paths around trees, rocks,
+  // huts, the idol footprint and the river; each wild keeps its own copy to search on.
+  let sharedNavBase = null;
+  const navBase = () => {
+    if (!sharedNavBase) {
+      sharedNavBase = buildNavBase({
+        half: 80, cell: 0.45,
+        obstacles: world.obstacles.filter((o) => !o.slab && !o.rest),
+        idolField, river: world.river,
+      });
+    }
+    return sharedNavBase;
+  };
+
   function blockedSpot(x, z, pad = 0.5) {
     if (Math.hypot(x, z) < 3.45 + pad * 0.6) return true;
     if (Math.hypot(x, z) > 71.5) return true;
@@ -121,8 +137,7 @@ export async function loadWilds({ world, scene }) {
     if (!g.tag) return;
     if (g.state === 'dying') { g.tag.visible = false; return; }
     const hunting = g.state === 'chase' || g.state === 'attack';
-    const hurtTxt = g.state === 'flee' ? ' · fleeing' : g.state === 'recover' ? ' · recovering' : '';
-    const txt = `Wild ${g.cfg.noun}${hunting ? ' · hunting' : hurtTxt}`;
+    const txt = `Wild ${g.cfg.noun}${hunting ? ' · hunting' : ''}`;
     if (txt === g.tagKey) return;
     g.tagKey = txt;
     g.tag.userData.text = txt;
@@ -185,14 +200,35 @@ export async function loadWilds({ world, scene }) {
       home: { x: px, z: pz }, yaw, targetYaw: yaw,
       state: 'arrive', stateT: 0, spawnT: 0, target: null, speed: 0,
       hunt: null, scanT: Math.random() * 0.3, attackCd: 0, attackDur: cfg.attackDur, struck: false,
-      hp: cfg.hp, maxHp: cfg.hp, fleeRolled: false, enraged: false, fleeTarget: null, staggerT: 0,
+      hp: cfg.hp, maxHp: cfg.hp, staggerT: 0,
       favourite: false, favStar: null,
+      // god's hand (liftable like pets and villagers)
+      held: false, falling: false, vy: 0, holdX: px, holdZ: pz, lift: LIFT,
+      // navigation: one A* grid per beast, a path of waypoints and stuck detection
+      nav: createNav({ half: 80, cell: 0.45, preset: navBase() }),
+      path: null, pathI: 0, pathGoal: null, repathT: 0,
+      stuckT: 0, lastX: px, lastZ: pz,
     };
     g.isAnimal = true;
     g.isWild = true;
     g.getInfo = () => wildInfo(g);
     g.setFavourite = (v) => { g.favourite = !!v; return g.favourite; };
     g.toggleFavourite = () => { g.favourite = !g.favourite; return g.favourite; };
+    // ---- the god's hand: wild animals can be lifted and carried like other creatures ----
+    g.canGrab = () => !g.held && !g.falling && g.state !== 'arrive' && g.state !== 'dying';
+    g.grabCenter = (out = new THREE.Vector3()) => out.set(g.pos.x, g.pos.y + cfg.height * 0.55, g.pos.z);
+    g.grab = () => {
+      if (g.held || g.falling) return true;
+      g.held = true; g.falling = false; g.vy = 0; g.lift = LIFT;
+      g.holdX = g.pos.x; g.holdZ = g.pos.z;
+      g.speed = 0; g.hunt = null; g.attackCd = 0; g.staggerT = 0;
+      g.state = 'idle'; g.stateT = 1; g.path = null; g.pathGoal = null;
+      g.anim.play('Jump', { fade: 0.15, loop: false, clampEnd: true, restart: true });
+      if (!g.anim.current || g.anim.currentName !== 'Jump') g.anim.play('Idle', { fade: 0.15, loop: true, restart: true });
+      return true;
+    };
+    g.holdTo = (x, z) => { if (g.held) { g.holdX = x; g.holdZ = z; } };
+    g.release = () => { if (!g.held) return; g.held = false; g.falling = true; g.vy = 0; };
     makeTag(g);
     wilds.push(g);
     g.anim.play('Jump', { fade: 0.08, loop: false, clampEnd: true, timeScale: 1.0, restart: true });
@@ -303,70 +339,74 @@ export async function loadWilds({ world, scene }) {
     return null;
   }
 
-  // ---------------- sword wounds, fleeing & recovery ----------------
-  function startFlee(g, awayX, awayZ, env = {}) {
-    g.hunt = null; g.state = 'flee'; g.stateT = 16; g.speed = 0;
-    g.struck = false;
-    // run to a set distance away from the village (outward from the village centre
-    // through the beast's position; fall back to away-from-attacker for strays already far out)
-    const cx = env.villageCenter ? env.villageCenter.x : 0, cz = env.villageCenter ? env.villageCenter.z : 0;
-    let dx = g.pos.x - cx, dz = g.pos.z - cz;
-    let d = Math.hypot(dx, dz);
-    if (d < 6) {
-      dx = g.pos.x - awayX; dz = g.pos.z - awayZ;
-      d = Math.hypot(dx, dz) || 1;
-      g.fleeTarget = { x: clamp(g.pos.x + (dx / d) * 26, -70, 70), z: clamp(g.pos.z + (dz / d) * 26, -70, 70) };
-    } else {
-      g.fleeTarget = { x: clamp(cx + (dx / d) * FLEE_RADIUS, -70, 70), z: clamp(cz + (dz / d) * FLEE_RADIUS, -70, 70) };
-    }
-    // make sure the refuge is on dry, free ground (try a few angles around it)
-    if (blockedSpot(g.fleeTarget.x, g.fleeTarget.z, g.cfg.radius + 0.4)) {
-      const base = Math.atan2(g.fleeTarget.z - cz, g.fleeTarget.x - cx);
-      for (const off of [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.7, -1.7]) {
-        const tx = clamp(cx + Math.cos(base + off) * FLEE_RADIUS, -68, 68);
-        const tz = clamp(cz + Math.sin(base + off) * FLEE_RADIUS, -68, 68);
-        if (!blockedSpot(tx, tz, g.cfg.radius + 0.4)) { g.fleeTarget = { x: tx, z: tz }; break; }
+  // ---------------- pathfinding & movement towards a goal ----------------
+  /**
+   * Walk/run toward (tx, tz) along an A* path on the wild's nav grid, replanning when the
+   * goal moves (or every ~0.5 s) and when the beast gets stuck. Returns the remaining
+   * straight-line distance to the goal.
+   */
+  function advanceTo(g, tx, tz, speed, dt) {
+    g.repathT = (g.repathT || 0) - dt;
+    const goalMoved = !g.pathGoal || Math.hypot(g.pathGoal.x - tx, g.pathGoal.z - tz) > 1.25;
+    if (!g.path || !g.path.length || goalMoved) {
+      try {
+        const res = g.nav.findPath(g.pos.x, g.pos.z, tx, tz, [], 0.46, 0.45);
+        g.path = res && res.points ? res.points : [{ x: tx, z: tz }];
+        g.pathI = 0;
+        g.pathGoal = { x: tx, z: tz };
+      } catch (err) {
+        g.path = [{ x: tx, z: tz }]; g.pathI = 0; g.pathGoal = { x: tx, z: tz };
       }
     }
-    g.target = g.fleeTarget;
-    g.anim.play('Run', { fade: 0.15, loop: true, restart: true });
+    if (g.path && g.path.length) {
+      while (g.pathI < g.path.length - 1 && Math.hypot(g.path[g.pathI].x - g.pos.x, g.path[g.pathI].z - g.pos.z) < 0.45) g.pathI++;
+    }
+    const wp = g.path && g.path.length ? g.path[Math.min(g.pathI, g.path.length - 1)] : { x: tx, z: tz };
+    const dx = wp.x - g.pos.x, dz = wp.z - g.pos.z;
+    const d = Math.hypot(dx, dz) || 1e-4;
+    if (d > 0.04) {
+      g.targetYaw = Math.atan2(dx, dz);
+      moveStep(g, dx / d, dz / d, speed, dt);
+    }
+    // stuck? nudge a fresh plan and briefly sidestep
+    g.stuckT = (g.stuckT || 0) + dt;
+    if (g.stuckT > 1.1) {
+      const moved = Math.hypot(g.pos.x - g.lastX, g.pos.z - g.lastZ);
+      if (moved < 0.25) {
+        g.path = null; g.pathGoal = null; g.repathT = 0;
+        const a = Math.atan2(g.pos.x - wp.x, g.pos.z - wp.z) + (Math.random() < 0.5 ? 0.7 : -0.7);
+        moveStep(g, Math.sin(a), Math.cos(a), speed * 0.8, dt);
+      }
+      g.lastX = g.pos.x; g.lastZ = g.pos.z; g.stuckT = 0;
+    }
+    return Math.hypot(tx - g.pos.x, tz - g.pos.z);
   }
 
+  // ---------------- sword wounds ----------------
   /**
-   * A sword blow (or any damage): returns { hit, killed, fled, hp, maxHp }.
-   * At <=25% HP the beast rolls its species' flee chance once: usually it runs off to
-   * a set distance, recovers and comes back hunting later — sometimes it fights to the death.
+   * A sword blow: returns { hit, killed, hp, maxHp }. Wild animals never flee — they
+   * fight until they are slain. A survivor is provoked and turns on the attacker.
    */
   function hurtBySword(g, dmg, attackerX, attackerZ, env = {}) {
-    if (!g || g.state === 'dying' || g.state === 'arrive') return { hit: false, killed: false, fled: false, hp: g ? g.hp : 0, maxHp: g ? g.maxHp : 0 };
+    if (!g || g.state === 'dying' || g.state === 'arrive') return { hit: false, killed: false, hp: g ? g.hp : 0, maxHp: g ? g.maxHp : 0 };
     g.hp = Math.max(0, g.hp - Math.max(0, Number(dmg) || 0));
     g.startle = 1;
     if (g.hp <= 0) {
       g.state = 'dying'; g.stateT = DIE_TIME; g.speed = 0; g.hunt = null; g.struck = false; g.target = null;
+      g.path = null; g.pathGoal = null;
       g.anim.play('Die', { fade: 0.12, loop: false, clampEnd: true, restart: true, timeScale: 1.05 });
       g.tag.visible = false;
-      return { hit: true, killed: true, fled: false, hp: 0, maxHp: g.maxHp };
-    }
-    if (!g.fleeRolled && g.hp <= g.maxHp * (g.cfg.fleeAt || 0.25) && g.state !== 'flee' && g.state !== 'recover') {
-      g.fleeRolled = true;
-      if (Math.random() < g.cfg.fleeChance) {
-        startFlee(g, attackerX, attackerZ, env);
-        return { hit: true, killed: false, fled: true, hp: g.hp, maxHp: g.maxHp };
-      }
-      g.enraged = true;
-    }
-    if (g.state === 'flee' || g.state === 'recover') {
-      g.staggerT = 0.35;
-      return { hit: true, killed: false, fled: g.state === 'flee', hp: g.hp, maxHp: g.maxHp };
+      return { hit: true, killed: true, hp: 0, maxHp: g.maxHp };
     }
     // provoked: turn on the attacker (the avatar when active) right away
     g.staggerT = 0.4; g.attackCd = Math.max(g.attackCd, 0.45);
+    g.path = null; g.pathGoal = null;
     if (env.avatar && !env.avatar.downed) {
       g.hunt = { kind: 'avatar', ref: env.avatar, x: env.avatar.pos.x, z: env.avatar.pos.z, r: 0.32, weight: 1, name: 'the pilgrim' };
       g.state = 'chase';
       g.anim.play('Run', { fade: 0.12, loop: true, restart: true });
     }
-    return { hit: true, killed: false, fled: false, hp: g.hp, maxHp: g.maxHp };
+    return { hit: true, killed: false, hp: g.hp, maxHp: g.maxHp };
   }
 
   // ---------------- update ----------------
@@ -385,6 +425,38 @@ export async function loadWilds({ world, scene }) {
         g.pos.y = gy(g.pos.x, g.pos.z);
         g.anim.update(dt);
         if (g.stateT <= 0) dead.push(g);
+        continue;
+      }
+      // ---- lifted by the god's hand: hover under it, or fall back down ----
+      if (g.held || g.falling) {
+        if (g.held) {
+          g.pos.x = damp(g.pos.x, g.holdX, 16, dt);
+          g.pos.z = damp(g.pos.z, g.holdZ, 16, dt);
+          g.pos.y = gy(g.pos.x, g.pos.z) + g.lift + Math.sin(time * 2.4 + (g.phase || 0)) * 0.07;
+          g.root.rotation.set(Math.sin(time * 3.3) * 0.06, g.yaw, Math.sin(time * 5.1) * 0.08);
+          g.speed = 0;
+        } else {
+          g.vy -= 22 * dt;
+          g.pos.y += g.vy * dt;
+          g.root.rotation.set(0, g.yaw, 0);
+          const ground = gy(g.pos.x, g.pos.z);
+          if (g.pos.y <= ground) {
+            g.pos.y = ground; g.falling = false; g.vy = 0;
+            g.root.rotation.set(0, 0, 0);
+            // dropped in the river? scramble on to the nearest bank
+            const rv = world.river ? world.river.at(g.pos.x, g.pos.z) : null;
+            if (rv && rv.water && rv.bank) { g.pos.x = rv.bank.x; g.pos.z = rv.bank.z; g.pos.y = gy(g.pos.x, g.pos.z); }
+            // the beast settles around wherever the god set it down
+            g.home = { x: g.pos.x, z: g.pos.z };
+            g.state = 'idle'; g.stateT = 1.2 + Math.random() * 1.2;
+            g.path = null; g.pathGoal = null; g.stuckT = 0; g.lastX = g.pos.x; g.lastZ = g.pos.z;
+            g.anim.play('Call', { fade: 0.12, loop: false, clampEnd: true, restart: true });
+            g.stateT = 1.8;
+          }
+        }
+        g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
+        g.anim.update(dt);
+        drawTag(g);
         continue;
       }
       if (g.state === 'arrive') {
@@ -409,42 +481,6 @@ export async function loadWilds({ world, scene }) {
         g.speed = 0;
         g.yaw = dampAngle(g.yaw, g.targetYaw, 6, dt);
         g.root.rotation.y = g.yaw;
-        g.pos.y = gy(g.pos.x, g.pos.z);
-        g.anim.update(dt);
-        g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
-        drawTag(g);
-        continue;
-      }
-      // ---- fleeing to a safe distance, recovering, then coming back to hunt later ----
-      if (g.state === 'flee') {
-        g.attackCd = Math.max(0, g.attackCd - dt);
-        g.stateT -= dt;
-        const ft = g.fleeTarget || g.home;
-        const dx = ft.x - g.pos.x, dz = ft.z - g.pos.z;
-        const d = Math.hypot(dx, dz);
-        if (d < 0.9 || g.stateT <= 0) {
-          g.state = 'recover'; g.stateT = RECOVER_TIME; g.speed = 0;
-          g.anim.play('Eat', { fade: 0.25, loop: true, timeScale: 0.85 });
-        } else {
-          g.speed = cfg.run; g.targetYaw = Math.atan2(dx, dz);
-          moveStep(g, dx / d, dz / d, cfg.run, dt);
-        }
-        g.yaw = dampAngle(g.yaw, g.targetYaw, 7, dt);
-        g.root.rotation.y = g.yaw;
-        g.pos.y = gy(g.pos.x, g.pos.z);
-        g.anim.update(dt);
-        g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
-        drawTag(g);
-        continue;
-      }
-      if (g.state === 'recover') {
-        g.stateT -= dt; g.speed = 0;
-        g.hp = Math.min(g.maxHp, g.hp + (g.maxHp / RECOVER_TIME) * dt);
-        if (g.stateT <= 0) {
-          g.hp = g.maxHp; g.fleeRolled = false; g.enraged = false;
-          g.state = 'idle'; g.stateT = 0.5; g.attackCd = 0.5;
-          g.anim.play('Idle', { fade: 0.2, loop: true });
-        }
         g.pos.y = gy(g.pos.x, g.pos.z);
         g.anim.update(dt);
         g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
@@ -504,7 +540,7 @@ export async function loadWilds({ world, scene }) {
         } else {
           if (g.state !== 'chase') { g.state = 'chase'; playLoop(g, 'Run'); }
           g.speed = cfg.run;
-          moveStep(g, dx / d, dz / d, cfg.run, dt);
+          advanceTo(g, g.hunt.x, g.hunt.z, cfg.run, dt);
         }
       } else {
         // no prey in reach (or chased too far from home): prowl around the territory
@@ -516,22 +552,20 @@ export async function loadWilds({ world, scene }) {
             // walk back toward the home range if we strayed, else pick a new roaming spot
             if (homeD > cfg.roam + 2.5) g.target = { x: g.home.x, z: g.home.z };
             else g.target = pickRoamPoint(g);
-            if (g.target) { g.state = 'roam'; g.stateT = 9; playLoop(g, 'Walk'); }
+            if (g.target) { g.state = 'roam'; g.stateT = 9; g.path = null; g.pathGoal = null; g.repathT = 0; g.stuckT = 0; g.lastX = g.pos.x; g.lastZ = g.pos.z; playLoop(g, 'Walk'); }
             else g.stateT = 1.0;
           }
         } else if (g.state === 'roam') {
           if (!g.target) { g.state = 'idle'; g.stateT = 1; }
           else {
-            const dx = g.target.x - g.pos.x, dz = g.target.z - g.pos.z;
-            const d = Math.hypot(dx, dz);
+            const d = Math.hypot(g.target.x - g.pos.x, g.target.z - g.pos.z);
             g.stateT -= dt;
             if (d < 0.5 || g.stateT <= 0) {
               g.state = 'idle'; g.stateT = 1.4 + Math.random() * 3.0; g.speed = 0;
               g.anim.play(Math.random() < 0.3 ? 'LookAround' : 'Idle', { fade: 0.25, loop: true });
             } else {
               g.speed = cfg.walk;
-              g.targetYaw = Math.atan2(dx, dz);
-              moveStep(g, dx / d, dz / d, cfg.walk, dt);
+              advanceTo(g, g.target.x, g.target.z, cfg.walk, dt);
             }
           }
         } else {
@@ -552,10 +586,10 @@ export async function loadWilds({ world, scene }) {
     // keep wild animals from stacking on one another or on the herd
     for (let i = 0; i < wilds.length; i++) {
       const a = wilds[i];
-      if (a.state === 'arrive') continue;
+      if (a.state === 'arrive' || a.held || a.falling) continue;
       for (let j = i + 1; j < wilds.length; j++) {
         const b = wilds[j];
-        if (b.state === 'arrive') continue;
+        if (b.state === 'arrive' || b.held || b.falling) continue;
         let dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
         const need = a.r + b.r + 0.2;
         let d = Math.hypot(dx, dz);
@@ -575,13 +609,13 @@ export async function loadWilds({ world, scene }) {
   function wildInfo(g) {
     const cfg = g.cfg;
     let doing = 'prowling the wilds';
-    if (g.state === 'arrive') doing = 'dropping in from the sky';
+    if (g.held) doing = 'suspended in the god\'s hand';
+    else if (g.falling) doing = 'dropping back to the ground';
+    else if (g.state === 'arrive') doing = 'dropping in from the sky';
     else if (g.state === 'roam') doing = 'prowling the wilds';
     else if (g.state === 'idle') doing = 'watching for prey';
     else if (g.state === 'chase') doing = `hunting ${g.hunt ? g.hunt.name : 'prey'}`;
     else if (g.state === 'attack') doing = `mauling ${g.hunt ? g.hunt.name : 'prey'}`;
-    else if (g.state === 'flee') doing = 'fleeing, badly wounded';
-    else if (g.state === 'recover') doing = 'licking its wounds out of the way';
     else if (g.state === 'dying') doing = 'slain';
     return {
       isAnimal: true, wild: true, id: g.name, name: `Wild ${cfg.label}`,
@@ -589,10 +623,10 @@ export async function loadWilds({ world, scene }) {
       ownerId: null, ownerName: null, kind: g.kind, kindName: g.kindName, breed: cfg.label,
       doing, status: doing,
       hp: Math.ceil(g.hp), maxHp: g.maxHp,
-      note: `Dangerous — hunts villagers, livestock and pets. It cannot be tamed or lifted. Health ${Math.ceil(g.hp)}/${g.maxHp}.`,
-      sleeping: false, ready: false, pet: false, produces: '', held: false, falling: false,
+      note: `Dangerous — hunts villagers, livestock and pets. The god's hand can lift it. Health ${Math.ceil(g.hp)}/${g.maxHp}.`,
+      sleeping: false, ready: false, pet: false, produces: '', held: !!g.held, falling: !!g.falling,
       petRange: 0, affection: 0, hasHome: false, atFire: false,
-      state: g.state, prey: g.hunt ? g.hunt.name : null, enraged: !!g.enraged,
+      state: g.state, prey: g.hunt ? g.hunt.name : null,
     };
   }
 
@@ -616,6 +650,8 @@ export async function loadWilds({ world, scene }) {
       g.blocker.x = x; g.blocker.z = z;
       g.spawnT = 1; g.pos.y = gy(x, z); // restored animals are already on the ground
       g.state = 'idle'; g.stateT = 0.8 + Math.random() * 1.5; g.speed = 0;
+      g.held = false; g.falling = false; g.vy = 0;
+      g.path = null; g.pathGoal = null; g.repathT = 0; g.stuckT = 0; g.lastX = x; g.lastZ = z;
       g.anim.play('Idle', { fade: 0.15, loop: true });
       g.favourite = !!s.favourite;
       g.hp = clamp(Number.isFinite(Number(s.hp)) ? Number(s.hp) : g.maxHp, 1, g.maxHp);
