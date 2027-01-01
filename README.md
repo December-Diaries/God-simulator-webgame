@@ -105,7 +105,8 @@ move between devices) or a cloud backend without changing the slot model.
 | Locate (`F`, card / inspector crosshair) | Fly the god's eye to the follower / favourite / selected agent — the camera then **follows them** as they move until you press `WASD`/arrows or **left-drag** to pan the view (right-drag orbit and scroll/pinch zoom keep following) | — |
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
 | `Shift` | Roam faster | Run |
-| `Space` | — | Hop — clears low boulders (their hit box is only as tall as the stone, never more) |
+| `Space` | — | Hop — clears low boulders and the campfire's **log benches** (a log's / stone's hit box is only as tall as the object itself, never more) |
+| `Q` (avatar) | — | Toggle **shift-lock** (Roblox style): the camera stays behind the pilgrim, who faces wherever the camera looks; `A`/`D` strafe and right-drag turns both together (`Shift` remains sprint) |
 | Left-drag | Pan the focus point (ground follows the cursor) — or **press on a follower to lift them** / click the meadow to place spawns | — (left-drag no longer turns the camera on foot) |
 | Click any villager / creature | Open the inspector: villagers show mood and — once their heart is open — trust/faith, desires, purse & keeps. Followers get *Nudge to preach* (4 Faith Points); a revealed stranger with a steal desire gets *Nudge to steal* (6 Faith Points). Animals open the creature card (Doing verb, star, Affection for pets). Clicking a pet or villager then dragging lifts them | — |
 | Drag any villager or pet (god view) | Pick them up — followers, strangers, shopkeepers and pets (dog, cat, duck) — carry them anywhere in the valley, release to drop (`Esc` sets them down gently). **While carrying, right-drag still rotates the camera** around them (releasing right keeps holding; only releasing left drops them). Livestock are inspect-only | — |
@@ -531,12 +532,15 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   foliage tint, fireflies, night grade and crickets. The game's first morning starts at
   06:21 (`DAWN_TOD`); the old golden-hour look is `?tod=16.81`.
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
-  god view ↔ walking; `WASD` camera-relative, `Shift` run, `Space` hop, follow camera with
-  drag/zoom/auto-align, HUD pill and cream flash. Collides with the idol's
-  height field, rocks/trees, the hut, the follower and every goat. **Boulders can be
-  hopped over**: each rock's hit box is only as tall as the stone itself (`top` from its
-  real mesh) and only blocks while the pilgrim's feet are below the top; a run-and-hop
-  clears low boulders (and can even land on top of one) — big rocks still stop you.
+  god view ↔ walking; `WASD` camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**
+  (camera stays behind the pilgrim, who faces wherever the camera looks, so `A`/`D` strafe
+  and right-drag turns avatar and camera together; a small message confirms on/off),
+  follow camera with drag/zoom/auto-align, HUD pill and cream flash. Collides with the
+  idol's height field, rocks/trees, the hut, the follower and every goat. **Boulders and
+  the campfire's log benches can be hopped over**: each rock's / log bench's hit box is
+  only as tall as the object itself (`top`, 0.32 m for the benches) and only blocks while
+  the pilgrim's feet are below the top; a run-and-hop clears low boulders and log benches
+  (and can even land on top of one) — big rocks still stop you.
   **No invisible hit boxes**: reserved shed/coop plots only become solid once the shed is
   visibly built, and legacy sitter spots / empty plots never block a walking pilgrim.
   **Tree hit boxes match the visible trunk** (`t.r × 1.15`, the trunk mesh's base radius)
@@ -590,9 +594,10 @@ Every cottage is procedural (flat-shaded like the follower's shelter): stone foo
 plaster wall with timber posts and ring beam, a dark doorway with a little porch, two
 windows whose warm panes glow after dusk, a layered straw roof with a chimney, and a
 firewood pile that **grows each time the household is given wood**. The campfire has a
-flickering flame, ember bed, a real point light and two log benches; the well has a little
-pitched roof, rope and bucket. Huts, fire, benches and well are solid circles for the
-pilgrim, the herd, the villagers' nav grids and the god's drop resolver.
+flickering flame, ember bed, a real point light and two log benches (low enough for the
+pilgrim to hop over or land on — their hit box is only as tall as the log); the well has a
+little pitched roof, rope and bucket. Huts, fire, benches and well are solid circles for
+the pilgrim, the herd, the villagers' nav grids and the god's drop resolver.
 
 **Name labels:** every villager (and Mira) carries a small floating name pill above their
 head in the same style as the animals' nameplates — villagers and newcomers in cream,
@@ -778,15 +783,18 @@ no fish, dishes or bait — that is the next mechanic (see [IDEAS.md](./IDEAS.md
 
 **New cottages, tenants & rent.** Once a villager has put by **20 coins** and **6 logs**
 (their own pile, neighbours' loans, or logs you fell in the clearing) they plan a rental
-cottage on a free reserve plot. The moment they claim the plot, **their name is painted
-by hand on the plot's little sign board** (in ink, with a small underline flourish —
-*Bram*, *Elowen*, … on both faces of the board; empty plots keep a blank board), so you can
-see at a glance whose settlement is going up. Building takes time: three work sessions of
-~4 s, each followed by a ~20 s rest, only in dry daylight, with the frame, walls and roof
-rising stage by stage (the sign stays up until the finished cottage hides it). When it is
-finished a **newcomer** (Rowan, Hazel, Finn, Ivy, Milo, Poppy…) arrives
-to rent it, lives there like any other villager (own hut, fireside evenings, animals,
-conversion possible) and pays **3 coins rent** to the landlord each morning. A tenant never
+cottage on a free reserve plot. **No plot's board is ever blank**: every reserve plot is
+staked out for a named newcomer — *Rowan*, *Hazel* and *Finn* — and the plot's little sign
+board shows that reserved name from the start in a **soft pencil-grey hand** (both faces
+of the board). The moment a villager claims the plot, the board switches to **the builder's
+name in dark ink** (with a dry-brush echo and underline flourish — *Bram*, *Elowen*, …) so
+you can see at a glance whose settlement is going up. Building takes time: three work
+sessions of ~4 s, each followed by a ~20 s rest, only in dry daylight, with the frame,
+walls and roof rising stage by stage (the inked sign stays up through every stage until
+the finished cottage hides it). When it is finished the **newcomer whose name was pencilled
+on that plot** arrives first to rent it (falling back to the next free newcomer if they
+already live elsewhere), lives there like any other villager (own hut, fireside evenings,
+animals, conversion possible) and pays **3 coins rent** to the landlord each morning. A tenant never
 builds another cottage; a landlord with coins to spare can. New huts, tenants, plots and all
 economy state save and load (including trust, revealed hearts, desires, traits & pets).
 
@@ -846,6 +854,7 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `chooseWeather(k, { autoStart })` / `setWeather(k)` / `selectedWeather`,
 `toggleWeatherMenu` / `weatherMenuOpen`, `toggleFaithPanel` / `setFaithPanel(bool)` /
 `faithPanelOpen`, `toggleAnimalMenu` / `chooseAnimal(k)` / `setAnimal(k)` / `selectedAnimal`,
+`avatar.shiftLock` / `avatar.setShiftLock(bool)` / `avatar.toggleShiftLock()`,
 `skipCutscene()`, `resolveDrop(x, z)` (where a lifted follower may be set down),
 `select(id)` (`'first'`, `'bram'`, `'animal:Dog_0'`, …) — any villager or creature —
 `/ deselect()`, `selected` (the inspector's current info: `trust`, `revealed`, `desire`,

@@ -120,6 +120,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     tAz: yaw0 + Math.PI, tEl: CAM.el, tDist: CAM.dist, // targets
     camIdle: 0, camY: 0,
     stepDist: 0, jumps: 0,
+    shiftLock: false,     // Q: camera stays behind the pilgrim and drag turns them together
   };
   state.feetY = terrainAt(START.x, START.z);
   pos.set(START.x, state.feetY, START.z);
@@ -135,8 +136,27 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   const HANDLED = new Set([
     'KeyW', 'KeyA', 'KeyS', 'KeyD',
     'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
-    'ShiftLeft', 'ShiftRight', 'Space',
+    'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ',
   ]);
+
+  /** Shift-lock (Roblox style): camera sits behind the pilgrim, who faces where the camera
+   *  looks — A/D strafe and right-drag turns avatar and camera together. Toggled with Q
+   *  (Shift is already sprint). */
+  function setShiftLock(on) {
+    on = !!on;
+    if (state.shiftLock === on) return state.shiftLock;
+    state.shiftLock = on;
+    state.camIdle = 0;
+    if (on) {
+      // swing the camera directly behind the pilgrim's current facing
+      state.tAz = state.yaw + Math.PI;
+      state.az = state.tAz;
+      if (state.active) placeCamera(0, true);
+    }
+    try { window.dispatchEvent(new CustomEvent('avatar-shiftlock', { detail: { on } })); } catch (err) { /* ignore */ }
+    return state.shiftLock;
+  }
+  function toggleShiftLock() { return setShiftLock(!state.shiftLock); }
 
   function tryJump() {
     if (!state.active || !state.grounded) return;
@@ -157,6 +177,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     keys.add(e.code);
     if (e.code === 'Space' && !e.repeat) tryJump();
+    if (e.code === 'KeyQ' && !e.repeat) { e.preventDefault(); toggleShiftLock(); }
   }
   function onKeyUp(e) { keys.delete(e.code); }
   function clearKeys() { keys.clear(); }
@@ -393,7 +414,12 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     state.forwardInput = f > 0 && r === 0;
     if (moving) {
       state.mx = ix; state.mz = iz;
-      state.targetYaw = Math.atan2(ix, iz); // KayKit rigs face +Z
+      if (!state.shiftLock) state.targetYaw = Math.atan2(ix, iz); // KayKit rigs face +Z
+    }
+    if (state.shiftLock) {
+      // face wherever the camera looks (camera forward = azimuth + π); W/S/A/D are then
+      // forward/back/strafe relative to that facing
+      state.targetYaw = state.tAz + Math.PI;
     }
     const targetSpeed = moving ? (running ? RUN_SPEED : WALK_SPEED) : 0;
     state.speed = damp(state.speed, targetSpeed, targetSpeed > state.speed ? 10 : 18, dt);
@@ -462,7 +488,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     // --- camera ---
     if (state.active) {
       state.camIdle += dt;
-      if (state.camIdle > CAM.autoAfter && state.moving && state.forwardInput) {
+      if (!state.shiftLock && state.camIdle > CAM.autoAfter && state.moving && state.forwardInput) {
         state.tAz = dampAngle(state.tAz, state.yaw + Math.PI, 1.5, dt);
       }
       placeCamera(dt, false);
@@ -479,6 +505,8 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     get grounded() { return state.grounded; },
     /** pick a target height (used to pop the pilgrim onto a ledge in tests) */
     supportAt,
+    get shiftLock() { return state.shiftLock; },
+    setShiftLock, toggleShiftLock,
     /** snap the follow camera (azimuth around the pilgrim, elevation, distance) */
     setCam(az = state.yaw + Math.PI, el = CAM.el, dist = CAM.dist) {
       state.tAz = state.az = az;

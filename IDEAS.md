@@ -88,6 +88,13 @@ doubt, ask before building; **repeat these back when asked what is still pending
   Faith card opens *The Path of Faith* (all nine tiers, thresholds, unlocked + planned
   future unlocks); the Spawn Animals dropdown uses animal-face icons; Rain/Sunbeam/Storm
   are grouped under one Weather button with its own dropdown (keys are now `1`–`3`).
+- **Avatar shift-lock (`Q`), jumpable campfire logs, named plots** — `Q` in avatar mode
+  toggles a Roblox-style shift-lock (camera behind the pilgrim, facing where the camera
+  looks, strafing; `Shift` stays sprint). The campfire's two log benches now have a 0.32 m
+  `top` hit box like boulders, so the pilgrim can hop over/onto them. Every reserve plot's
+  sign board shows a pencilled reserved newcomer name (*Rowan*, *Hazel*, *Finn*) while
+  unclaimed, switches to the builder's name in ink once claimed, and the newcomer who
+  arrives to rent a finished cottage prefers that plot's reserved name.
 - **Greeting reactions** — pressing `E` on foot now makes the nearest villager **drop
   their errand, turn to the pilgrim and cheer** (Mira too; even mid-walk or mid-chore; only
   sleep/shelter/convert refuse), and animals stop, turn and call (pets pause their own

@@ -119,9 +119,9 @@ for (const h of VILLAGE.huts) {
 // Reserve a few plots for NEW cottages, each in its own clear patch of the glade.
 // Villagers who grow rich enough raise a rental cottage on one; a newcomer then rents it.
 VILLAGE.plots = [
-  { id: 'plot1', x: -39.5, z: 22.5 },
-  { id: 'plot2', x: -60.5, z: 11.0 },
-  { id: 'plot3', x: -49.0, z: 36.0 },
+  { id: 'plot1', x: -39.5, z: 22.5, reservedName: 'Rowan' },
+  { id: 'plot2', x: -60.5, z: 11.0, reservedName: 'Hazel' },
+  { id: 'plot3', x: -49.0, z: 36.0, reservedName: 'Finn' },
 ].map((p) => {
   const yaw = yawTo(p.x, p.z);
   const dx = Math.sin(yaw), dz = Math.cos(yaw);
@@ -770,7 +770,12 @@ export function createVillage({ world, scene }) {
   const obstacles = [];
   for (const h of huts) obstacles.push({ x: h.x, z: h.z, r: HUT_KEEPOUT, hut: true, village: true });
   obstacles.push({ x: fp.x, z: fp.z, r: 0.66, prop: true, village: true });
-  for (const a of benchAngles) obstacles.push({ x: fp.x + Math.sin(a) * 1.42, z: fp.z + Math.cos(a) * 1.42, r: 0.36, prop: true, village: true });
+  for (const a of benchAngles) {
+    const bx = fp.x + Math.sin(a) * 1.42, bz = fp.z + Math.cos(a) * 1.42;
+    // the log benches are low: the pilgrim can hop over them / land on them (their hit
+    // box only reaches the top of the log, not an invisible column of air)
+    obstacles.push({ x: bx, z: bz, r: 0.36, prop: true, village: true, bench: true, top: world.groundHeight(bx, bz) + 0.32 });
+  }
   obstacles.push({ x: wl.x, z: wl.z, r: 0.74, prop: true, village: true });
   obstacles.push({ x: SHOP.x, z: SHOP.z, r: SHOP.r, prop: true, village: true, shop: true });
   // Reserved shed/coop plots are kept out of villagers' nav routes (world.obstacles),
@@ -816,8 +821,12 @@ export function createVillage({ world, scene }) {
   const plotVis = {};
   const PLOT_STYLES = [['#e4c99e', '#c99b55'], ['#e6cea6', '#b98d50'], ['#e8d3ad', '#cfa45c']];
   const PLOT_SIGN_W = 384, PLOT_SIGN_H = 192;
-  /** Hand-painted name on a plot's little board (blank while the plot is unclaimed). */
-  function drawPlotSign(v, name) {
+  /**
+   * Hand-painted name on a plot's little board. Claimed plots get the builder's name in
+   * dark ink; unclaimed plots still show the name reserved for the newcomer who will one
+   * day rent the cottage there, in a softer pencil-grey hand.
+   */
+  function drawPlotSign(v, name, pencil = false) {
     const c = v.signCtx;
     c.clearRect(0, 0, PLOT_SIGN_W, PLOT_SIGN_H);
     const show = !!name;
@@ -826,26 +835,41 @@ export function createVillage({ world, scene }) {
     if (!show) { v.signTex.needsUpdate = true; return; }
     const txt = String(name);
     let size = 96;
-    const font = (n) => `italic 600 ${n}px "Cormorant Garamond", Georgia, serif`;
+    const font = (n) => `italic ${pencil ? 500 : 600} ${n}px "Cormorant Garamond", Georgia, serif`;
     c.font = font(size);
     while (c.measureText(txt).width > PLOT_SIGN_W - 56 && size > 34) { size -= 4; c.font = font(size); }
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.save();
     c.translate(PLOT_SIGN_W / 2, PLOT_SIGN_H / 2 - 6);
     c.rotate(-0.035);
-    // dark ink with a soft dry-brush echo, plus a small hand-drawn flourish underneath
-    c.fillStyle = 'rgba(46, 31, 18, 0.9)';
-    c.fillText(txt, 0, 0);
-    c.globalAlpha = 0.3;
-    c.fillText(txt, 1.3, 1.5);
-    c.globalAlpha = 0.72;
-    const w = Math.max(40, c.measureText(txt).width);
-    c.strokeStyle = 'rgba(46, 31, 18, 0.78)';
-    c.lineWidth = 3.2; c.lineCap = 'round';
-    c.beginPath();
-    c.moveTo(-w * 0.34, size * 0.5);
-    c.quadraticCurveTo(-w * 0.05, size * 0.6, w * 0.34, size * 0.48);
-    c.stroke();
+    if (pencil) {
+      // fainter graphite hand for a plot waiting for its builder
+      c.fillStyle = 'rgba(66, 52, 38, 0.7)';
+      c.fillText(txt, 0, 0);
+      c.globalAlpha = 0.2; c.fillText(txt, 1.1, 1.2);
+      c.globalAlpha = 0.45;
+      const w = Math.max(40, c.measureText(txt).width);
+      c.strokeStyle = 'rgba(66, 52, 38, 0.5)';
+      c.lineWidth = 2.4; c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-w * 0.3, size * 0.5);
+      c.quadraticCurveTo(-w * 0.04, size * 0.58, w * 0.3, size * 0.48);
+      c.stroke();
+    } else {
+      // dark ink with a soft dry-brush echo, plus a small hand-drawn flourish underneath
+      c.fillStyle = 'rgba(46, 31, 18, 0.9)';
+      c.fillText(txt, 0, 0);
+      c.globalAlpha = 0.3;
+      c.fillText(txt, 1.3, 1.5);
+      c.globalAlpha = 0.72;
+      const w = Math.max(40, c.measureText(txt).width);
+      c.strokeStyle = 'rgba(46, 31, 18, 0.78)';
+      c.lineWidth = 3.2; c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-w * 0.34, size * 0.5);
+      c.quadraticCurveTo(-w * 0.05, size * 0.6, w * 0.34, size * 0.48);
+      c.stroke();
+    }
     c.restore();
     v.signTex.needsUpdate = true;
   }
@@ -891,7 +915,7 @@ export function createVillage({ world, scene }) {
     const rf = shadow(new THREE.Mesh(new THREE.ConeGeometry(1.98, 1.25, 12), roofMatFor(i)));
     rf.position.y = 1.58; g3.add(rf);
     g3.visible = false; g.add(g3);
-    plotVis[p.id] = { stakes, g1, g2, g3, signCanvas, signCtx: signCanvas.getContext('2d'), signTex, signFront, signBack, signName: null };
+    plotVis[p.id] = { stakes, g1, g2, g3, signCanvas, signCtx: signCanvas.getContext('2d'), signTex, signFront, signBack, signName: null, signPencil: null };
   });
   function wallMatFor(i) { return mat(PLOT_STYLES[i % 3][0], 0.96); }
   function roofMatFor(i) { return mat(PLOT_STYLES[i % 3][1], 0.97); }
@@ -917,7 +941,8 @@ export function createVillage({ world, scene }) {
     if (!p) return null;
     const i = VILLAGE.plots.indexOf(p);
     const spec = {
-      id: 'hut-' + p.id, name: '', role: '', model: 'Rogue', tint: [1, 1, 1], h: 1.2,
+      id: 'hut-' + p.id, plotId: p.id, reservedName: p.reservedName || null,
+      name: '', role: '', model: 'Rogue', tint: [1, 1, 1], h: 1.2,
       x: p.x, z: p.z, yaw: p.yaw, dx: p.dx, dz: p.dz,
       wall: PLOT_STYLES[i % 3][0], roof: PLOT_STYLES[i % 3][1],
     };
@@ -978,8 +1003,11 @@ export function createVillage({ world, scene }) {
     for (const p of VILLAGE.plots) {
       const v = plotVis[p.id];
       if (!v) continue;
-      const nm = p.claimedBy ? (p.claimedName || '') : '';
-      if (v.signName !== nm) { v.signName = nm; drawPlotSign(v, nm); }
+      // claimed: the builder's name in ink; unclaimed: the name reserved for the future
+      // newcomer pencilled on the board so no plot is ever a blank sign
+      const pencil = !p.claimedBy;
+      const nm = p.claimedBy ? (p.claimedName || '') : (p.reservedName || '');
+      if (v.signName !== nm || v.signPencil !== pencil) { v.signName = nm; v.signPencil = pencil; drawPlotSign(v, nm, pencil); }
     }
     const glow = clamp01(night);
     const flick = 0.86 + 0.1 * Math.sin(time * 9.3) + 0.06 * Math.sin(time * 17.1 + 1.3);

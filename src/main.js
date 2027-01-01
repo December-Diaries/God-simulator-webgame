@@ -1625,8 +1625,12 @@ async function boot() {
   let hintTimer = 0;
   const HINTS = {
     god: 'WASD roam · drag pan · right-drag orbit · click a follower · drag to lift · ‹ › switch · F locate',
-    avatar: 'WASD to walk · Shift to run · Space to leap · E greet / pet · right-drag to look',
+    avatar: 'WASD to walk · Shift to run · Q shift-lock · Space to leap · E greet / pet · right-drag to look',
   };
+  window.addEventListener('avatar-shiftlock', (e) => {
+    const on = !!(e.detail && e.detail.on);
+    flashPreach(on ? 'Shift-lock on — you face where the camera looks; drag to turn (Q to release)' : 'Shift-lock off', false);
+  });
   function refreshHint(ms) {
     if (!hintEl) return;
     hintEl.classList.remove('faded');

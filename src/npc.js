@@ -2156,7 +2156,12 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (!h.runtime || !h.landlordId || h.tenantId) continue;
       if (elapsed < (h.finishedAt || 0) + 20) continue;
       if (!(tod > 6.8 && tod < 19.5)) continue;
-      const preset = NEWCOMERS.findIndex((p, i) => !npcs.some((n) => n.debug.preset === i));
+      // the cottage's plot was staked out for a named newcomer: they are first in line to rent it
+      const plotId = h.plotId || (h.id.startsWith('hut-plot') ? h.id.slice(4) : null);
+      const plot = plotId && village.plots ? village.plots.find((p) => p.id === plotId) : null;
+      const isFree = (i) => i >= 0 && !npcs.some((n) => n.debug.preset === i);
+      let preset = plot && plot.reservedName ? NEWCOMERS.findIndex((p, i) => p.name === plot.reservedName && isFree(i)) : -1;
+      if (preset < 0) preset = NEWCOMERS.findIndex((p, i) => isFree(i));
       if (preset < 0) continue;
       const P = NEWCOMERS[preset];
       const tenant = createNpc({ id: 'tenant_' + h.id, name: P.name, role: P.role, model: P.model, tint: P.tint, h: P.h }, h, npcs.length, { tenant: true, preset });
