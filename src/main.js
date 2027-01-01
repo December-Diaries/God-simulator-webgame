@@ -373,6 +373,12 @@ async function boot() {
   const AVATAR_FREE_AFTER = 480;   // one full game day (480 s) before the summon is free
   const AVATAR_FALLBACK = { x: 2.25, z: 8.7 };
   let avatarFreeAt = 0;            // sim.time when the free summon becomes available
+  // where the god camera was when the pilgrim was dropped, and where they actually landed
+  // (resolveSpawn can nudge the landing out of an obstacle). On return, the god camera goes
+  // back to spawnCam + (avatar's displacement from spawnLand) — so a no-move cycle has
+  // exactly zero net location change even if the landing was nudged.
+  let avatarSpawnCam = null;
+  let avatarSpawnLand = null;
   const avatarHudCache = { pct: -1, modeLabel: '', modeTitle: '', hpShown: null };
   const fmtClock = (sec) => {
     const t = Math.max(0, Math.ceil(sec));
@@ -406,6 +412,8 @@ async function boot() {
     const spot = resolveSpawn(cx, cz, 'animal', 'cat')
       || resolveSpawn(AVATAR_FALLBACK.x, AVATAR_FALLBACK.z, 'animal', 'cat')
       || AVATAR_FALLBACK;
+    avatarSpawnCam = { x: cx, z: cz };
+    avatarSpawnLand = { x: spot.x, z: spot.z };
     // face the way the god camera was looking (so the follow camera starts exactly behind the pilgrim)
     const godAz = rig.state && Number.isFinite(rig.state.az) ? rig.state.az : 0;
     const yaw = godAz + Math.PI;
@@ -2105,7 +2113,14 @@ async function boot() {
    * they left. The rig orbits a focus point, so offset the focus behind the camera spot.
    */
   function alignGodViewToAvatar() {
-    const px = avatar.pos.x, pz = avatar.pos.z;
+    // zero-net-change rule: if the pilgrim hasn't moved since landing, the god camera returns
+    // to the exact coordinates it dropped from (even when resolveSpawn nudged the landing);
+    // any distance the pilgrim walked is carried over from that anchor.
+    let px = avatar.pos.x, pz = avatar.pos.z;
+    if (avatarSpawnCam && avatarSpawnLand) {
+      px = avatarSpawnCam.x + (avatar.pos.x - avatarSpawnLand.x);
+      pz = avatarSpawnCam.z + (avatar.pos.z - avatarSpawnLand.z);
+    }
     const az = avatar.state && Number.isFinite(avatar.state.az) ? avatar.state.az
       : (Number.isFinite(avatar.state && avatar.state.tAz) ? avatar.state.tAz : HOME.az);
     const el = HOME.el, dist = HOME.dist;

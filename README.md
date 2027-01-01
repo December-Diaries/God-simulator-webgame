@@ -608,9 +608,10 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   them) **vertically beneath the god camera's coordinates**; returning to god view makes
   them rise into the sky and vanish while the follow camera stays on the ground watching
   them go — only once
-  they have vanished does the god camera take over at the **same coordinates the pilgrim
-  left from** (camera x,z = the pilgrim's x,z when they rose; same viewing direction as
-  the follow camera), so dropping them again lands on that same spot. `WASD`
+  they have vanished does the god camera take over at the **same coordinates it dropped
+  them from** plus any distance the pilgrim actually walked (same viewing direction as the
+  follow camera), so a no-move god → avatar → god cycle has **zero net location change**,
+  even when the landing spot had to be nudged clear of an obstacle. `WASD`
   camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**, **`1` draws/sheathes the
   sword** (the knight's own `1H_Sword`, unlocked at Tier VI with Wild Animals, hidden
   while sheathed), **left-click sword** (works while running and while right-drag orbits
