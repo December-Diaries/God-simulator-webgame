@@ -774,7 +774,7 @@ export function createVillage({ world, scene }) {
     const bx = fp.x + Math.sin(a) * 1.42, bz = fp.z + Math.cos(a) * 1.42;
     // the log benches are low: the pilgrim can hop over them / land on them (their hit
     // box only reaches the top of the log, not an invisible column of air)
-    obstacles.push({ x: bx, z: bz, r: 0.36, prop: true, village: true, bench: true, top: world.groundHeight(bx, bz) + 0.32 });
+    obstacles.push({ x: bx, z: bz, r: 0.36, prop: true, village: true, bench: true, top: fpY + 0.31 });
   }
   obstacles.push({ x: wl.x, z: wl.z, r: 0.74, prop: true, village: true });
   obstacles.push({ x: SHOP.x, z: SHOP.z, r: SHOP.r, prop: true, village: true, shop: true });
