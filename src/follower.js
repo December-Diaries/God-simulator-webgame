@@ -189,6 +189,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     autoPreachIn: 52, sincePreach: 0,
     hasJumpIdle: gltf.animations.some((c) => c.name === 'Jump_Idle'),
     fleeT: 0, fleeFrom: null,
+    hp: 60, maxHp: 60, hpT: 0, dead: false,
   };
   pos.set(start.x, world.groundHeight(start.x, start.z) - 0.015, start.z);
   group.rotation.y = y0;
@@ -226,6 +227,19 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         if (Math.hypot(nav.cx(ix) - site.x, nav.cz(iz) - site.z) < R) nav.base[iz * nav.n + ix] = 1;
       }
     }
+  }
+
+  /** Slain by the sword: stop everything, play the death clip and lie where she fell. */
+  function dieFollower() {
+    S.dead = true; S.hp = 0; S.isFollower = false; S.fleeT = 0;
+    S.script = null; S.scriptDone = true;
+    S.state = 'act'; S.task = null; S.path = null; S.praying = false; S.preaching = false;
+    S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
+    S.held = false; S.falling = false; S.vy = 0; S.wading = null;
+    root.visible = true;
+    anim.play('Death_A', { fade: 0.12, loop: false, clampEnd: true, restart: true, timeScale: 1.05 });
+    nameTag.visible = false; mark.visible = false; favStar.visible = false; carryMesh.visible = false;
+    emit('died');
   }
 
   function enterThink(delay = 0.4) {
@@ -655,6 +669,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
   // ---------------- frame ----------------
   function update(dt, time, env) {
     if (!(dt > 0)) dt = 0.0001;
+    if (S.dead) { anim.update(dt); return; }
     S.env = env;
     const wx = env.wx;
     // asleep or sheltering, Mira is indoors: hide her whole figure (like the villagers)
@@ -680,6 +695,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     S.sincePreach += dt;
     S.preachCooldown = Math.max(0, S.preachCooldown - dt);
     if (S.fleeT > 0) S.fleeT = Math.max(0, S.fleeT - dt);
+    S.hpT = (S.hpT || 0) + dt;
+    if (S.hpT > 6 && S.hp < S.maxHp) S.hp = Math.min(S.maxHp, S.hp + 4 * dt);
 
     // gentle push toward a nudge: an idle or strolling follower turns to it at once
     if (!S.held && !S.falling && !S.wading && !S.script) {
@@ -818,6 +835,8 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     get hunger() { return S.hunger; },
     set hunger(v) { S.hunger = clamp(v, 0, 1); },
     get isFollower() { return S.isFollower; },
+    get isDead() { return !!S.dead; },
+    get hp() { return S.hp === undefined ? 60 : S.hp; },
     get favourite() { return !!S.favourite; },
     setFavourite(v) { S.favourite = !!v; return S.favourite; },
     toggleFavourite() { S.favourite = !S.favourite; return S.favourite; },
@@ -845,7 +864,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     get held() { return S.held; },
     get falling() { return S.falling; },
     get wading() { return !!S.wading; },
-    canGrab() { return S.isFollower && !S.held && !S.falling && !S.script; },
+    canGrab() { return S.isFollower && !S.dead && !S.held && !S.falling && !S.script; },
     grabCenter(out = new THREE.Vector3()) { return out.set(pos.x, pos.y + 0.72, pos.z); },
     grab(cameraYaw = 0) {
       if (!S.isFollower) return false;
@@ -893,6 +912,25 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
       }
     },
+    /** Cut by the pilgrim's sword: 20 damage; she loses devotion and flees, 3 blows kill. */
+    hitBySword(ax, az) {
+      if (S.dead || S.held || S.falling || S.script || S.wading) return { hit: false, killed: false };
+      if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) return { hit: false, killed: false };
+      S.hp = Math.max(0, (S.hp === undefined ? 60 : S.hp) - 20);
+      S.hpT = 0;
+      if (S.hp <= 0) { dieFollower(); return { hit: true, killed: true }; }
+      S.devotion = clamp(S.devotion - 0.1, 0, 1);
+      if (S.act && S.act.type === 'preach') { S.preaching = false; S.talkTarget = null; }
+      enterThink(0.2);
+      S.fleeT = 10 + Math.random() * 3;
+      S.fleeFrom = { x: ax, z: az };
+      const dx = ax - pos.x, dz = az - pos.z;
+      if (dx || dz) faceTowards(ax, az);
+      S.state = 'act'; S.task = null;
+      S.act = { type: 'hit', t: 0, dur: 1.0, clip: 'Hit_A' };
+      anim.play('Hit_A', { fade: 0.1, loop: false, clampEnd: true, restart: true });
+      return { hit: true, killed: false };
+    },
     /** Struck by a wild animal: drop everything, reel from the blow, then bolt away. */
     hitByWild(beast) {
       if (S.held || S.falling || S.script || S.wading) return { ok: false };
@@ -912,7 +950,7 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
     },
     /** On-foot greeting from the pilgrim: drop whatever she is doing, turn and cheer back visibly. */
     greet(ax, az, time = 0) {
-      if (S.held || S.falling || S.script || S.wading) return { ok: false };
+      if (S.dead || S.held || S.falling || S.script || S.wading) return { ok: false };
       if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) {
         return { ok: false, busy: true, reason: S.act.type === 'sleep' ? 'asleep' : 'sheltering' };
       }
@@ -958,6 +996,22 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
       S.isFollower = !!d.isFollower;
       S.favourite = !!d.favourite;
       S.reputation = clamp(Number.isFinite(Number(d.reputation)) ? Number(d.reputation) : 0.7, 0, 1);
+      S.hp = clamp(Number.isFinite(Number(d.hp)) ? Number(d.hp) : 60, 0, 60);
+      S.hpT = 99;
+      S.dead = !!d.dead;
+      if (S.dead) {
+        S.hp = 0; S.isFollower = false; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
+        S.state = 'act';
+        mark.visible = false; carryMesh.visible = false; nameTag.visible = false; favStar.visible = false;
+        root.visible = true;
+        let dx0 = Number.isFinite(d.x) ? d.x : start.x, dz0 = Number.isFinite(d.z) ? d.z : start.z;
+        pos.set(dx0, world.groundHeight(dx0, dz0) - 0.015, dz0);
+        S.yaw = S.targetYaw = Math.atan2(-dx0, -dz0);
+        group.rotation.set(0, S.yaw, 0);
+        anim.play('Death_A', { fade: 0, loop: false, clampEnd: true, restart: true });
+        S.activity = 'slain';
+        return;
+      }
       mark.visible = S.isFollower;
       carryMesh.visible = false;
       root.visible = true;

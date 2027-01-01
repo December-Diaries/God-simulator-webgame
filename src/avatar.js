@@ -65,9 +65,14 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   root.scale.setScalar(HEIGHT / bindH);
 
   const toRemove = [];
+  const swordNodes = [];
   const matCache = new Map();
   root.traverse((o) => {
-    if (STRIP.test(o.name)) { toRemove.push(o); return; }
+    if (STRIP.test(o.name)) {
+      // keep the knight's own sword (unlocked with Wild Animals at Tier VI); strip the rest
+      if (o.name === '1H_Sword') { swordNodes.push(o); }
+      else { toRemove.push(o); return; }
+    }
     if (!o.isMesh) return;
     o.castShadow = true;
     o.receiveShadow = true;
@@ -87,6 +92,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     o.material = Array.isArray(o.material) ? cloned : cloned[0];
   });
   for (const o of toRemove) o.removeFromParent();
+  for (const o of swordNodes) o.visible = false;
 
   const group = new THREE.Group();
   group.name = 'Avatar';
@@ -127,6 +133,10 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     shiftLock: false,     // Q: pointer lock + mouse look; camera stays behind the pilgrim
     pointerLocked: false, // browser has trapped the cursor on the canvas
     lockWasActive: false,
+    // sword & combat (the sword unlocks with Wild Animals at Faith Tier VI)
+    hasSword: false,
+    hp: 100, maxHp: 100, combatT: 99, downed: false,
+    attackCd: 0, attackT: 0, swingStruck: false, swingIdx: 0, hitT: 0,
   };
   state.feetY = terrainAt(START.x, START.z);
   pos.set(START.x, state.feetY, START.z);
@@ -144,6 +154,79 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
     'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ',
   ]);
+
+  // ---- sword & combat ----
+  const SWING_CLIPS = ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Chop'];
+  /** Show/hide the knight's sword (only once Wild Animals / Tier VI is unlocked). */
+  function setSword(on) {
+    on = !!on && swordNodes.length > 0;
+    if (state.hasSword === on) return on;
+    state.hasSword = on;
+    for (const o of swordNodes) o.visible = on;
+    return on;
+  }
+  /** A left-click sword swing: plays a 1H slash and fires 'avatar-swing' at the hit moment. */
+  function tryAttack() {
+    if (!state.active || state.downed || !state.hasSword || state.attackCd > 0) return false;
+    state.attackCd = 0.55;
+    state.attackT = 0.45;
+    state.swingStruck = false;
+    state.hitT = 0;
+    const clip = SWING_CLIPS[state.swingIdx++ % SWING_CLIPS.length];
+    anim.play(clip, { fade: 0.08, loop: false, clampEnd: true, timeScale: 1.18, restart: true });
+    return true;
+  }
+  /** A wild animal's blow lands on the pilgrim (only while actively controlled). */
+  function hurt(dmg) {
+    if (!state.active || state.downed) return { hp: state.hp, downed: state.downed, ignored: true };
+    const d = Math.max(0, Number(dmg) || 0);
+    if (!d) return { hp: state.hp, downed: false };
+    state.hp = Math.max(0, state.hp - d);
+    state.combatT = 0;
+    if (state.hp <= 0) { knockOut(); return { hp: 0, downed: true, dmg: d }; }
+    state.hitT = 0.38;
+    state.attackT = 0; // the blow interrupts a swing
+    anim.play('Hit_A', { fade: 0.08, loop: false, clampEnd: true, restart: true });
+    return { hp: state.hp, downed: false, dmg: d };
+  }
+  function knockOut() {
+    state.downed = true;
+    state.hp = 0;
+    state.attackT = 0; state.attackCd = 0; state.hitT = 0;
+    state.speed = 0; state.moving = false; state.running = false;
+    keys.clear();
+    if (state.shiftLock) setShiftLock(false);
+    anim.play('Death_A', { fade: 0.12, loop: false, clampEnd: true, restart: true, timeScale: 1.1 });
+    try { window.dispatchEvent(new CustomEvent('avatar-down')); } catch (err) { /* ignore */ }
+  }
+  /** Called when the pilgrim is summoned again (30 FP, or free after a day): full HP, alive. */
+  function summon(x = START.x, z = START.z, yaw = yaw0) {
+    state.downed = false;
+    state.hp = state.maxHp;
+    state.combatT = 99;
+    state.attackCd = 0; state.attackT = 0; state.hitT = 0;
+    state.shiftLock = false;
+    group.visible = true;
+    pos.x = x; pos.z = z;
+    state.vy = 0; state.grounded = true;
+    state.feetY = terrainAt(x, z);
+    pos.y = state.feetY;
+    state.yaw = state.targetYaw = yaw;
+    group.rotation.y = yaw;
+    blocker.x = x; blocker.z = z;
+    if (state.active) { state.camY = pos.y + CAM.lookH; placeCamera(0, true); }
+    anim.play('Idle', { fade: 0.12, loop: true, restart: true });
+    try { window.dispatchEvent(new CustomEvent('avatar-summoned', { detail: { hp: state.hp } })); } catch (err) { /* ignore */ }
+    return true;
+  }
+  /** Restore saved vitals without summoning effects (loading a valley). */
+  function restoreVitals({ hp, downed } = {}) {
+    state.downed = !!downed;
+    state.hp = state.downed ? 0 : clamp(Number.isFinite(Number(hp)) ? Number(hp) : state.maxHp, 1, state.maxHp);
+    state.combatT = 99; state.attackCd = 0; state.attackT = 0; state.hitT = 0;
+    group.visible = !state.downed;
+    if (!state.downed) anim.play('Idle', { fade: 0.12, loop: true, restart: true });
+  }
 
   // ---- pointer lock plumbing (shift-lock traps the cursor in the middle of the screen) ----
   function requestPointerLock() {
@@ -448,6 +531,26 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   // ---------------- per-frame ----------------
   function update(dt, time) {
     if (!(dt > 0)) dt = 0.0001;
+    if (state.downed) { anim.update(dt); return; }
+
+    // --- combat clocks, regen & sword strike ---
+    if (state.attackCd > 0) state.attackCd = Math.max(0, state.attackCd - dt);
+    if (state.hitT > 0) state.hitT = Math.max(0, state.hitT - dt);
+    state.combatT += dt;
+    if (state.hp > 0 && state.hp < state.maxHp && state.combatT > 6) {
+      state.hp = Math.min(state.maxHp, state.hp + 2 * dt);
+    }
+    if (state.attackT > 0) {
+      const before = state.attackT;
+      state.attackT = Math.max(0, state.attackT - dt);
+      // the blade connects ~0.2 s into the swing (0.25 s left of the 0.45 s swing)
+      if (!state.swingStruck && before > 0.25 && state.attackT <= 0.25) {
+        state.swingStruck = true;
+        try {
+          window.dispatchEvent(new CustomEvent('avatar-swing', { detail: { x: pos.x, z: pos.z, yaw: state.yaw } }));
+        } catch (err) { /* ignore */ }
+      }
+    }
 
     // --- intent ---
     let f = 0, r = 0;
@@ -478,7 +581,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       // forward/back/strafe relative to that facing
       state.targetYaw = state.tAz + Math.PI;
     }
-    const targetSpeed = moving ? (running ? RUN_SPEED : WALK_SPEED) : 0;
+    const targetSpeed = moving ? (running ? RUN_SPEED : WALK_SPEED) * (state.attackT > 0 ? 0.5 : 1) : 0;
     state.speed = damp(state.speed, targetSpeed, targetSpeed > state.speed ? 10 : 18, dt);
     if (targetSpeed === 0 && state.speed < 0.04) state.speed = 0;
     state.moving = moving;
@@ -524,7 +627,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     group.rotation.y = state.yaw;
 
     // --- animation ---
-    if (state.grounded) {
+    if (state.grounded && state.attackT <= 0 && state.hitT <= 0) {
       const ts = state.speed > 0.12
         ? (state.running ? RUN_TS : WALK_TS) * clamp(state.speed / (state.running ? RUN_SPEED : WALK_SPEED), 0.55, 1.05)
         : 1;
@@ -565,6 +668,12 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     get shiftLock() { return state.shiftLock; },
     get pointerLocked() { return state.pointerLocked; },
     setShiftLock, toggleShiftLock,
+    get hp() { return state.hp; },
+    get maxHp() { return state.maxHp; },
+    get downed() { return state.downed; },
+    get hasSword() { return state.hasSword; },
+    get attacking() { return state.attackT > 0; },
+    setSword, tryAttack, attack: tryAttack, hurt, summon, restoreVitals,
     /** snap the follow camera (azimuth around the pilgrim, elevation, distance) */
     setCam(az = state.yaw + Math.PI, el = CAM.el, dist = CAM.dist) {
       state.tAz = state.az = az;

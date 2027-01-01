@@ -87,6 +87,16 @@ doubt, ask before building; **repeat these back when asked what is still pending
   Faith card opens *The Path of Faith* (all nine tiers, thresholds, unlocked + planned
   future unlocks); the Spawn Animals dropdown uses animal-face icons; Rain/Sunbeam/Storm
   are grouped under one Weather button with its own dropdown (keys are now `1`–`3`).
+- **Sword combat, avatar HP & summoning** — the pilgrim's sword (`1H_Sword` from the
+  Knight GLB) unlocks with Wild Animals at Tier VI and swings on left-click (20 dmg, 120°
+  arc, 2.35 m). It hits **every creature**: wilds (HP 40–120, low-HP flee roll → run ~31 m
+  from the village, recover 15 s, return hunting; failed roll = enrage and fight to the
+  death; kill gives +8 trust to villagers within 12 m), livestock/pets (1–3 hits), and
+  villagers/Mira (60 HP, trust −8 / devotion −10%, flee; 3 blows = dead, permanent).
+  Avatar has 100 HP, wild hits dodgeable by stepping out of reach during the windup,
+  regen 2 HP/s after 6 s, and at 0 HP drops to god view; summon costs 30 FP or is free
+  after 480 s (one game day); state saves. Statue rule: wilds never target the avatar in
+  god mode.
 - **Wild animals (Tier VI)** — one `Wild Animals` HUD tab (4th button, key `4`) with a
   dropdown picker for Gray Wolf (18 pts), Black Bear (26), Brown Bear (30), Grizzly Bear
   (34) and Cave Bear (40). Models are Mint's animated GLBs supplied by the owner (copied

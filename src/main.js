@@ -132,6 +132,9 @@ const weatherCostEl = document.getElementById('weather-cost');
 const wildMenuEl = document.getElementById('wild-menu');
 const wildPickBtn = document.getElementById('wild-pick');
 const wildCostEl = document.getElementById('wild-cost');
+const avatarHpEl = document.getElementById('avatar-hp');
+const avatarHpFillEl = document.getElementById('avatar-hp-fill');
+const avatarHpNumEl = document.getElementById('avatar-hp-num');
 const faithBoxEl = document.getElementById('faith-card');
 const faithPanelEl = document.getElementById('faith-panel');
 const faithCloseEl = document.getElementById('faith-close');
@@ -254,7 +257,7 @@ async function boot() {
 
   /** A pet whose owner never built it a home has just slipped away into the wilds. */
   function onPetLeft(info) {
-    if (selected && selected.isAnimal && !cattle.goats.includes(selected)) deselect();
+    if (selected && selected.isAnimal && !cattle.goats.includes(selected) && !wilds.wilds.includes(selected)) deselect();
     flashPreach(`${info.name} has wandered off into the wilds — no one built them a home in time`, true);
     updatePowersHud();
   }
@@ -359,6 +362,140 @@ async function boot() {
   const avatar = await loadAvatar({ world, scene, camera, dom: stage, idolField: idol.collision, others: () => [follower, ...npcs.blockers, ...cattle.blockerList, ...wilds.blockerList] });
   follower.setBlockers([avatar.blocker, ...npcs.blockers]);
   avatar.group.visible = !WANT_CUTSCENE;
+
+  // ---- the pilgrim's sword, hit points, defeat and summoning ----
+  const AVATAR_SUMMON_COST = 30;   // Faith Points to summon the pilgrim at once
+  const AVATAR_FREE_AFTER = 480;   // one full game day (480 s) before the summon is free
+  let avatarFreeAt = 0;            // sim.time when the free summon becomes available
+  const avatarHudCache = { pct: -1, modeLabel: '', modeTitle: '', hpShown: null };
+  const fmtClock = (sec) => {
+    const t = Math.max(0, Math.ceil(sec));
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  };
+  window.addEventListener('avatar-down', () => {
+    if (mode === 'avatar') setMode('god', { flash: false });
+    avatarFreeAt = sim.time + AVATAR_FREE_AFTER;
+    flashPreach(`The pilgrim has fallen! Summon them again for ${AVATAR_SUMMON_COST} Faith Points — or wait a day for free`, true);
+    updatePowersHud();
+  });
+  /** Summon the fallen pilgrim: costs Faith Points, or free once the day cooldown is up. */
+  function summonAvatar() {
+    if (!avatar.downed) return false;
+    const free = sim.time >= avatarFreeAt;
+    if (!free && faith.state.points < AVATAR_SUMMON_COST) {
+      flashPreach(`The pilgrim can be summoned for ${AVATAR_SUMMON_COST} Faith Points — or returns free in ${fmtClock(avatarFreeAt - sim.time)} (you have ${Math.floor(faith.state.points)})`, true);
+      return false;
+    }
+    if (!free) {
+      faith.state.points = Math.max(0, faith.state.points - AVATAR_SUMMON_COST);
+      faith.state.lastSpend = 0.9;
+      flashPreach(`Pilgrim summoned for ${AVATAR_SUMMON_COST} Faith Points`, false);
+    } else {
+      flashPreach('The pilgrim returns, rested and whole', false);
+    }
+    avatarFreeAt = 0;
+    avatar.summon(2.25, 8.7, Math.atan2(-2.25, -8.7));
+    if (faith.isUnlocked('wild')) avatar.setSword(true);
+    setMode('avatar', { flash: false });
+    updatePowersHud();
+    return true;
+  }
+
+  // Left-click in avatar mode swings the sword (once Tier VI / Wild Animals is unlocked).
+  let lastNoSwordMsg = 0;
+  stage.addEventListener('pointerdown', (e) => {
+    if (mode !== 'avatar' || sim.cutsceneActive || !hud.classList.contains('visible')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target !== renderer.domElement) return; // clicks on HUD buttons/dropdowns are not swings
+    if (avatar.downed) return;
+    if (!faith.isUnlocked('wild')) {
+      const now = performance.now();
+      if (now - lastNoSwordMsg > 2500) {
+        lastNoSwordMsg = now;
+        flashPreach('The pilgrim has no sword yet — Wild Animals (Tier VI, Faith 125) unlocks it', true);
+      }
+      return;
+    }
+    avatar.tryAttack();
+  });
+  window.addEventListener('avatar-swing', (e) => {
+    if (mode !== 'avatar' || !e.detail) return;
+    handleSwordSwing(e.detail);
+  });
+
+  /** One sword swing hits every creature in the arc ahead: wilds, livestock/pets, villagers & Mira. */
+  function handleSwordSwing({ x, z, yaw }) {
+    const RANGE = 2.35, ARC = 0.5; // cos(60°): a 120° arc in front
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const inArc = (tx, tz, rad = 0.3) => {
+      const dx = tx - x, dz = tz - z;
+      const d = Math.hypot(dx, dz);
+      if (d > RANGE + rad * 0.75) return false;
+      if (d < 1e-4) return true;
+      return (dx * fx + dz * fz) / d >= ARC;
+    };
+    const now = performance.now();
+    let hitAny = false;
+    // --- wild animals ---
+    const wEnv = { avatar: mode === 'avatar' && !avatar.downed ? avatar : null, villageCenter: { x: VILLAGE.green.x, z: VILLAGE.green.z } };
+    for (const g of wilds.wilds.slice()) {
+      if (g.state === 'arrive' || g.state === 'dying') continue;
+      if (!inArc(g.pos.x, g.pos.z, g.r)) continue;
+      const res = wilds.hurtBySword(g, 20, x, z, wEnv);
+      if (!res.hit) continue;
+      hitAny = true;
+      if (res.killed) {
+        const witnessed = npcs.rewardSlay(g.pos.x, g.pos.z, 12, 8) + (follower.isFollower && !follower.isDead && Math.hypot(follower.pos.x - g.pos.x, follower.pos.z - g.pos.z) <= 12 ? 1 : 0);
+        if (follower.isFollower && !follower.isDead && Math.hypot(follower.pos.x - g.pos.x, follower.pos.z - g.pos.z) <= 12) follower.debug.devotion = clamp(follower.devotion + 0.03, 0, 1);
+        flashPreach(`You slay the ${g.cfg.noun}!${witnessed ? ' The villagers who saw it will remember — their trust in you rises.' : ''}`, false);
+      } else if (res.fled) {
+        flashPreach(`The ${g.cfg.noun} is badly wounded and bolts for the wilds — it will recover and come back`, false);
+      } else if (g.enraged) {
+        flashPreach(`You strike the ${g.cfg.noun} (${res.hp}/${res.maxHp} HP) — it will fight to its last breath!`, false);
+      } else {
+        flashPreach(`You strike the ${g.cfg.noun} (${res.hp}/${res.maxHp} HP)`, false);
+      }
+    }
+    // --- livestock & pets ---
+    for (const g of cattle.goats.slice()) {
+      if (g.sleeping || g.held || g.falling || g.state === 'arrive') continue;
+      if (!g.root || g.root.visible === false) continue;
+      if (!inArc(g.pos.x, g.pos.z, g.r)) continue;
+      const res = cattle.hurtByWild(g, x, z);
+      if (!res || !res.hit) continue;
+      hitAny = true;
+      if (selected && selected.isAnimal && !cattle.goats.includes(selected) && !wilds.wilds.includes(selected)) deselect();
+      const nm = res.info.ownerName ? res.info.name : `the ${res.info.name}`;
+      if (res.killed) flashPreach(`Your sword cuts down ${nm}!`, false);
+      else flashPreach(`You wound ${nm} — it bolts away in terror`, false);
+    }
+    // --- villagers & Mira ---
+    for (const p of [follower, ...npcs.npcs]) {
+      if (!p || p.isDead || !p.pos || !p.group || p.group.visible === false) continue;
+      const S = p.debug || {};
+      if (S.held || S.falling || S.wading || S.script) continue;
+      if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) continue;
+      if (!inArc(p.pos.x, p.pos.z, 0.3)) continue;
+      const res = p.hitBySword ? p.hitBySword(x, z) : null;
+      if (!res || !res.hit) continue;
+      hitAny = true;
+      if (res.killed) {
+        if (selected === p) deselect();
+        const nm = p === follower ? 'Mira' : p.name;
+        flashPreach(`You have slain ${nm}!${p === follower ? ' The first follower is gone.' : ` ${nm} will not be getting up again.`}`, true);
+        updatePowersHud();
+      } else if (p === follower) {
+        flashPreach('You strike Mira — she reels back, her devotion shaken, and flees', true);
+      } else {
+        flashPreach(`You strike ${p.name} — trust shaken, they reel back and flee`, true);
+      }
+    }
+    if (hitAny && powersEl) {
+      powersEl.classList.remove('spent'); void powersEl.offsetWidth; powersEl.classList.add('spent');
+      setTimeout(() => powersEl.classList.remove('spent'), 450);
+    }
+    return hitAny;
+  }
 
   // ---------------- weather, faith & the clock ----------------
   const weather = createWeather();
@@ -1344,7 +1481,7 @@ async function boot() {
   function favouriteList() {
     const list = [];
     if (follower && follower.isFollower && follower.favourite) list.push(follower);
-    for (const n of npcs.npcs) if (n.favourite) list.push(n);
+    for (const n of npcs.npcs) if (!n.isDead && n.favourite) list.push(n);
     for (const g of cattle.goats) if (g.favourite) list.push(g);
     for (const g of wilds.wilds) if (g.favourite) list.push(g);
     return list;
@@ -1477,7 +1614,7 @@ async function boot() {
     // a person first
     let bestP = null, bd = 2.7;
     for (const p of [follower, ...npcs.npcs]) {
-      if (!p || !p.group || p.group.visible === false || p.held || p.falling) continue;
+      if (!p || p.isDead || !p.group || p.group.visible === false || p.held || p.falling) continue;
       const d = Math.hypot(p.pos.x - ax, p.pos.z - az);
       if (d < bd) { bd = d; bestP = p; }
     }
@@ -1598,6 +1735,40 @@ async function boot() {
   function updatePowersHud() {
     if (NO_HUD || !powersEl) return;
     const st = faith.state;
+    // ---- avatar health bar, summon button label & sword unlock ----
+    avatar.setSword(faith.isUnlocked('wild'));
+    const onFoot = mode === 'avatar' && !avatar.downed;
+    if (avatarHpEl) {
+      avatarHpEl.hidden = !onFoot;
+      if (onFoot) {
+        const pct = Math.round(clamp(avatar.hp / avatar.maxHp, 0, 1) * 100);
+        if (avatarHudCache.pct !== pct) {
+          avatarHudCache.pct = pct;
+          if (avatarHpFillEl) { avatarHpFillEl.style.width = pct + '%'; avatarHpFillEl.classList.toggle('low', pct <= 30); }
+        }
+        const hpTxt = `${Math.ceil(avatar.hp)} / ${avatar.maxHp}`;
+        if (avatarHudCache.hpShown !== hpTxt) { avatarHudCache.hpShown = hpTxt; if (avatarHpNumEl) avatarHpNumEl.textContent = hpTxt; }
+      }
+    }
+    if (modeBtn) {
+      if (avatar.downed) {
+        const free = sim.time >= avatarFreeAt;
+        const can = free || st.points >= AVATAR_SUMMON_COST;
+        const rem = Math.max(0, avatarFreeAt - sim.time);
+        const label = free ? 'Summon pilgrim · free'
+          : can ? `Summon pilgrim · ${AVATAR_SUMMON_COST} FP`
+          : `Pilgrim returns in ${fmtClock(rem)}`;
+        const title = free ? 'The pilgrim can be summoned for free — click or press Tab'
+          : `Summon the pilgrim for ${AVATAR_SUMMON_COST} Faith Points (or free in ${fmtClock(rem)})`;
+        if (avatarHudCache.modeLabel !== label) { avatarHudCache.modeLabel = label; if (modeLabel) modeLabel.textContent = label; }
+        if (avatarHudCache.modeTitle !== title) { avatarHudCache.modeTitle = title; modeBtn.title = title; }
+        modeBtn.classList.add('downed');
+        modeBtn.classList.toggle('poor', !can);
+      } else if (modeBtn.classList.contains('downed')) {
+        modeBtn.classList.remove('downed', 'poor');
+        avatarHudCache.modeLabel = ''; avatarHudCache.modeTitle = '';
+      }
+    }
     if (st.tier !== powerCache.tier) {
       powerCache.tier = st.tier;
       if (faithCardEl) faithCardEl.textContent = tierNameFor(st.tier);
@@ -1748,7 +1919,7 @@ async function boot() {
     }
     if (faith.state.tier < 2) return 'They are safe under their roof. Their devotion — and your Faith — grows with every kindness.';
     // the village west of the clearing
-    const total = npcs.npcs.length;
+    const total = npcs.npcs.filter((n) => !n.isDead).length;
     const nf = npcs.nonFollowerCount();
     if (total > 0) {
       if (nf === total) {
@@ -1793,7 +1964,7 @@ async function boot() {
   let hintTimer = 0;
   const HINTS = {
     god: 'WASD roam · drag pan · right-drag orbit · click a follower · drag to lift · ‹ › switch · F locate',
-    avatar: 'WASD to walk · Shift to run · Q shift-lock (mouse look) · Space to leap · E greet / pet · right-drag to look',
+    avatar: 'WASD to walk · Shift to run · Q shift-lock · LMB sword · Space to leap · E greet / pet · right-drag to look',
   };
   window.addEventListener('avatar-shiftlock', (e) => {
     const on = !!(e.detail && e.detail.on);
@@ -1809,6 +1980,7 @@ async function boot() {
   function setMode(next, { silent = false, flash = true } = {}) {
     if (sim.cutsceneActive) return;
     next = next === 'avatar' ? 'avatar' : 'god';
+    if (next === 'avatar' && avatar.downed) { summonAvatar(); return; }
     if (next === mode) return;
     mode = next;
     const onFoot = mode === 'avatar';
@@ -2246,7 +2418,7 @@ async function boot() {
       const g = wilds.wilds.find((x) => x.name === id.slice(5));
       return g ? selectAgent(g) : false;
     }
-    const n = npcs.npcs.find((x) => x.id === id);
+    const n = npcs.npcs.find((x) => x.id === id && !x.isDead);
     return n ? selectAgent(n) : false;
   }
   if (inspClose) inspClose.addEventListener('click', () => { deselect(); inspClose.blur(); });
@@ -2420,7 +2592,7 @@ async function boot() {
   const grab = createGrab({
     camera, dom: stage,
     // villagers & Mira can be lifted — and so can pets (dog / cat / duck)
-    getTargets: () => [follower, ...npcs.npcs, ...cattle.goats.filter((g) => g.cfg.pet)],
+    getTargets: () => [...(follower.isDead ? [] : [follower]), ...npcs.npcs.filter((n) => !n.isDead), ...cattle.goats.filter((g) => g.cfg.pet)],
     enabled: () => mode === 'god' && !sim.cutsceneActive && !sim.hold && !placing && veil.classList.contains('hidden'),
     resolve: resolveDrop,
     onHover: (t) => { ringState.hover = t || null; updateLiftRing(); },
@@ -2515,6 +2687,19 @@ async function boot() {
     if (!target || !target.ref) return;
     const cfg = wild.cfg;
     const now = performance.now();
+    if (target.kind === 'avatar') {
+      if (mode !== 'avatar') return; // a statue in god mode cannot be hurt
+      const res = target.ref.hurt(cfg.damage);
+      if (res && !res.ignored) {
+        if (res.downed) {
+          if (now - lastWildMsgAt > 800) { lastWildMsgAt = now; flashPreach(`A ${cfg.noun} strikes you down!`, true); }
+        } else if (now - lastWildMsgAt > 1200) {
+          lastWildMsgAt = now;
+          flashPreach(`A ${cfg.noun} hits you for ${res.dmg} — ${Math.ceil(res.hp)} HP left`, true);
+        }
+      }
+      return;
+    }
     if (target.kind === 'person') {
       const p = target.ref;
       const res = p.hitByWild ? p.hitByWild(wild) : { ok: false };
@@ -2584,12 +2769,17 @@ async function boot() {
     for (const b of npcs.blockers) avoid.push({ x: b.x, z: b.z, r: 0.26, person: true });
     for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
     cattle.update(dt, sim.time, avoid, { night: daytime.night, rain: wx.rain, storm: wx.storm });
-    wilds.update(dt, sim.time, { people: [follower, ...npcs.npcs], cattle, onStrike: onWildStrike });
+    wilds.update(dt, sim.time, {
+      people: [follower, ...npcs.npcs], cattle, onStrike: onWildStrike,
+      avatar: (mode === 'avatar' && !avatar.downed && avatar.hp > 0) ? avatar : null,
+      villageCenter: { x: VILLAGE.green.x, z: VILLAGE.green.z },
+    });
     if (selected && selected.isWild && !wilds.wilds.includes(selected)) deselect();
 
     // ---- faith: from the follower's devotion → tiers (permanent unlocks) → faith points ----
     const newly = faith.update(believers(), dt);
     if (newly.length) announcePendingTiers();
+    avatar.setSword(faith.isUnlocked('wild'));
 
     applyTime(wx);
 
@@ -2836,7 +3026,8 @@ async function boot() {
       tod: sim.tod,
       weather: { weather: weather.state.weather, timeLeft: weather.state.timeLeft },
       faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
-      follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower, favourite: follower.favourite, reputation: follower.reputation },
+      avatar: { hp: Math.round(avatar.hp), downed: avatar.downed, freeAt: avatar.downed ? avatarFreeAt : null },
+      follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower, favourite: follower.favourite, reputation: follower.reputation, hp: Math.round(follower.hp), dead: follower.isDead },
       homestead: { delivered: homestead.delivered, built: homestead.built },
       goats: cattle.snapshot(),
       logs: homestead.snapshotLogs(),
@@ -2868,6 +3059,12 @@ async function boot() {
     weather.restore(s.weather || {});
     homestead.restore({ ...(s.homestead || {}), logs: s.logs || [] });
     faith.restore(s.faith);
+    // avatar vitals, defeat & free-summon timer
+    const avSaved = s.avatar || {};
+    avatar.restoreVitals({ hp: avSaved.hp, downed: !!avSaved.downed });
+    avatarFreeAt = avSaved.downed ? (Number.isFinite(Number(avSaved.freeAt)) ? Number(avSaved.freeAt) : sim.time + AVATAR_FREE_AFTER) : 0;
+    if (avSaved.downed && mode === 'avatar') setMode('god', { silent: true, flash: false });
+    avatar.setSword(faith.isUnlocked('wild'));
     animalMenuOpen = false;
     weatherMenuOpen = false;
     selectedAnimal = (s.animal && ANIMALS[s.animal]) ? s.animal : 'goat';
@@ -2937,6 +3134,8 @@ async function boot() {
     paused = false;
     if (pauseScreenEl) { pauseScreenEl.hidden = true; pauseScreenEl.classList.remove('on'); }
     activeSlot = slot; playerName = cleanName(name) || 'Keeper';
+    avatarFreeAt = 0;
+    if (avatar.downed || avatar.hp < avatar.maxHp) avatar.restoreVitals({ hp: avatar.maxHp, downed: false });
     sound.start();
     if (canStore) setActiveSlot(slot);
     veil.classList.add('hidden');
@@ -3176,6 +3375,9 @@ async function boot() {
     chooseWild,
     get selectedWild() { return selectedWild; },
     setWild(k) { return chooseWild(k, { autoStart: false }); },
+    summonAvatar,
+    get avatarDowned() { return avatar.downed; },
+    get avatarFreeAt() { return avatarFreeAt; },
     toggleFaithPanel,
     setFaithPanel,
     get faithPanelOpen() { return faithPanelOpen; },

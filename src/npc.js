@@ -311,6 +311,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       tenant: !!extra.tenant, preset: extra.preset === undefined ? null : extra.preset, hutId: hut.id,
       // wild animals: when struck, stagger from the blow and bolt away for a while
       fleeT: 0, fleeFrom: null,
+      // sword wounds: villagers can be cut down (3 sword blows); they recover slowly out of danger
+      hp: 60, maxHp: 60, hpT: 0, dead: false,
     };
     S.nav = nav; S.hut = hut;
 
@@ -392,6 +394,17 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       S.thinkT = delay;
       S.act = null;
       anim.play('Idle', { fade: 0.28 });
+    }
+
+    /** Slain by the sword: drop everything, play the death clip and lie where they fell. */
+    function die() {
+      cancelTask();
+      S.dead = true; S.hp = 0; S.isFollower = false; S.fleeT = 0;
+      S.aweT = 0; S.aweLook = null; S.aweBy = null;
+      S.state = 'act'; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
+      anim.play('Death_A', { fade: 0.12, loop: false, clampEnd: true, restart: true, timeScale: 1.05 });
+      nameTag.visible = false; mark.visible = false; favStar.visible = false; carryMesh.visible = false;
+      emit('died', { npc: api.npc, name: S.name });
     }
 
     function planPath(env) {
@@ -504,6 +517,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         if (n.id !== 'orrin' && n.id !== 'mara') continue;
         if (n === api.npc) continue;
         const W = n.debug;
+        if (W.dead) continue;                                // slain
         if (W.held || W.falling || W.wading) continue;      // carried off in the god's hand
         if (n.group && n.group.visible === false) continue; // indoors asleep — cannot see
         if (Math.hypot(n.pos.x - pos.x, n.pos.z - pos.z) < reach) return n;
@@ -1530,6 +1544,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     // ---------------- frame ----------------
     function update(dt, time, env) {
       if (!(dt > 0)) dt = 0.0001;
+      if (S.dead) { anim.update(dt); return; }
       S.env = env;
       const wx = env.wx;
       drawNameTag();
@@ -1551,6 +1566,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       S.sinceIdolPray += dt;
       S.preachCooldown = Math.max(0, S.preachCooldown - dt);
       if (S.fleeT > 0) S.fleeT = Math.max(0, S.fleeT - dt);
+      S.hpT = (S.hpT || 0) + dt;
+      if (S.hpT > 6 && S.hp < S.maxHp) S.hp = Math.min(S.maxHp, S.hp + 4 * dt);
       S.emitT = Math.max(0, S.emitT - dt);
       if (S.house && S.house.wait > 0) S.house.wait = Math.max(0, S.house.wait - dt);
       // the town slowly forgets: suspicion & a grudge against your faith fade over days
@@ -1945,14 +1962,16 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       get falling() { return S.falling; },
       get wading() { return !!S.wading; },
       get debug() { return S; },
+      get isDead() { return !!S.dead; },
+      get hp() { return S.hp === undefined ? 60 : S.hp; },
       get animName() { return anim.currentName; },
       get taskType() { return S.task ? S.task.type : null; },
       update,
       // ---- the god's hand interface (any villager can be lifted, not only followers) ----
       canGrab() {
         // Any villager on screen can be clicked and lifted (even one still kneeling in
-        // conversion). Only un-pickable states: already in hand, mid-drop, cutscene-scripted.
-        if (S.held || S.falling || S.script) return false;
+        // conversion). Only un-pickable states: already in hand, mid-drop, cutscene-scripted, dead.
+        if (S.dead || S.held || S.falling || S.script) return false;
         return true;
       },
       grabCenter(out = new THREE.Vector3()) { return out.set(pos.x, pos.y + 0.72, pos.z); },
@@ -1984,6 +2003,27 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           S.aweT = 0;
           anim.play('Cheer', { fade: 0.2, loop: false, clampEnd: true, restart: true });
         }
+      },
+      /** Cut by the pilgrim's sword: 20 damage; struck villagers lose trust and flee, 3 blows kill. */
+      hitBySword(ax, az) {
+        if (S.dead || S.held || S.falling || S.wading || S.script) return { hit: false, killed: false };
+        if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) return { hit: false, killed: false };
+        S.hp = Math.max(0, (S.hp === undefined ? 60 : S.hp) - 20);
+        S.hpT = 0;
+        if (S.hp <= 0) { die(); return { hit: true, killed: true }; }
+        if (S.isFollower) addDevotion(-0.1, 'sword');
+        else { S.trust = clamp(S.trust - 8, 0, TRUST_MAX); S.lastGain = 'sword'; checkStance(); }
+        bumpReputation(-0.03, 'sword');
+        cancelTask();
+        S.aweT = 0; S.aweBy = null; S.aweLook = null;
+        S.fleeT = 10 + Math.random() * 3;
+        S.fleeFrom = { x: ax, z: az };
+        const dx = ax - pos.x, dz = az - pos.z;
+        if (dx || dz) S.targetYaw = Math.atan2(-dx, -dz);
+        S.state = 'act';
+        S.act = { type: 'hit', t: 0, dur: 1.05, clip: 'Hit_A' };
+        anim.play('Hit_A', { fade: 0.1, loop: false, clampEnd: true, restart: true });
+        return { hit: true, killed: false };
       },
       /** Struck by a wild animal: drop everything, reel from the blow, then bolt away. */
       hitByWild(beast) {
@@ -2042,6 +2082,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           hutId: hut.id, tenant: !!S.tenant, preset: S.preset,
           house: S.house ? { plotId: S.house.plotId, session: S.house.session, wait: S.house.wait || 0 } : null,
           hasRod: !!S.hasRod, fishIn: Math.max(0, Number(S.fishIn) || 0), rodWished: !!S.rodWished, fishFirst: !!S.fishFirst,
+          hp: Math.round(S.hp === undefined ? 60 : S.hp), dead: !!S.dead,
         };
       },
       /** Load a saved villager: clears any errand and puts them back on their feet. */
@@ -2102,6 +2143,20 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.wantConvert = !S.isFollower && S.trust >= TRUST_CONVERT;
         S.autoPreachIn = 26 + Math.random() * 22;
         S.visitIn = 18 + index * 9;
+        S.hp = clamp(Number.isFinite(Number(d.hp)) ? Number(d.hp) : 60, 0, 60);
+        S.hpT = 99;
+        S.dead = !!d.dead;
+        S.fleeT = 0; S.fleeFrom = null;
+        if (S.dead) {
+          S.hp = 0; S.isFollower = false; S.act = { type: 'dead', t: 0, dur: 9999, clip: 'Death_A' };
+          S.state = 'act';
+          anim.play('Death_A', { fade: 0, loop: false, clampEnd: true, restart: true });
+          mark.visible = false; carryMesh.visible = false; nameTag.visible = false; favStar.visible = false;
+          g.visible = true;
+          blocker.x = x; blocker.z = z;
+          S.activity = 'slain';
+          return;
+        }
         mark.visible = S.isFollower;
         carryMesh.visible = false;
         g.visible = true;
@@ -2197,7 +2252,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       // the cottage's plot was staked out for a named newcomer: they are first in line to rent it
       const plotId = h.plotId || (h.id.startsWith('hut-plot') ? h.id.slice(4) : null);
       const plot = plotId && village.plots ? village.plots.find((p) => p.id === plotId) : null;
-      const isFree = (i) => i >= 0 && !npcs.some((n) => n.debug.preset === i);
+      const isFree = (i) => i >= 0 && !npcs.some((n) => n.debug.preset === i && !n.debug.dead);
       let preset = plot && plot.reservedName ? NEWCOMERS.findIndex((p, i) => p.name === plot.reservedName && isFree(i)) : -1;
       if (preset < 0) preset = NEWCOMERS.findIndex((p, i) => isFree(i));
       if (preset < 0) continue;
@@ -2214,7 +2269,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         h.rentDay = day;
         const landlord = npcs.find((n) => n.id === h.landlordId);
         const tenant = npcs.find((n) => n.id === h.tenantId);
-        if (landlord && tenant && tenant.debug.coins > 0) {
+        if (landlord && tenant && !landlord.debug.dead && !tenant.debug.dead && tenant.debug.coins > 0) {
           const paid = Math.min(RENT_PER_DAY, tenant.debug.coins);
           tenant.debug.coins -= paid;
           landlord.debug.coins += paid;
@@ -2226,7 +2281,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
   /** A household short of logs borrows from a neighbour's pile (keeping them at least one). */
   function borrowWoodFor(borrower, need, env) {
     if (need <= 0 || !village) return 0;
-    const lenders = npcs.filter((n) => n !== borrower && n.keeper)
+    const lenders = npcs.filter((n) => n !== borrower && !n.debug.dead && n.keeper)
       .map((n) => ({ n, spare: npcWood(n) - 1 }))
       .filter((o) => o.spare > 0).sort((a, b) => b.spare - a.spare);
     let got = 0;
@@ -2270,18 +2325,32 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     for (const n of npcs) {
       if (n === self) continue;
       const S = n.debug;
-      if (S.banned || S.held || S.falling || (S.act && (S.act.type === 'sleep' || S.act.type === 'convert'))) continue;
+      if (S.dead || S.banned || S.held || S.falling || (S.act && (S.act.type === 'sleep' || S.act.type === 'convert'))) continue;
       const d = Math.hypot(n.pos.x - self.pos.x, n.pos.z - self.pos.z);
       if (d < bd) { bd = d; best = n; }
     }
     return best;
   }
 
+  /** The pilgrim slew a wild beast nearby: witness villagers warm to the god. Returns how many. */
+  function rewardSlay(x, z, radius = 12, amount = 8) {
+    let n = 0;
+    for (const npc of npcs) {
+      const S = npc.debug;
+      if (S.dead || S.banned || S.held || S.falling || S.wading || S.script) continue;
+      if (Math.hypot(npc.pos.x - x, npc.pos.z - z) > radius) continue;
+      if (S.isFollower) S.devotion = clamp(S.devotion + 0.03, 0, 1);
+      else { S.trust = clamp(S.trust + amount, 0, TRUST_MAX); checkTrustReady(npc); }
+      n++;
+    }
+    return n;
+  }
+
   // ---------------- manager-wide operations ----------------
   /** Could this villager stop and listen to a sermon right now? (awake, out and about, free) */
   function listenerReady(n) {
     const S = n.debug;
-    if (!S || S.banned || S.held || S.falling || S.wading || S.script) return false;
+    if (!S || S.dead || S.banned || S.held || S.falling || S.wading || S.script) return false;
     if (!n.group || n.group.visible === false) return false;          // asleep / sheltering indoors
     if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert' ||
         S.act.type === 'preach' || S.act.type === 'listen' || S.act.type === 'steal')) return false;
@@ -2299,13 +2368,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     }
     return best;
   }
-  function nonFollowerCount() { let c = 0; for (const n of npcs) if (!n.isFollower) c++; return c; }
+  function nonFollowerCount() { let c = 0; for (const n of npcs) if (!n.debug.dead && !n.isFollower) c++; return c; }
 
   /** Nearest village keeper (cottage owner) who can take in a newly spawned animal. */
   function nearestKeeper(x, z, maxDist = 80) {
     let best = null, bd = maxDist;
     for (const n of npcs) {
-      if (n.keeper === false || n.debug.banned) continue;
+      if (n.debug.dead || n.keeper === false || n.debug.banned) continue;
       const d = Math.hypot(n.pos.x - x, n.pos.z - z);
       if (d < bd) { bd = d; best = n; }
     }
@@ -2321,7 +2390,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     for (const n of npcs) {
       if (n === preacher) continue;
       const S = n.debug;
-      if (S.banned || S.held || S.falling || S.wading) continue;
+      if (S.dead || S.banned || S.held || S.falling || S.wading) continue;
       if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter' || S.act.type === 'convert')) continue;
       if (Math.hypot(n.pos.x - x, n.pos.z - z) > radius) continue;
       if (n.isFollower) {
@@ -2349,7 +2418,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     for (const n of npcs) {
       const S = n.debug;
       if (n === except) continue;
-      if (S.banned || S.held || S.falling) continue;
+      if (S.dead || S.banned || S.held || S.falling) continue;
       if (Math.hypot(n.pos.x - x, n.pos.z - z) > radius) continue;
       if (n.praying) continue;
       if (n.isFollower) {
@@ -2372,7 +2441,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     const trustBase = TRUST_MIRACLE[key] || 2.2;
     for (const n of npcs) {
       const S = n.debug;
-      if (S.banned) continue;
+      if (S.dead || S.banned) continue;
       if (n.isFollower) {
         let gain = base * 0.45;
         if (S.act && (S.act.type === 'sleep' || S.act.type === 'shelter')) gain *= 0.5;
@@ -2408,7 +2477,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
   function onWeather(key, isNight = false) {
     let granted = 0;
     for (const n of npcs) {
-      if (n.isFollower || n.debug.banned) continue;
+      if (n.debug.dead || n.isFollower || n.debug.banned) continue;
       if (n.onWeather && n.onWeather(key, isNight)) granted++;
     }
     return granted;
@@ -2427,6 +2496,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     for (const n of npcs) {
       if (n.id !== 'orrin' && n.id !== 'mara') continue;
       const S = n.debug;
+      if (S.dead) continue; // slain
       if (S.held || S.falling) continue; // carried away in the god's hand
       if (n.group && n.group.visible === false) continue; // asleep indoors
       if (Math.hypot(n.pos.x - SHOP.x, n.pos.z - SHOP.z) < watchR) watchers.push(n.name);
@@ -2471,7 +2541,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     },
     getVigilance() { return townVigilance; },
     setVigilance(v) { townVigilance = clamp(Number(v) || 0, 0, 1); },
-    onMiracle, onWeather, hearSermon, witnessPrayer, nudgePreach, canStealNow,
+    onMiracle, onWeather, hearSermon, witnessPrayer, nudgePreach, canStealNow, rewardSlay,
     nearestNonFollower, nonFollowerCount, nearestKeeper, setVisible,
     restoreAll(list = []) {
       if (!Array.isArray(list)) return;
@@ -2490,8 +2560,8 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     set(fn) { onEvent = fn; },
     get() { return onEvent; },
   });
-  Object.defineProperty(api, 'believers', { get() { return npcs.filter((n) => n.isFollower); } });
-  Object.defineProperty(api, 'nonFollowers', { get() { return npcs.filter((n) => !n.isFollower); } });
+  Object.defineProperty(api, 'believers', { get() { return npcs.filter((n) => !n.debug.dead && n.isFollower); } });
+  Object.defineProperty(api, 'nonFollowers', { get() { return npcs.filter((n) => !n.debug.dead && !n.isFollower); } });
   Object.defineProperty(api, 'loans', { get() { return ledger.map((l) => ({ ...l })); } });
   return api;
 }
