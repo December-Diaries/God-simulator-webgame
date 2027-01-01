@@ -167,9 +167,10 @@ follows the cursor) and **right-drag orbits** the camera around it (middle-drag 
 both were the other way round before. Pressing on a follower still lifts them instead of
 panning, and while placing Spawn Resources/Animals a left-click drops them at the cursor.
 
-**Notices (bottom-left, important only):** nothing is shown in the middle of the screen.
-A reserved notice board sits bottom-left (kept clear of the follower inspector on the
-right and of the bottom bar): the current soft nudge in italics, and beneath it up to three
+**Notices (bottom-right, important only):** nothing is shown in the middle of the screen.
+A reserved notice board sits **bottom-right** above the bottom bar (and slides left of the
+follower inspector whenever the inspector is open, so the cards never overlap): the
+current soft nudge in italics, and beneath it up to three
 milestone cards that fade on their own (~5 s) — **Faith tier unlocks**, **a villager
 joining the faith**, and **a newcomer arriving to rent a new cottage**. The inspector is
 capped in height and scrolls internally so it never runs into the bottom bar. Everything

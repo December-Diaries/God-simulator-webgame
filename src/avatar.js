@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Anim, STRIP } from './villagers.js';
-import { clamp, damp, dampAngle } from './util.js';
+import { clamp, damp, dampAngle, TAU } from './util.js';
 
 const MODEL_URL = './models/villagers/Knight.glb';
 
@@ -93,12 +93,30 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   });
   for (const o of toRemove) o.removeFromParent();
   for (const o of swordNodes) o.visible = false;
+  const fadeMats = [...matCache.values()];
 
   const group = new THREE.Group();
   group.name = 'Avatar';
   group.add(root);
   scene.add(group);
   const pos = group.position;
+
+  // ---- spawn / disappear look: two soft golden rings on the ground + material fade ----
+  const fxMatA = new THREE.MeshBasicMaterial({ color: '#ffe2a0', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, fog: false });
+  const fxMatB = new THREE.MeshBasicMaterial({ color: '#ffd07a', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, toneMapped: false, fog: false });
+  const fxRingA = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.6, 36), fxMatA);
+  const fxRingB = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.29, 32), fxMatB);
+  for (const r of [fxRingA, fxRingB]) { r.rotation.x = -Math.PI / 2; r.visible = false; r.renderOrder = 4; scene.add(r); }
+  function setSpawnFx(show, x = 0, z = 0, gy = 0, scale = 1, opacity = 0) {
+    fxRingA.visible = fxRingB.visible = !!show;
+    if (!show) return;
+    fxRingA.position.set(x, gy + 0.06, z); fxRingA.scale.setScalar(scale); fxMatA.opacity = clamp(opacity, 0, 1);
+    fxRingB.position.set(x, gy + 0.065, z); fxRingB.scale.setScalar(scale * 0.72); fxMatB.opacity = clamp(opacity * 0.7, 0, 1);
+  }
+  function setAvatarOpacity(o) {
+    const transparent = o < 0.999;
+    for (const m of fadeMats) { m.transparent = transparent; m.opacity = o; }
+  }
 
   const anim = new Anim(new THREE.AnimationMixer(root), gltf.animations);
   // Pointer Lock target: the renderer's canvas (traps the cursor in the middle of the
@@ -137,9 +155,10 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     hasSword: false, wielding: false,
     hp: 100, maxHp: 100, combatT: 99, downed: false,
     attackCd: 0, attackT: 0, swingStruck: false, swingIdx: 0, hitT: 0,
-    // sky descent / ascent animations (no flash: the pilgrim falls from / rises to the sky)
-    descending: false, descT: 0, descGround: 0,
-    ascending: false, ascT: 0, ascBase: 0, ascGround: 0, ascCam: null,
+    // spawn / disappear animations (no flash, no flying: the pilgrim materialises in place
+    // and vanishes in place with a spin, scale pop/shrink, fade and golden ground rings)
+    spawning: false, spawnT: 0, spawnGround: 0,
+    disappear: false, disappearT: 0,
     dyingT: 0,
   };
   state.feetY = terrainAt(START.x, START.z);
@@ -184,7 +203,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
   /** A left-click sword swing: plays a 1H slash and fires 'avatar-swing' at the hit moment. */
   function tryAttack() {
-    if (!state.active || state.downed || state.descending || !state.hasSword || !state.wielding || state.attackCd > 0) return false;
+    if (!state.active || state.downed || state.spawning || state.disappear || !state.hasSword || !state.wielding || state.attackCd > 0) return false;
     state.attackCd = 0.55;
     state.attackT = 0.45;
     state.swingStruck = false;
@@ -195,7 +214,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
   /** A wild animal's blow lands on the pilgrim (only while actively controlled). */
   function hurt(dmg) {
-    if (!state.active || state.downed || state.descending) return { hp: state.hp, downed: state.downed, ignored: true };
+    if (!state.active || state.downed || state.spawning || state.disappear) return { hp: state.hp, downed: state.downed, ignored: true };
     const d = Math.max(0, Number(dmg) || 0);
     if (!d) return { hp: state.hp, downed: false };
     state.hp = Math.max(0, state.hp - d);
@@ -219,8 +238,9 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     try { window.dispatchEvent(new CustomEvent('avatar-down')); } catch (err) { /* ignore */ }
   }
   /**
-   * Drop the pilgrim from the sky at (x, z) with a fall animation. Used for every avatar
-   * spawn / summon; HP is restored if the pilgrim had fallen.
+   * Spawn the pilgrim in place at (x, z) with a short materialise animation: they spin and
+   * scale/fade in with a golden ring. (Function name kept for API compatibility — there is
+   * no sky drop any more.)
    */
   function spawnFromSky(x = START.x, z = START.z, yaw = yaw0) {
     state.downed = false;
@@ -229,60 +249,66 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     state.combatT = 99;
     state.attackCd = 0; state.attackT = 0; state.hitT = 0;
     state.shiftLock = false;
-    state.ascending = false; state.ascT = 0; state.ascCam = null;
-    state.descending = true; state.descT = 0;
+    state.disappear = false; state.disappearT = 0;
+    state.spawning = true; state.spawnT = 0;
     state.wielding = false; applySwordVisibility();
     group.visible = true;
     pos.x = x; pos.z = z;
-    state.vy = 0; state.grounded = false;
+    state.vy = 0; state.grounded = true;
     state.feetY = terrainAt(x, z);
-    state.descGround = state.feetY;
-    pos.y = state.descGround + 9.0;
+    state.spawnGround = state.feetY;
+    pos.y = state.feetY;
     state.yaw = state.targetYaw = yaw;
-    group.rotation.set(0, yaw, 0);
+    group.rotation.set(0, yaw + TAU, 0);
+    group.scale.setScalar(0.3);
+    setAvatarOpacity(0.05);
+    setSpawnFx(true, x, z, state.spawnGround, 0.55, 0.85);
     blocker.x = x; blocker.z = z;
     state.speed = 0; state.moving = false; state.running = false;
-    const clip = hasClip('Jump_Idle') ? 'Jump_Idle' : 'Idle';
-    anim.play(clip, { fade: 0.08, loop: true, restart: true });
+    anim.play(hasClip('Spellcast_Raise') ? 'Spellcast_Raise' : 'Idle', { fade: 0.05, loop: true, timeScale: 1.6, restart: true });
     if (state.active) { state.camY = pos.y + CAM.lookH; placeCamera(0, true); }
     try { window.dispatchEvent(new CustomEvent('avatar-summoned', { detail: { hp: state.hp } })); } catch (err) { /* ignore */ }
     return true;
   }
+  // aliases: spawnAt / spawn are the same in-place materialise animation
+  const spawnAt = spawnFromSky;
   function hasClip(name) {
     try { return !!(anim && anim.duration && anim.duration(name) > 0); } catch (err) { return false; }
   }
-  /** Lift off into the sky when leaving avatar mode (hidden once out of sight). */
-  function beginAscend() {
-    if (!group.visible || state.downed || state.ascending) return false;
+  /** Vanish in place: spin/shrink/fade with a golden ring (no flying up). */
+  function beginVanish() {
+    if (!group.visible || state.downed || state.disappear || state.spawning) return false;
     if (state.shiftLock) setShiftLock(false);
-    state.ascending = true; state.ascT = 0;
-    state.ascBase = pos.y; state.ascGround = terrainAt(pos.x, pos.z);
-    // remember the ground-level follow-camera position: the camera stays on the land
-    // and watches the pilgrim rise into the sky until they vanish
-    state.ascCam = camera.position.clone();
+    state.disappear = true; state.disappearT = 0;
     state.speed = 0; state.moving = false; state.running = false;
     state.attackT = 0; state.hitT = 0;
     keys.clear();
-    anim.play(hasClip('Jump_Idle') ? 'Jump_Idle' : 'Idle', { fade: 0.1, loop: true, restart: true });
+    anim.play(hasClip('Spellcast_Raise') ? 'Spellcast_Raise' : 'Idle', { fade: 0.06, loop: true, timeScale: 1.5, restart: true });
     return true;
   }
+  const beginAscend = beginVanish; // compatibility alias
   /** Immediately hide the pilgrim in god view (keeps downed/HP state intact). */
   function despawn() {
-    state.descending = false; state.ascending = false; state.ascT = 0; state.descT = 0; state.ascCam = null;
+    state.spawning = false; state.spawnT = 0;
+    state.disappear = false; state.disappearT = 0;
     state.wielding = false; applySwordVisibility();
+    group.scale.setScalar(1);
+    setAvatarOpacity(1);
+    setSpawnFx(false);
     group.visible = false;
   }
-  /** Backwards-compatible summon helper: full HP, drops from the sky at (x, z). */
+  /** Backwards-compatible summon helper: full HP, materialises at (x, z). */
   function summon(x = START.x, z = START.z, yaw = yaw0) { return spawnFromSky(x, z, yaw); }
   /** Restore saved vitals without summoning effects (loading a valley). */
   function restoreVitals({ hp, downed, wielding } = {}) {
     state.downed = !!downed;
     state.hp = state.downed ? 0 : clamp(Number.isFinite(Number(hp)) ? Number(hp) : state.maxHp, 1, state.maxHp);
     state.combatT = 99; state.attackCd = 0; state.attackT = 0; state.hitT = 0;
-    state.descending = false; state.ascending = false; state.dyingT = 0;
+    state.spawning = false; state.disappear = false; state.dyingT = 0;
     state.wielding = !state.downed && !!wielding && state.hasSword;
     applySwordVisibility();
-    group.visible = false; // god view: the pilgrim is despawned until dropped from the sky
+    group.scale.setScalar(1); setAvatarOpacity(1); setSpawnFx(false);
+    group.visible = false; // god view: the pilgrim is despawned until spawned in
     if (!state.downed) anim.play('Idle', { fade: 0.12, loop: true, restart: true });
   }
 
@@ -599,43 +625,47 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       }
       return;
     }
-    if (state.ascending) {
-      state.ascT += dt;
-      const k = Math.min(1, state.ascT / 0.7);
-      pos.y = state.ascBase + k * k * 9.0;
-      state.yaw += dt * 5.0;
-      group.rotation.set(0, state.yaw, 0);
-      // the follow camera stays on the land and tilts up to watch the pilgrim fly away
-      if (state.ascCam) {
-        camera.position.copy(state.ascCam);
-        camera.lookAt(pos.x, pos.y + 0.65, pos.z);
-      }
+    if (state.spawning) {
+      state.spawnT += dt;
+      const k = Math.min(1, state.spawnT / 0.6);
+      const ease = 1 - Math.pow(1 - k, 3);
+      // pop in with a little overshoot, one full spin and a fade from golden glow
+      const sc = k < 0.72 ? 0.3 + 0.88 * (k / 0.72) : 1.18 - 0.18 * ((k - 0.72) / 0.28);
+      group.scale.setScalar(sc);
+      group.rotation.set(0, state.targetYaw + (1 - ease) * TAU, 0);
+      pos.y = state.spawnGround + (1 - ease) * 0.16;
+      setAvatarOpacity(clamp(0.05 + ease * 1.1, 0, 1));
+      setSpawnFx(true, pos.x, pos.z, state.spawnGround, 0.55 + ease * 1.5, (1 - k) * 0.85);
+      if (state.active) placeCamera(dt, false);
       anim.update(dt);
       if (k >= 1) {
-        state.ascending = false; state.active = false; group.visible = false; state.ascCam = null;
-        try { window.dispatchEvent(new CustomEvent('avatar-gone')); } catch (err) { /* ignore */ }
+        state.spawning = false;
+        group.scale.setScalar(1);
+        group.rotation.set(0, state.targetYaw, 0);
+        pos.y = state.feetY = state.spawnGround;
+        setAvatarOpacity(1);
+        setSpawnFx(false);
+        state.grounded = true; state.vy = 0; state.combatT = 99;
+        anim.play('Idle', { fade: 0.12, loop: true, restart: true });
+        try { window.dispatchEvent(new CustomEvent('avatar-landed')); } catch (err) { /* ignore */ }
+        try { window.dispatchEvent(new CustomEvent('avatar-spawned')); } catch (err) { /* ignore */ }
       }
       return;
     }
-    if (state.descending) {
-      state.descT += dt;
-      const k = Math.min(1, state.descT / 0.9);
-      pos.y = state.descGround + (1 - k * k) * 9.0;
-      state.yaw = dampAngle(state.yaw, state.targetYaw, 4, dt);
-      group.rotation.set(0, state.yaw, 0);
-      state.feetY = state.descGround;
-      // camera follows the pilgrim down from the sky
-      state.camY = damp(state.camY, pos.y + CAM.lookH, 16, dt);
-      placeCamera(dt, false);
+    if (state.disappear) {
+      state.disappearT += dt;
+      const k = Math.min(1, state.disappearT / 0.55);
+      const ease = k * k * (3 - 2 * k);
+      group.scale.setScalar(Math.max(0.04, 1 - 0.96 * ease));
+      group.rotation.set(0, state.targetYaw + ease * TAU, 0);
+      setAvatarOpacity(Math.max(0, 1 - ease));
+      setSpawnFx(true, pos.x, pos.z, terrainAt(pos.x, pos.z), 1.1 + ease * 0.9, (1 - ease) * 0.85);
       anim.update(dt);
       if (k >= 1) {
-        state.descending = false; state.grounded = true; state.vy = 0;
-        pos.y = state.descGround; state.feetY = state.descGround;
-        state.combatT = 99;
-        state.camY = pos.y + CAM.lookH;
-        if (hasClip('Jump_Land')) anim.play('Jump_Land', { fade: 0.06, loop: false, clampEnd: true, restart: true });
-        else anim.play('Idle', { fade: 0.1, loop: true, restart: true });
-        try { window.dispatchEvent(new CustomEvent('avatar-landed')); } catch (err) { /* ignore */ }
+        state.disappear = false; state.active = false; group.visible = false;
+        group.scale.setScalar(1); setAvatarOpacity(1); setSpawnFx(false);
+        state.wielding = false; applySwordVisibility();
+        try { window.dispatchEvent(new CustomEvent('avatar-gone')); } catch (err) { /* ignore */ }
       }
       return;
     }
@@ -780,10 +810,12 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     get downed() { return state.downed; },
     get hasSword() { return state.hasSword; },
     get attacking() { return state.attackT > 0; },
-    setSword, toggleSword, tryAttack, attack: tryAttack, hurt, summon, spawnFromSky, beginAscend, despawn, restoreVitals,
+    setSword, toggleSword, tryAttack, attack: tryAttack, hurt, summon, spawnFromSky, spawnAt, beginAscend, beginVanish, despawn, restoreVitals,
     get wielding() { return state.wielding; },
-    get descending() { return state.descending; },
-    get ascending() { return state.ascending; },
+    get spawning() { return state.spawning; },
+    get disappearing() { return state.disappear; },
+    get descending() { return state.spawning; },
+    get ascending() { return state.disappear; },
     get visible() { return !!group.visible; },
     /** snap the follow camera (azimuth around the pilgrim, elevation, distance) */
     setCam(az = state.yaw + Math.PI, el = CAM.el, dist = CAM.dist) {
