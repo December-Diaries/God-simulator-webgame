@@ -94,6 +94,9 @@ export async function loadWilds({ world, scene, idolField = null }) {
 
   const gy = (x, z) => world.groundHeight(x, z) - 0.015;
   const obstacles = () => (world.walkObstacles || world.obstacles);
+  // dynamic circles handed in each update (the pilgrim's body / god-view statue):
+  // every wild steers around them, paths around them and is pushed out of them
+  let extraSolids = [];
 
   // One shared static navigation grid (like the villagers'): A* paths around trees, rocks,
   // huts, the idol footprint and the river; each wild keeps its own copy to search on.
@@ -114,6 +117,9 @@ export async function loadWilds({ world, scene, idolField = null }) {
     if (Math.hypot(x, z) > 71.5) return true;
     if (world.river && world.river.isNear(x, z, 0.5)) return true;
     for (const o of obstacles()) {
+      if (Math.hypot(x - o.x, z - o.z) < o.r + pad) return true;
+    }
+    for (const o of extraSolids) {
       if (Math.hypot(x - o.x, z - o.z) < o.r + pad) return true;
     }
     return false;
@@ -289,9 +295,10 @@ export async function loadWilds({ world, scene, idolField = null }) {
   // ---------------- steering & movement ----------------
   function moveStep(g, ux, uz, speed, dt) {
     const cfg = g.cfg;
-    // steer around nearby obstacles (keeps chases from ploughing into trees/huts)
+    const solids = extraSolids.length ? obstacles().concat(extraSolids) : obstacles();
+    // steer around nearby obstacles (keeps chases from ploughing into trees/huts/people)
     let ax = 0, az = 0;
-    for (const o of obstacles()) {
+    for (const o of solids) {
       const ox = o.x - g.pos.x, oz = o.z - g.pos.z;
       const od = Math.hypot(ox, oz);
       const reach = o.r + cfg.radius + 1.0;
@@ -309,7 +316,7 @@ export async function loadWilds({ world, scene, idolField = null }) {
     vx /= l; vz /= l;
     let nx = g.pos.x + vx * speed * dt, nz = g.pos.z + vz * speed * dt;
     // push out of obstacles (hit circle = wild radius)
-    for (const o of obstacles()) {
+    for (const o of solids) {
       const ox = nx - o.x, oz = nz - o.z;
       const rr = o.r + cfg.radius * 0.85;
       const od = Math.hypot(ox, oz);
@@ -350,7 +357,10 @@ export async function loadWilds({ world, scene, idolField = null }) {
     const goalMoved = !g.pathGoal || Math.hypot(g.pathGoal.x - tx, g.pathGoal.z - tz) > 1.25;
     if (!g.path || !g.path.length || goalMoved) {
       try {
-        const res = g.nav.findPath(g.pos.x, g.pos.z, tx, tz, [], 0.46, 0.45);
+        const dyn = extraSolids.length
+          ? extraSolids.map((o) => ({ x: o.x, z: o.z, r: o.r + g.cfg.radius * 0.85 }))
+          : [];
+        const res = g.nav.findPath(g.pos.x, g.pos.z, tx, tz, dyn, 0.46, 0.45);
         g.path = res && res.points ? res.points : [{ x: tx, z: tz }];
         g.pathI = 0;
         g.pathGoal = { x: tx, z: tz };
@@ -411,12 +421,14 @@ export async function loadWilds({ world, scene, idolField = null }) {
 
   // ---------------- update ----------------
   /**
-   * env = { people: [follower, ...npcs], cattle, avatar, villageCenter, onStrike(preyEntry, wild) }
+   * env = { people: [follower, ...npcs], cattle, avatar, solids, villageCenter, onStrike(preyEntry, wild) }
    * `onStrike` is fired once per bite/claw: main routes it to npc.hitByWild /
-   * cattle.hurtByWild, flashes a message and removes mauled animals.
+   * cattle.hurtByWild, flashes a message and removes mauled animals. `solids` is a list of
+   * extra body circles { x, z, r } (the pilgrim walking or petrified as the god-view statue).
    */
   function update(dt, time, env = {}) {
     if (!(dt > 0)) return;
+    extraSolids = Array.isArray(env.solids) ? env.solids.filter((o) => o && Number.isFinite(o.x) && Number.isFinite(o.z)) : [];
     const dead = [];
     for (const g of wilds.slice()) {
       const cfg = g.cfg;
@@ -582,6 +594,23 @@ export async function loadWilds({ world, scene, idolField = null }) {
     }
 
     for (const g of dead) removeWild(g);
+
+    // never rest inside the pilgrim's body / statue — push any overlapping wild back out
+    if (extraSolids.length) {
+      for (const g of wilds) {
+        if (g.held || g.falling || g.state === 'arrive' || g.state === 'dying') continue;
+        for (const o of extraSolids) {
+          const ox = g.pos.x - o.x, oz = g.pos.z - o.z;
+          const rr = o.r + g.cfg.radius * 0.85 + 0.1;
+          const od = Math.hypot(ox, oz);
+          if (od >= rr || od < 1e-4) continue;
+          const nx = o.x + (ox / od) * rr, nz = o.z + (oz / od) * rr;
+          if (world.river && world.river.isNear(nx, nz, 0.3)) continue;
+          g.pos.x = nx; g.pos.z = nz; g.pos.y = gy(nx, nz);
+          g.blocker.x = nx; g.blocker.z = nz;
+        }
+      }
+    }
 
     // keep wild animals from stacking on one another or on the herd
     for (let i = 0; i < wilds.length; i++) {

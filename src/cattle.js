@@ -1052,6 +1052,19 @@ export async function loadCattle({ world, scene, max = HERD_MAX, stayOutOf = [],
       g.blocker.x = g.pos.x; g.blocker.z = g.pos.z;
       drawTag(g, time);
     }
+    // ---- no animal may rest inside the pilgrim (statue or walking), a villager or a log ----
+    for (const g of goats) {
+      if (g.sleeping || g.held || g.falling || g.state === 'arrive') continue;
+      for (const b of avoid) {
+        const ox = g.pos.x - b.x, oz = g.pos.z - b.z;
+        const rr = (b.r || 0.4) + g.r + 0.08;
+        const od = Math.hypot(ox, oz);
+        if (od >= rr || od < 1e-4) continue;
+        const nx = b.x + (ox / od) * rr, nz = b.z + (oz / od) * rr;
+        if (blockedSpot(nx, nz, 0.2, g)) continue;
+        g.pos.x = nx; g.pos.z = nz; g.pos.y = gy(nx, nz); g.blocker.x = nx; g.blocker.z = nz;
+      }
+    }
     // ---- keep animals from clipping into one another (even while standing idle) ----
     for (let i = 0; i < goats.length; i++) {
       const a = goats[i];

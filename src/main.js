@@ -2965,20 +2965,23 @@ async function boot() {
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
     const followerBlock = (follower.held || follower.falling || (follower.blocker && follower.blocker.graveDone)) ? null : { x: follower.pos.x, z: follower.pos.z, r: follower.blocker ? follower.blocker.r : 0.26, person: true };
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
+    const avatarShown = avatar.group.visible; // walking, petrifying or the god-view statue
     const npcEnv = {
       wx, night: daytime.night, homestead, cattle, npcs, village, faith,
       tod: sim.tod, elapsed: sim.time,
-      avatarBlock: aBlock, followerBlock,
+      avatarBlock: avatarShown ? aBlock : null, followerBlock,
       hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
-      people: [...npcs.blockers.filter((b) => !b.graveDone), aBlock, ...(followerBlock ? [followerBlock] : []), ...wilds.blockerList],
+      people: [...npcs.blockers.filter((b) => !b.graveDone), ...(avatarShown ? [aBlock] : []), ...(followerBlock ? [followerBlock] : []), ...wilds.blockerList],
     };
+    // the follower paths & keeps clear of the pilgrim (statue too), villagers and fallen bodies
+    follower.setBlockers([...(avatarShown ? [avatar.blocker] : []), ...npcs.blockers.filter((b) => !b.graveDone)]);
     follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw, npcs, elapsed: sim.time });
     npcs.update(dt, sim.time, npcEnv);
     homestead.update(dt);
     village.update(dt, daytime.night);
     scanClaims(dt);
     // the herd keeps clear of people (unless one is being carried by the god) and of logs
-    const avoid = [aBlock];
+    const avoid = avatarShown ? [aBlock] : [];
     if (followerBlock) avoid.push(followerBlock);
     for (const b of npcs.blockers) if (!b.graveDone) avoid.push({ x: b.x, z: b.z, r: b.r || 0.26, person: true });
     for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
@@ -2986,6 +2989,7 @@ async function boot() {
     wilds.update(dt, sim.time, {
       people: [follower, ...npcs.npcs], cattle, onStrike: onWildStrike,
       avatar: (mode === 'avatar' && !avatar.downed && !avatar.spawning && !avatar.transforming && avatar.hp > 0 && avatar.group.visible) ? avatar : null,
+      solids: avatarShown ? [aBlock] : [], // the pilgrim (walking or stone statue) is solid to wilds
       villageCenter: { x: VILLAGE.green.x, z: VILLAGE.green.z },
     });
     updateGraves();

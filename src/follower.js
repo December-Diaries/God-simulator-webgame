@@ -601,6 +601,14 @@ export async function loadFollower({ world, scene, idolField = null, asFollower 
         const gr = 0.4 + 0.28;
         if (gd < gr && gd > 1e-4) { pos.x = goat.pos.x + (gx / gd) * gr; pos.z = goat.pos.z + (gz / gd) * gr; }
       }
+      // never overlap the pilgrim (walking or the god-view statue), villagers or fallen bodies
+      for (const b of blockers) {
+        if (!b || b === blocker) continue;
+        const bx = pos.x - b.x, bz = pos.z - b.z;
+        const bd = Math.hypot(bx, bz);
+        const br = (b.r || 0.26) + 0.27;
+        if (bd < br && bd > 1e-4) { pos.x = b.x + (bx / bd) * br; pos.z = b.z + (bz / bd) * br; }
+      }
       // stay inside the walkable map (the nav grid covers up to ~43.2 m)
       const rr = Math.hypot(pos.x, pos.z);
       if (rr > WALK_R) { pos.x *= WALK_R / rr; pos.z *= WALK_R / rr; }

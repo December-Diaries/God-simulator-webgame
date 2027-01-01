@@ -619,7 +619,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   plays a short **transformation animation** — a full turn, a soft scale pop, golden
   ground rings and a glowing **height sweep** that runs feet-to-head when turning to stone
   and head-to-feet when waking, blending the stone back into the pilgrim's colours over
-  0.7 s. Leaving avatar mode **holds the follow camera on the pilgrim** (with the on-foot
+  0.7 s. The statue is a **solid hit box** (`avatar.blocker`, r 0.36): wild animals steer
+  and path around it (never walking through it, even in god mode), and cattle, pets,
+  villagers and Mira are pushed out of its circle and route around it. Leaving avatar mode **holds the follow camera on the pilgrim** (with the on-foot
   HUD still up) for that transformation, and only when it finishes does the camera move to
   the god view. Each mode remembers its own camera: the god view saves its focus, azimuth,
   elevation and distance on the way in and restores them exactly after the stone
