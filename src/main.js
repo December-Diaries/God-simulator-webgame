@@ -399,9 +399,10 @@ async function boot() {
       }
       avatarFreeAt = 0;
     }
-    // centre of the god camera's screen = the rig's focus point
-    const cx = Number.isFinite(rig.focus.tx) ? rig.focus.tx : AVATAR_FALLBACK.x;
-    const cz = Number.isFinite(rig.focus.tz) ? rig.focus.tz : AVATAR_FALLBACK.z;
+    // drop vertically from the god camera's own coordinates (not the screen-centre focus):
+    // the pilgrim appears high above the spot on the ground directly beneath the camera
+    const cx = Number.isFinite(camera.position.x) ? camera.position.x : AVATAR_FALLBACK.x;
+    const cz = Number.isFinite(camera.position.z) ? camera.position.z : AVATAR_FALLBACK.z;
     const spot = resolveSpawn(cx, cz, 'animal', 'cat')
       || resolveSpawn(AVATAR_FALLBACK.x, AVATAR_FALLBACK.z, 'animal', 'cat')
       || AVATAR_FALLBACK;

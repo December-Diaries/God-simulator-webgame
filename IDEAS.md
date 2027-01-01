@@ -102,9 +102,9 @@ doubt, ask before building; **repeat these back when asked what is still pending
   animation (no flash; the follow camera drops with the pilgrim, and on ascent stays on
   the ground watching the pilgrim rise until they vanish and the god camera takes over
   from that departure spot with the same viewing direction),
-  the avatar is despawned in god mode, and every entry/summon drops the pilgrim at the
-  **centre of the screen** (the god camera's focus point) — the two-option sky-drop menu
-  was removed on request. State saves (HP, downed,
+  the avatar is despawned in god mode, and every entry/summon drops the pilgrim
+  **vertically from the god camera's own coordinates** (directly above the ground beneath
+  the camera) — the two-option sky-drop menu was removed on request. State saves (HP, downed,
   free timer, last spot, sword drawn).
 - **Graves & vacant homes** — 1 game day (480 s) after a villager/Mira dies, the body
   vanishes and a named procedural **grave** (ink plaque, rounded headstone, mound,
