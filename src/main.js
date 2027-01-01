@@ -362,26 +362,38 @@ async function boot() {
   const sound = new Soundscape();
   let muted = false;
 
-  // the player's golden pilgrim (the god's own avatar body; despawned in god view)
+  // the player's golden pilgrim (the god's own avatar body). In god view they stay in the
+  // valley where they were left, petrified into a grey stone statue — never despawned.
   const avatar = await loadAvatar({ world, scene, camera, dom: stage, idolField: idol.collision, others: () => [
     ...(follower.blocker && follower.blocker.graveDone ? [] : [follower]),
     ...npcs.blockers.filter((b) => !b.graveDone), ...cattle.blockerList, ...wilds.blockerList,
   ] });
   follower.setBlockers([avatar.blocker, ...npcs.blockers]);
-  avatar.despawn();
-  avatar.group.visible = false;
+  avatar.restoreVitals({ hp: avatar.maxHp, downed: false, wielding: false, stone: true });
 
-  // ---- the pilgrim's sword, hit points, defeat & sky descent/ascent (spawns at screen centre) ----
+  // ---- the pilgrim's sword, hit points, defeat & summoning (restored after a defeat) ----
   const AVATAR_SUMMON_COST = 30;   // Faith Points to summon the pilgrim at once
   const AVATAR_FREE_AFTER = 480;   // one full game day (480 s) before the summon is free
   const AVATAR_FALLBACK = { x: 2.25, z: 8.7 };
   let avatarFreeAt = 0;            // sim.time when the free summon becomes available
-  // where the god camera was when the pilgrim was dropped, and where they actually landed
-  // (resolveSpawn can nudge the landing out of an obstacle). On return, the god camera goes
-  // back to spawnCam + (avatar's displacement from spawnLand) — so a no-move cycle has
-  // exactly zero net location change even if the landing was nudged.
-  let avatarSpawnCam = null;
-  let avatarSpawnLand = null;
+  // Each mode remembers its own camera: stepping into the pilgrim saves the god view (focus,
+  // azimuth, elevation, distance) and leaving them saves the follow-camera framing. Switching
+  // back restores each camera exactly, so god ↔ pilgrim cycles never drift.
+  let godCamSaved = null;
+  let avatarCamSaved = null;
+  function saveGodCam() {
+    const st = rig.state;
+    godCamSaved = { fx: st.fx, fz: st.fz, az: st.az, el: st.el, dist: st.dist };
+  }
+  function restoreGodCam() {
+    const c = godCamSaved;
+    if (!c) return;
+    const st = rig.state;
+    st.fx = st.tx = c.fx; st.fz = st.tz = c.fz;
+    st.az = st.tAz = c.az; st.el = st.tEl = c.el; st.dist = st.tDist = c.dist;
+    st.follow = null; st.idle = 0; st.followBreak = false;
+    rig.update(0);
+  }
   const avatarHudCache = { pct: -1, modeLabel: '', modeTitle: '', hpShown: null };
   const fmtClock = (sec) => {
     const t = Math.max(0, Math.ceil(sec));
@@ -390,9 +402,19 @@ async function boot() {
   function avatarCanSummonNow() {
     return sim.time >= avatarFreeAt || faith.state.points >= AVATAR_SUMMON_COST;
   }
-  /** Drop the pilgrim from the sky at whatever spot is in the centre of the god camera's view. */
+  /**
+   * Summon the fallen pilgrim back at the god camera's own coordinates (spends Faith Points
+   * after a defeat, or free once a day has passed). Living pilgrims are never respawned —
+   * they simply wake from stone where they stand.
+   */
   function spawnAvatar() {
     if (sim.cutsceneActive || mode === 'avatar') return false;
+    if (!avatar.downed && avatar.group.visible) {
+      // alive: wake the pilgrim from stone where they stand — no respawn, no cost
+      setMode('avatar');
+      updatePowersHud();
+      return true;
+    }
     if (avatar.downed) {
       const free = sim.time >= avatarFreeAt;
       if (!free && faith.state.points < AVATAR_SUMMON_COST) {
@@ -404,19 +426,16 @@ async function boot() {
         faith.state.lastSpend = 0.9;
         flashPreach(`Pilgrim summoned for ${AVATAR_SUMMON_COST} Faith Points`, false);
       } else {
-        flashPreach('The pilgrim returns from the sky, rested and whole', false);
+        flashPreach('The pilgrim returns, rested and whole', false);
       }
       avatarFreeAt = 0;
     }
-    // drop vertically from the god camera's own coordinates (not the screen-centre focus):
-    // the pilgrim appears high above the spot on the ground directly beneath the camera
+    // the summoned pilgrim materialises on the ground beneath the god camera
     const cx = Number.isFinite(camera.position.x) ? camera.position.x : AVATAR_FALLBACK.x;
     const cz = Number.isFinite(camera.position.z) ? camera.position.z : AVATAR_FALLBACK.z;
     const spot = resolveSpawn(cx, cz, 'animal', 'cat')
       || resolveSpawn(AVATAR_FALLBACK.x, AVATAR_FALLBACK.z, 'animal', 'cat')
       || AVATAR_FALLBACK;
-    avatarSpawnCam = { x: cx, z: cz };
-    avatarSpawnLand = { x: spot.x, z: spot.z };
     // face the way the god camera was looking (so the follow camera starts exactly behind the pilgrim)
     const godAz = rig.state && Number.isFinite(rig.state.az) ? rig.state.az : 0;
     const yaw = godAz + Math.PI;
@@ -426,7 +445,7 @@ async function boot() {
     updatePowersHud();
     return true;
   }
-  /** Mode pill / Tab in god view: drop the pilgrim from the sky at screen centre (or summon). */
+  /** Mode pill / Tab in god view: wake the pilgrim from stone (or summon them after a defeat). */
   function requestAvatarSpawn() {
     if (sim.cutsceneActive || mode === 'avatar') return;
     if (avatar.downed && !avatarCanSummonNow()) {
@@ -452,8 +471,8 @@ async function boot() {
     if (mode === 'avatar') updatePowersHud();
   });
   window.addEventListener('avatar-gone', () => {
-    // the pilgrim has vanished into the sky: now hand the camera back to the god view
-    if (mode === 'god') { rig.enabled = true; rig.update(0); }
+    // legacy vanish path (only used by scripts/tests now): make sure the god view is live
+    if (mode === 'god' && !rig.enabled) { rig.enabled = true; rig.update(0); }
   });
 
   // ---- graves: after one game day a fallen villager's body vanishes and a named grave takes its place ----
@@ -516,7 +535,7 @@ async function boot() {
   let lastNoSwordMsg = 0, lastBareMsg = 0, lastSwordDownAt = -1e9;
   function attemptSwordClick(e) {
     if (mode !== 'avatar' || sim.cutsceneActive || !hud.classList.contains('visible')) return;
-    if (avatar.downed || avatar.descending || avatar.ascending) return;
+    if (avatar.downed || avatar.spawning || avatar.disappear || avatar.transforming) return;
     const locked = !!document.pointerLockElement && (document.pointerLockElement === renderer.domElement || renderer.domElement.contains(document.pointerLockElement));
     const onCanvas = e && (e.target === renderer.domElement || e.target === stage || (renderer.domElement.contains && renderer.domElement.contains(e.target)));
     if (!locked && !onCanvas) return; // clicks on HUD buttons/dropdowns are not swings
@@ -572,7 +591,7 @@ async function boot() {
       return n ? ` — ${n} onlooker${n > 1 ? 's' : ''} saw it and lose${n > 1 ? '' : 's'} trust in you` : '';
     };
     // --- wild animals ---
-    const wEnv = { avatar: mode === 'avatar' && !avatar.downed ? avatar : null, villageCenter: { x: VILLAGE.green.x, z: VILLAGE.green.z } };
+    const wEnv = { avatar: mode === 'avatar' && !avatar.downed && !avatar.transforming ? avatar : null, villageCenter: { x: VILLAGE.green.x, z: VILLAGE.green.z } };
     for (const g of wilds.wilds.slice()) {
       if (g.state === 'arrive' || g.state === 'dying') continue;
       if (!inArc(g.pos.x, g.pos.z, g.r)) continue;
@@ -668,11 +687,12 @@ async function boot() {
     sim.introActive = false;
     hud.classList.remove('visible');
     hud.setAttribute('aria-hidden', 'true');
-    avatar.group.visible = false;
     rig.enabled = false;
     if (grab.dragging) grab.cancel();
     deselect();
     npcs.setVisible(false);
+    avatar.setShiftLock(false);
+    avatar.group.visible = false; // the story plays before the statue is revealed in the clearing
     cutscene.start();
     sim.tod = cutscene.state.tod;
     sim.cutAwake = cutscene.state.awake;
@@ -689,8 +709,8 @@ async function boot() {
     sim.tod = ((GAME_START_TOD % 24) + 24) % 24;
     sim.introActive = false;
     rig.enabled = mode !== 'avatar';
-    avatar.despawn();
-    avatar.group.visible = false;
+    avatar.setStoneInstant(true);
+    avatar.group.visible = !avatar.downed;
     hudWanted = !NO_HUD && (!SHOT || params.has('hud'));
     if (hudWanted) {
       hud.classList.add('visible');
@@ -2111,65 +2131,49 @@ async function boot() {
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => hintEl.classList.add('faded'), ms);
   }
-  /**
-   * When leaving the avatar, place the god camera AT the spot the pilgrim went up from
-   * (same x,z coordinates as the avatar) while keeping the avatar follow camera's view
-   * direction. That way dropping the pilgrim again from god view lands exactly where
-   * they left. The rig orbits a focus point, so offset the focus behind the camera spot.
-   */
-  function alignGodViewToAvatar() {
-    // zero-net-change rule: if the pilgrim hasn't moved since landing, the god camera returns
-    // to the exact coordinates it dropped from (even when resolveSpawn nudged the landing);
-    // any distance the pilgrim walked is carried over from that anchor.
-    let px = avatar.pos.x, pz = avatar.pos.z;
-    if (avatarSpawnCam && avatarSpawnLand) {
-      px = avatarSpawnCam.x + (avatar.pos.x - avatarSpawnLand.x);
-      pz = avatarSpawnCam.z + (avatar.pos.z - avatarSpawnLand.z);
-    }
-    const az = avatar.state && Number.isFinite(avatar.state.az) ? avatar.state.az
-      : (Number.isFinite(avatar.state && avatar.state.tAz) ? avatar.state.tAz : HOME.az);
-    const el = HOME.el, dist = HOME.dist;
-    const horiz = Math.cos(el) * dist;
-    rig.setFocus(px - Math.sin(az) * horiz, pz - Math.cos(az) * horiz, true);
-    rig.setView(az, el, dist);
-  }
   function setMode(next, { silent = false, flash = true, fromSpawn = false } = {}) {
     if (sim.cutsceneActive) return;
     next = next === 'avatar' ? 'avatar' : 'god';
-    // Direct calls (tests / cutscene / params) drop the pilgrim from the sky if they are not out yet.
-    if (next === 'avatar' && !fromSpawn && (avatar.downed || !avatar.group.visible || avatar.ascending)) {
-      spawnAvatar();
-      return;
+    // Direct calls (tests / cutscene / params) while the pilgrim is downed summon them first.
+    if (next === 'avatar' && next !== mode && !fromSpawn) {
+      if (avatar.downed || !avatar.group.visible || avatar.spawning) {
+        spawnAvatar();
+        return;
+      }
     }
     if (next === mode) return;
-    mode = next;
-    const onFoot = mode === 'avatar';
+    const onFoot = next === 'avatar';
     if (onFoot) {
+      // remember the god view so returning finds it exactly where it was left
+      saveGodCam();
+      mode = 'avatar';
       sim.introActive = false;
       if (grab.busy) grab.cancel();
       deselect();
-    }
-    const willAscend = !onFoot && avatar.group.visible && !avatar.downed && !avatar.ascending;
-    avatar.setActive(onFoot);
-    if (onFoot) {
+      avatar.setActive(true);
       rig.enabled = false;
-    } else if (willAscend) {
-      // keep the avatar's ground-level follow camera while the pilgrim rises into the sky;
-      // the god rig is lined up on the departure spot and takes over when 'avatar-gone' fires
-      alignGodViewToAvatar();
-      rig.enabled = false;
-      avatar.beginAscend();
+      if (!fromSpawn) {
+        // wake the pilgrim from stone where they stand, with their last follow-camera framing
+        if (avatarCamSaved) avatar.setCam(avatarCamSaved.az, avatarCamSaved.el, avatarCamSaved.dist);
+        avatar.beginUnpetrify();
+      }
     } else {
-      alignGodViewToAvatar();
+      // remember the pilgrim's follow-camera framing for the next walk
+      avatarCamSaved = { az: avatar.state.tAz, el: avatar.state.tEl, dist: avatar.state.tDist };
+      mode = 'god';
+      avatar.setActive(false);
+      // the pilgrim stays in the valley and turns to stone; the god camera returns to its own spot
+      if (avatar.group.visible && !avatar.downed && !avatar.spawning) avatar.beginPetrify();
+      restoreGodCam();
       rig.enabled = true;
       rig.update(0);
     }
     if (modeBtn) {
       modeBtn.classList.toggle('avatar', onFoot);
       modeBtn.setAttribute('aria-label', onFoot ? 'Return to the god view' : 'Walk the meadow as the pilgrim');
-      modeBtn.title = onFoot ? 'Return to the sky (Tab)' : 'Walk the meadow (Tab)';
+      modeBtn.title = onFoot ? 'Return to the god view (Tab)' : 'Walk the meadow (Tab)';
     }
-    if (modeLabel) modeLabel.textContent = onFoot ? 'Return to the sky' : 'Walk the meadow';
+    if (modeLabel) modeLabel.textContent = onFoot ? 'Return to the god view' : 'Walk the meadow';
     if (hintText) hintText.textContent = HINTS[mode];
     if (hud.classList.contains('visible')) refreshHint(onFoot ? 12000 : 9000);
   }
@@ -2949,7 +2953,7 @@ async function boot() {
     cattle.update(dt, sim.time, avoid, { night: daytime.night, rain: wx.rain, storm: wx.storm });
     wilds.update(dt, sim.time, {
       people: [follower, ...npcs.npcs], cattle, onStrike: onWildStrike,
-      avatar: (mode === 'avatar' && !avatar.downed && !avatar.descending && avatar.hp > 0 && avatar.group.visible) ? avatar : null,
+      avatar: (mode === 'avatar' && !avatar.downed && !avatar.spawning && !avatar.transforming && avatar.hp > 0 && avatar.group.visible) ? avatar : null,
       villageCenter: { x: VILLAGE.green.x, z: VILLAGE.green.z },
     });
     updateGraves();
@@ -3205,7 +3209,16 @@ async function boot() {
       tod: sim.tod,
       weather: { weather: weather.state.weather, timeLeft: weather.state.timeLeft },
       faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
-      avatar: { hp: Math.round(avatar.hp), downed: avatar.downed, freeAt: avatar.downed ? avatarFreeAt : null, wielding: avatar.wielding },
+      avatar: (() => {
+        const cam = mode === 'avatar'
+          ? { az: avatar.state.tAz, el: avatar.state.tEl, dist: avatar.state.tDist }
+          : avatarCamSaved;
+        return {
+          hp: Math.round(avatar.hp), downed: avatar.downed, freeAt: avatar.downed ? avatarFreeAt : null, wielding: avatar.wielding,
+          x: +avatar.pos.x.toFixed(3), z: +avatar.pos.z.toFixed(3), yaw: +avatar.state.yaw.toFixed(4),
+          cam: cam ? { az: +cam.az.toFixed(4), el: +cam.el.toFixed(4), dist: +cam.dist.toFixed(3) } : null,
+        };
+      })(),
       follower: { x: follower.pos.x, z: follower.pos.z, devotion: follower.devotion, hunger: follower.hunger, isFollower: follower.isFollower, favourite: follower.favourite, reputation: follower.reputation, hp: Math.round(follower.hp), dead: follower.isDead, deadAt: Number(follower.debug.deadAt) || 0, graveBuilt: !!follower.debug.graveBuilt },
       homestead: { delivered: homestead.delivered, built: homestead.built },
       goats: cattle.snapshot(),
@@ -3238,12 +3251,21 @@ async function boot() {
     weather.restore(s.weather || {});
     homestead.restore({ ...(s.homestead || {}), logs: s.logs || [] });
     faith.restore(s.faith);
-    // avatar vitals, defeat & free-summon timer
+    // avatar vitals, location, defeat & free-summon timer
     const avSaved = s.avatar || {};
-    avatar.setSword(faith.isUnlocked('wild'));
-    avatar.restoreVitals({ hp: avSaved.hp, downed: !!avSaved.downed, wielding: !!avSaved.wielding });
-    avatarFreeAt = avSaved.downed ? (Number.isFinite(Number(avSaved.freeAt)) ? Number(avSaved.freeAt) : sim.time + AVATAR_FREE_AFTER) : 0;
     if (mode === 'avatar') setMode('god', { silent: true, flash: false });
+    godCamSaved = null; avatarCamSaved = null;
+    avatar.setSword(faith.isUnlocked('wild'));
+    avatar.restoreVitals({
+      hp: avSaved.hp, downed: !!avSaved.downed, wielding: !!avSaved.wielding,
+      x: avSaved.x, z: avSaved.z, yaw: avSaved.yaw,
+      stone: !avSaved.downed, // in god view the pilgrim waits in the valley as a stone statue
+    });
+    const avCam = avSaved.cam;
+    if (avCam && Number.isFinite(Number(avCam.az)) && Number.isFinite(Number(avCam.el)) && Number.isFinite(Number(avCam.dist))) {
+      avatarCamSaved = { az: Number(avCam.az), el: Number(avCam.el), dist: Number(avCam.dist) };
+    }
+    avatarFreeAt = avSaved.downed ? (Number.isFinite(Number(avSaved.freeAt)) ? Number(avSaved.freeAt) : sim.time + AVATAR_FREE_AFTER) : 0;
     animalMenuOpen = false;
     weatherMenuOpen = false;
     selectedAnimal = (s.animal && ANIMALS[s.animal]) ? s.animal : 'goat';
@@ -3282,9 +3304,6 @@ async function boot() {
     if (Array.isArray(s.huts)) {
       for (let i = 0; i < village.huts.length; i++) village.huts[i].setWood(Number.isFinite(s.huts[i]) ? s.huts[i] : 2);
     }
-    // the pilgrim is despawned in god view until dropped from the sky
-    avatar.despawn();
-    avatar.group.visible = false;
     rebuildGraves();
   }
 
@@ -3316,9 +3335,9 @@ async function boot() {
     if (pauseScreenEl) { pauseScreenEl.hidden = true; pauseScreenEl.classList.remove('on'); }
     activeSlot = slot; playerName = cleanName(name) || 'Keeper';
     avatarFreeAt = 0;
+    godCamSaved = null; avatarCamSaved = null;
     avatar.setSword(false);
-    avatar.restoreVitals({ hp: avatar.maxHp, downed: false, wielding: false });
-    avatar.despawn();
+    avatar.restoreVitals({ hp: avatar.maxHp, downed: false, wielding: false, stone: true });
     clearGraves();
     sound.start();
     if (canStore) setActiveSlot(slot);
@@ -3367,7 +3386,6 @@ async function boot() {
     if (cutskipEl) cutskipEl.classList.remove('on');
     npcs.setVisible(true);
     follower.group.visible = true;
-    avatar.group.visible = false;
     applyState(rec.state);
     if (mode !== 'god') setMode('god', { silent: true, flash: false });
     rig.enabled = true;

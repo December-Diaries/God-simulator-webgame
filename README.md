@@ -91,7 +91,8 @@ pile; built sheds & coops; wood-loan ledger and the shop till; ability cooldowns
 lying on the grass. **What is not:** where the camera was looking, who was selected in the inspector,
 half-finished errands, loose logs on the grass, or anything mid-air — villagers are placed
 back on their doorsteps if they were asleep inside, loose logs are cleared, and the
-pilgrim waits at the foot of the path in god view.
+pilgrim — with their position, facing and follow-camera framing — waits in the valley as a
+stone statue in god view (or at the foot of the path in older saves).
 
 Later, saving can be extended with JSON export/import (download / upload a save file to
 move between devices) or a cloud backend without changing the slot model.
@@ -100,7 +101,7 @@ move between devices) or a cloud backend without changing the slot model.
 
 | Input | God's-eye view | On foot (the pilgrim) |
 | --- | --- | --- |
-| `Tab` / mode pill | Drop the pilgrim **vertically from the god camera's own coordinates** (they appear in the sky directly above the ground beneath the camera; no flash — the camera falls with them). In god view the avatar is despawned entirely | Rise back into the sky and vanish — the follow camera stays on the ground watching until the pilgrim is gone, then god view returns |
+| `Tab` / mode pill | Wake the pilgrim **where they stand**: the stone statue turns back to flesh (height sweep, spin, golden ring) and the camera returns to the **pilgrim follow-camera framing** it last had. The god camera returns to its own remembered location | Turn back to stone **in place** (the pilgrim stays in the valley as a grey statue; no despawn, no flight) and the camera returns to the **god-view location** it was last at |
 | `P` / pause button (top-right) | Pause / resume the valley — the pause screen also has **Resume**, **Save now** and **Return to menu** (`Esc` resumes) | same |
 | Locate (`F`, card / inspector crosshair) | Fly the god's eye to the follower / favourite / selected agent — the camera then **follows them** as they move until you press `WASD`/arrows or **left-drag** to pan the view (right-drag orbit and scroll/pinch zoom keep following) | — |
 | `W` `A` `S` `D` / arrows | Roam the focus point across the meadow (camera-relative) | Walk, relative to the camera |
@@ -398,8 +399,8 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   four ability buttons (Spawn Resources, Spawn Animals, Weather, Wild Animals) and the
   current weather. In avatar mode a **frosted translucent Pilgrim health bar** sits above
   the message line, and when the pilgrim has fallen the pill becomes the summon
-  button/countdown. In god view the mode pill drops the pilgrim vertically from the
-  camera's coordinates. The Faith card itself is clickable — it opens **The Path of
+  button/countdown. In god view the mode pill wakes the pilgrim from stone where they
+  stand (a living pilgrim is never respawned). The Faith card itself is clickable — it opens **The Path of
   Faith** tier progression panel (see above). First-time tier crossings raise a centred banner (“Faith II ·
   Kindled Flame — Rain unlocked”).
 - **Guidance** — a soft line under the title nudges the first steps (raise a shelter → send
@@ -438,8 +439,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   slain.** They are **aggressive to villagers, Mira, livestock,
   pets and — only while you are in avatar mode — the pilgrim**: each prowls its territory
   until prey comes within its aggro radius (15–20 m), chases it down (Run / Attack clips),
-  and strikes. In **god mode** the pilgrim is **despawned** and wild animals ignore the
-  body, retargeting other prey; switching back to avatar drops the pilgrim from the sky. A struck villager or Mira plays `Hit_A`, loses trust
+  and strikes. In **god mode** the pilgrim stands in the valley as a **grey stone statue**
+  that wild animals ignore (they retarget other prey); switching back to avatar wakes them
+  in place. A struck villager or Mira plays `Hit_A`, loses trust
   (−5) or devotion (−7%), then **turns and runs** (`Running_A`) for ~9–12 s while the
   beast gives chase. Livestock and pets lose one hit of condition per blow (chicken/duck
   1, goat/cat/dog 2, cow 3), bolt away from the attacker, and are **mauled** when their
@@ -488,9 +490,14 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   pilgrim falls out of avatar mode into god view (`Death_A`); the mode pill becomes
   **Summon pilgrim · 30 FP** (or *Pilgrim returns in m:ss* when short of points, then
   *Summon pilgrim · free* once **480 s of unpaused play** have passed). Summoning costs
-  **30 Faith Points** (unless the day is up), drops the pilgrim vertically from the
-  **god camera's own coordinates** with full HP and returns to avatar mode. HP, downed
-  state, free-summon timer and selected sword state persist in saves.
+  **30 Faith Points** (unless the day is up) and materialises the pilgrim **at the god
+  camera's own coordinates** with full HP and the golden-ring spawn animation, then
+  returns to avatar mode. **While alive the pilgrim never despawns**: switching to god view
+  turns them to stone where they stand and switching back wakes them there with a short
+  transformation, and each mode restores its own camera (god view → its remembered focus,
+  azimuth, elevation and distance; avatar → the pilgrim follow camera around the statue).
+  HP, downed state, free-summon timer, position, facing, follow-camera framing and
+  selected sword state persist in saves.
 
 - **Ownership** — whoever is within **sight range** (9 m) of the drop — the nearest of the
   villagers **or Mira** — claims a newly dropped animal; dropping it at someone's feet
@@ -606,15 +613,19 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   foliage tint, fireflies, night grade and crickets. The game's first morning starts at
   06:21 (`DAWN_TOD`); the old golden-hour look is `?tod=16.81`.
 - **The pilgrim (third-person avatar)** — a golden KayKit Knight (1.36 m). `Tab` toggles
-  god view ↔ walking; in god view the pilgrim is **despawned**, and entering avatar mode
-  drops them from the sky (fall animation, no screen flash; the follow camera falls with
-  them) **vertically beneath the god camera's coordinates**; returning to god view makes
-  them rise into the sky and vanish while the follow camera stays on the ground watching
-  them go — only once
-  they have vanished does the god camera take over at the **same coordinates it dropped
-  them from** plus any distance the pilgrim actually walked (same viewing direction as the
-  follow camera), so a no-move god → avatar → god cycle has **zero net location change**,
-  even when the landing spot had to be nudged clear of an obstacle. `WASD`
+  god view ↔ walking. **The pilgrim stays in the valley and never despawns:** in god view
+  they stand where they were left as a **grey stone statue** (a shader mixes the textures
+  to a cool stone grey, raises roughness and drops metalness), and switching either way
+  plays a short **transformation animation** — a full turn, a soft scale pop, golden
+  ground rings and a glowing **height sweep** that runs feet-to-head when turning to stone
+  and head-to-feet when waking, blending the stone back into the pilgrim's colours over
+  0.7 s. Each mode remembers its own camera: the god view saves its focus, azimuth,
+  elevation and distance on the way in and restores them exactly on the way out, while
+  the pilgrim's follow camera (orbit, tilt, zoom) is saved on the way out and restored
+  around the same statue spot on the way back — so god ↔ avatar cycles never drift. A
+  defeated pilgrim is the only one that respawns: summoning (30 FP / free after a day)
+  materialises them at the god camera's coordinates with the golden-ring spawn animation.
+  `WASD`
   camera-relative, `Shift` run, `Space` hop, `Q` **shift-lock**, **`1` draws/sheathes the
   sword** (the knight's own `1H_Sword`, unlocked at Tier VI with Wild Animals, hidden
   while sheathed), **left-click sword** (works while running and while right-drag orbits
@@ -948,8 +959,9 @@ and helpers: `enter(slot, name)` / `begin(slot, name)` (start a fresh journey),
 `spawnAvatar()` / `summonAvatar()` / `avatarDowned` / `avatarFreeAt`,
 `avatar.hp` / `avatar.maxHp` / `avatar.downed` / `avatar.hasSword` / `avatar.wielding` /
 `avatar.descending` / `avatar.ascending` / `avatar.tryAttack()` / `avatar.toggleSword()` /
-`avatar.hurt(dmg)` / `avatar.spawnFromSky(x, z, yaw)` / `avatar.beginAscend()` /
-`avatar.despawn()` / `avatar.setSword(bool)` / `avatar.restoreVitals()`,
+`avatar.hurt(dmg)` / `avatar.spawnFromSky(x, z, yaw)` / `avatar.beginPetrify()` /
+`avatar.beginUnpetrify()` / `avatar.setStoneInstant(bool)` / `avatar.despawn()` /
+`avatar.stone` / `avatar.transforming` / `avatar.setSword(bool)` / `avatar.restoreVitals()`,
 `npcs.witnessCruelty(x, z, radius, amount, exclude)` / `npcs.rewardSlay(...)` /
 `npcs.nextReplacementAt`,
 `avatar.shiftLock` / `avatar.pointerLocked` / `avatar.setShiftLock(bool)` / `avatar.toggleShiftLock()`,

@@ -67,6 +67,40 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   const toRemove = [];
   const swordNodes = [];
   const matCache = new Map();
+  // ---- god-view statue look: a shared shader mix sweeps the pilgrim's colours into grey
+  // stone from the feet up (and back to colour when the god walks the meadow again) ----
+  const stoneU = { value: 0 };
+  const stoneLoU = { value: 0 };
+  const stoneHiU = { value: 1.6 };
+  function addStoneShader(m) {
+    if (!m || !m.isMeshStandardMaterial) return;
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uStone = stoneU;
+      shader.uniforms.uStoneLo = stoneLoU;
+      shader.uniforms.uStoneHi = stoneHiU;
+      shader.vertexShader = 'varying float vStoneY;\n' + shader.vertexShader.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\n  vStoneY = (modelMatrix * vec4(transformed, 1.0)).y;'
+      );
+      shader.fragmentShader = 'uniform float uStone;\nuniform float uStoneLo;\nuniform float uStoneHi;\nvarying float vStoneY;\n' + shader.fragmentShader
+        .replace('#include <map_fragment>', `#include <map_fragment>
+        float sgLocal = clamp((vStoneY - uStoneLo) / max(0.01, uStoneHi - uStoneLo), 0.0, 1.0);
+        float sgFront = mix(-0.25, 1.25, uStone);
+        float sgStone = 1.0 - smoothstep(sgFront - 0.13, sgFront + 0.13, sgLocal);
+        float sgEdge = smoothstep(0.0005, 0.03, uStone) * smoothstep(0.9995, 0.97, uStone) * clamp(1.0 - abs(sgLocal - sgFront) / 0.15, 0.0, 1.0);
+        float sgLum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 sgStoneCol = vec3(sgLum) * vec3(0.58, 0.59, 0.63) + vec3(0.09, 0.093, 0.10);
+        diffuseColor.rgb = mix(diffuseColor.rgb, sgStoneCol, sgStone);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.96, sgStone);`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(metalnessFactor, 0.0, sgStone);`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.0, 0.72, 0.36) * sgEdge * 1.15;`);
+    };
+    m.customProgramCacheKey = () => 'sg-stone-v1';
+    m.needsUpdate = true;
+  }
   root.traverse((o) => {
     if (STRIP.test(o.name)) {
       // keep the knight's own sword (unlocked with Wild Animals at Tier VI); strip the rest
@@ -86,6 +120,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       c.metalness = 0.0;
       c.envMapIntensity = 0.55;
       if ('sheen' in c) { c.sheen = 0.4; c.sheenRoughness = 0.75; c.sheenColor = new THREE.Color('#ffe0b0'); }
+      addStoneShader(c);
       matCache.set(m, c);
       return c;
     });
@@ -116,6 +151,92 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   function setAvatarOpacity(o) {
     const transparent = o < 0.999;
     for (const m of fadeMats) { m.transparent = transparent; m.opacity = o; }
+  }
+
+  // ---- god-view statue: instant set / transformation helpers ----
+  /** Freeze the pilgrim into a grey statue (or snap them back to flesh) with no animation. */
+  function setStoneInstant(on, { keepAnim = false } = {}) {
+    on = !!on;
+    state.transform = null;
+    state.stone = on;
+    state.stoneMix = on ? 1 : 0;
+    stoneU.value = on ? 1 : 0;
+    group.scale.setScalar(1);
+    group.rotation.set(0, state.yaw, 0);
+    setSpawnFx(false);
+    if (on && !keepAnim) {
+      anim.play('Idle', { fade: 0, loop: true, timeScale: 1, restart: true });
+      anim.update(0.45); // settle into a natural standing pose before freezing
+    }
+  }
+  /** Short transformation into stone (feet → head sweep, one turn, golden ring). */
+  function beginPetrify() {
+    if (!group.visible || state.downed || state.spawning || state.disappear) return false;
+    if (state.transform && state.transform.toStone) return true;
+    if (state.stone && !state.transform) return true;
+    if (state.shiftLock) setShiftLock(false);
+    if (!state.grounded) {
+      // secure any hop in progress so the statue settles on the ground, not in mid-air
+      state.vy = 0; state.grounded = true;
+      state.feetY = supportAt(pos.x, pos.z, state.feetY);
+      pos.y = state.feetY;
+    }
+    state.speed = 0; state.moving = false; state.running = false; state.forwardInput = false;
+    state.attackT = 0; state.hitT = 0; state.combatT = 99; state.swingStruck = false;
+    keys.clear();
+    const lo = pos.y, hi = pos.y + HEIGHT * 1.18;
+    stoneLoU.value = lo; stoneHiU.value = hi;
+    state.transform = { toStone: true, t: 0, dur: 0.7, from: state.stoneMix, to: 1, lo, hi, yaw: state.yaw };
+    anim.play('Idle', { fade: 0.1, loop: true, timeScale: 1, restart: true });
+    return true;
+  }
+  /** Short transformation out of stone: colour sweeps back up the body, spin + golden ring. */
+  function beginUnpetrify() {
+    if (!group.visible || state.downed) return false;
+    if (state.transform && !state.transform.toStone) return true;
+    if (!state.stone && !state.transform) return false;
+    const lo = pos.y, hi = pos.y + HEIGHT * 1.18;
+    stoneLoU.value = lo; stoneHiU.value = hi;
+    state.stone = false; // control returns once the transformation finishes
+    state.attackCd = 0; state.attackT = 0; state.hitT = 0; state.combatT = 99;
+    state.transform = { toStone: false, t: 0, dur: 0.7, from: state.stoneMix, to: 0, lo, hi, yaw: state.yaw };
+    anim.play('Idle', { fade: 0.1, loop: true, timeScale: 1, restart: true });
+    return true;
+  }
+  function tickTransform(dt) {
+    const tr = state.transform;
+    tr.t += dt;
+    const k = Math.min(1, tr.t / tr.dur);
+    const ease = k * k * (3 - 2 * k);
+    // colour ↔ stone sweep: progress runs 0→1 when petrifying and 1→0 when waking
+    const mix = tr.from + (tr.to - tr.from) * (tr.toStone ? ease : ease);
+    stoneU.value = mix; state.stoneMix = mix;
+    // one full turn, easing into the resting facing, and a soft mid-way pop
+    const turned = (1 - ease) * TAU;
+    group.rotation.set(0, tr.yaw + (tr.toStone ? turned : TAU - turned), 0);
+    group.scale.setScalar(1 + (tr.toStone ? 0.06 : 0.10) * Math.sin(k * Math.PI));
+    pos.y = state.feetY;
+    setSpawnFx(true, pos.x, pos.z, pos.y + 0.02, 0.6 + ease * 1.35, (1 - k) * 0.85);
+    if (state.active) placeCamera(dt, false);
+    anim.update(dt);
+    if (k >= 1) {
+      state.transform = null;
+      group.scale.setScalar(1);
+      group.rotation.set(0, tr.yaw, 0);
+      state.yaw = state.targetYaw = tr.yaw;
+      if (tr.toStone) {
+        state.stone = true; state.stoneMix = 1; stoneU.value = 1;
+        setSpawnFx(false);
+        try { window.dispatchEvent(new CustomEvent('avatar-petrified')); } catch (err) { /* ignore */ }
+      } else {
+        state.stone = false; state.stoneMix = 0; stoneU.value = 0;
+        setSpawnFx(false);
+        state.grounded = true; state.vy = 0;
+        anim.play('Idle', { fade: 0.12, loop: true, restart: true });
+        try { window.dispatchEvent(new CustomEvent('avatar-landed')); } catch (err) { /* ignore */ }
+        try { window.dispatchEvent(new CustomEvent('avatar-spawned')); } catch (err) { /* ignore */ }
+      }
+    }
   }
 
   const anim = new Anim(new THREE.AnimationMixer(root), gltf.animations);
@@ -159,6 +280,9 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     // and vanishes in place with a spin, scale pop/shrink, fade and golden ground rings)
     spawning: false, spawnT: 0, spawnGround: 0,
     disappear: false, disappearT: 0,
+    // god-view statue: the pilgrim stays in the valley as a grey stone figure, and both
+    // directions play a short transformation (spin + height sweep into / out of stone)
+    stone: false, stoneMix: 0, transform: null,
     dyingT: 0,
   };
   state.feetY = terrainAt(START.x, START.z);
@@ -203,7 +327,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
   /** A left-click sword swing: plays a 1H slash and fires 'avatar-swing' at the hit moment. */
   function tryAttack() {
-    if (!state.active || state.downed || state.spawning || state.disappear || !state.hasSword || !state.wielding || state.attackCd > 0) return false;
+    if (!state.active || state.downed || state.spawning || state.disappear || state.transform || state.stone || !state.hasSword || !state.wielding || state.attackCd > 0) return false;
     state.attackCd = 0.55;
     state.attackT = 0.45;
     state.swingStruck = false;
@@ -214,7 +338,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
   /** A wild animal's blow lands on the pilgrim (only while actively controlled). */
   function hurt(dmg) {
-    if (!state.active || state.downed || state.spawning || state.disappear) return { hp: state.hp, downed: state.downed, ignored: true };
+    if (!state.active || state.downed || state.spawning || state.disappear || state.transform || state.stone) return { hp: state.hp, downed: state.downed, ignored: true };
     const d = Math.max(0, Number(dmg) || 0);
     if (!d) return { hp: state.hp, downed: false };
     state.hp = Math.max(0, state.hp - d);
@@ -251,6 +375,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     state.shiftLock = false;
     state.disappear = false; state.disappearT = 0;
     state.spawning = true; state.spawnT = 0;
+    state.stone = false; state.stoneMix = 0; state.transform = null; stoneU.value = 0;
     state.wielding = false; applySwordVisibility();
     group.visible = true;
     pos.x = x; pos.z = z;
@@ -291,6 +416,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   function despawn() {
     state.spawning = false; state.spawnT = 0;
     state.disappear = false; state.disappearT = 0;
+    state.stone = false; state.stoneMix = 0; state.transform = null; stoneU.value = 0;
     state.wielding = false; applySwordVisibility();
     group.scale.setScalar(1);
     setAvatarOpacity(1);
@@ -299,17 +425,39 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
   /** Backwards-compatible summon helper: full HP, materialises at (x, z). */
   function summon(x = START.x, z = START.z, yaw = yaw0) { return spawnFromSky(x, z, yaw); }
-  /** Restore saved vitals without summoning effects (loading a valley). */
-  function restoreVitals({ hp, downed, wielding } = {}) {
+  /**
+   * Restore saved vitals / location without summoning effects (loading a valley, new game).
+   * In god view the pilgrim stands where they were left as a grey stone statue (`stone`).
+   */
+  function restoreVitals({ hp, downed, wielding, x, z, yaw, stone } = {}) {
     state.downed = !!downed;
     state.hp = state.downed ? 0 : clamp(Number.isFinite(Number(hp)) ? Number(hp) : state.maxHp, 1, state.maxHp);
     state.combatT = 99; state.attackCd = 0; state.attackT = 0; state.hitT = 0;
     state.spawning = false; state.disappear = false; state.dyingT = 0;
+    state.stone = false; state.stoneMix = 0; state.transform = null; stoneU.value = 0;
+    state.speed = 0; state.moving = false; state.running = false; state.forwardInput = false;
+    state.vy = 0; state.grounded = true;
+    const px = Number.isFinite(Number(x)) ? Number(x) : START.x;
+    const pz = Number.isFinite(Number(z)) ? Number(z) : START.z;
+    const pyaw = Number.isFinite(Number(yaw)) ? Number(yaw) : yaw0;
+    pos.x = px; pos.z = pz;
+    state.yaw = state.targetYaw = pyaw;
+    state.feetY = terrainAt(px, pz); pos.y = state.feetY;
+    group.rotation.set(0, pyaw, 0);
+    blocker.x = px; blocker.z = pz;
     state.wielding = !state.downed && !!wielding && state.hasSword;
     applySwordVisibility();
-    group.scale.setScalar(1); setAvatarOpacity(1); setSpawnFx(false);
-    group.visible = false; // god view: the pilgrim is despawned until spawned in
-    if (!state.downed) anim.play('Idle', { fade: 0.12, loop: true, restart: true });
+    setAvatarOpacity(1); setSpawnFx(false);
+    group.scale.setScalar(1); group.rotation.set(0, state.yaw, 0);
+    group.visible = false;
+    if (state.downed) { setStoneInstant(false); return; }
+    if (stone) {
+      setStoneInstant(true);
+      group.visible = true; // god view: the pilgrim stays in the valley as a stone statue
+    } else {
+      setStoneInstant(false);
+      anim.play('Idle', { fade: 0.12, loop: true, restart: true });
+    }
   }
 
   // ---- pointer lock plumbing (shift-lock traps the cursor in the middle of the screen) ----
@@ -608,7 +756,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       state.moving = false;
       state.running = false;
       state.forwardInput = false;
-      if (state.grounded) anim.play('Idle', { fade: 0.22 });
+      if (state.grounded && !state.stone && !state.transform) anim.play('Idle', { fade: 0.22 });
     }
   }
 
@@ -625,6 +773,8 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
       }
       return;
     }
+    if (state.transform) { tickTransform(dt); return; }
+    if (state.stone) return; // statue: frozen in the valley until the god walks again
     if (state.spawning) {
       state.spawnT += dt;
       const k = Math.min(1, state.spawnT / 0.6);
@@ -811,11 +961,17 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     get hasSword() { return state.hasSword; },
     get attacking() { return state.attackT > 0; },
     setSword, toggleSword, tryAttack, attack: tryAttack, hurt, summon, spawnFromSky, spawnAt, beginAscend, beginVanish, despawn, restoreVitals,
+    beginPetrify, beginUnpetrify, setStoneInstant,
     get wielding() { return state.wielding; },
     get spawning() { return state.spawning; },
     get disappearing() { return state.disappear; },
     get descending() { return state.spawning; },
     get ascending() { return state.disappear; },
+    get stone() { return state.stone; },
+    get stoneMix() { return state.stoneMix; },
+    get transforming() { return !!state.transform; },
+    get petrifying() { return !!(state.transform && state.transform.toStone); },
+    get unpetrifying() { return !!(state.transform && !state.transform.toStone); },
     get visible() { return !!group.visible; },
     /** snap the follow camera (azimuth around the pilgrim, elevation, distance) */
     setCam(az = state.yaw + Math.PI, el = CAM.el, dist = CAM.dist) {
