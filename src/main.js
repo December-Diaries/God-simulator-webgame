@@ -2528,8 +2528,9 @@ async function boot() {
       if (selected && selected.isAnimal && !cattle.goats.includes(selected) && !wilds.wilds.includes(selected)) deselect();
       if (now - lastWildMsgAt > 1800) {
         lastWildMsgAt = now;
-        if (res.killed) flashPreach(`A ${cfg.noun} has mauled ${res.info.name}${res.info.ownerName ? ` (${res.info.ownerName}'s)` : ''}!`, true);
-        else flashPreach(`A ${cfg.noun} attacks ${res.info.name} — it bolts away in terror`, true);
+        const nm = res.info.ownerName ? res.info.name : `the ${res.info.name}`;
+        if (res.killed) flashPreach(`A ${cfg.noun} has mauled ${nm}!`, true);
+        else flashPreach(`A ${cfg.noun} attacks ${nm} — it bolts away in terror`, true);
       }
     }
   }
