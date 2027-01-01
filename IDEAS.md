@@ -101,7 +101,7 @@ doubt, ask before building; **repeat these back when asked what is still pending
   or is free after 480 s (one game day). Spawning/returning uses a sky fall/ascent
   animation (no flash; the follow camera drops with the pilgrim, and on ascent stays on
   the ground watching the pilgrim rise until they vanish and the god camera takes over
-  from that departure spot with the same viewing direction),
+  at the same coordinates the pilgrim left from, with the same viewing direction),
   the avatar is despawned in god mode, and every entry/summon drops the pilgrim
   **vertically from the god camera's own coordinates** (directly above the ground beneath
   the camera) — the two-option sky-drop menu was removed on request. State saves (HP, downed,

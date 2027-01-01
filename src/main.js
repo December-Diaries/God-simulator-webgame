@@ -2098,13 +2098,20 @@ async function boot() {
     clearTimeout(hintTimer);
     hintTimer = setTimeout(() => hintEl.classList.add('faded'), ms);
   }
-  /** When leaving the avatar, start the god view from the spot the pilgrim went up from,
-   *  keeping the same viewing direction as the avatar follow camera. */
+  /**
+   * When leaving the avatar, place the god camera AT the spot the pilgrim went up from
+   * (same x,z coordinates as the avatar) while keeping the avatar follow camera's view
+   * direction. That way dropping the pilgrim again from god view lands exactly where
+   * they left. The rig orbits a focus point, so offset the focus behind the camera spot.
+   */
   function alignGodViewToAvatar() {
+    const px = avatar.pos.x, pz = avatar.pos.z;
     const az = avatar.state && Number.isFinite(avatar.state.az) ? avatar.state.az
       : (Number.isFinite(avatar.state && avatar.state.tAz) ? avatar.state.tAz : HOME.az);
-    rig.setFocus(avatar.pos.x, avatar.pos.z, true);
-    rig.setView(az, HOME.el, HOME.dist);
+    const el = HOME.el, dist = HOME.dist;
+    const horiz = Math.cos(el) * dist;
+    rig.setFocus(px - Math.sin(az) * horiz, pz - Math.cos(az) * horiz, true);
+    rig.setView(az, el, dist);
   }
   function setMode(next, { silent = false, flash = true, fromSpawn = false } = {}) {
     if (sim.cutsceneActive) return;
