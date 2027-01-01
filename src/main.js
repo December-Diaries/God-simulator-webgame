@@ -18,7 +18,7 @@ import { createFaith, TIERS, ABILITIES, ABILITY_ORDER, ABILITY_KEYS, WEATHER_ORD
 import { loadWilds, WILDS, WILD_ORDER } from './wild.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
-import { createGrave } from './graves.js';
+import { createGrave, graveHitboxes } from './graves.js';
 import { createGrab } from './grab.js';
 import { readStore, saveSlot, deleteSlot, renameSlot, setActiveSlot, cleanName, storageAvailable, SLOT_COUNT } from './save.js';
 import { Soundscape } from './audio.js';
@@ -363,7 +363,10 @@ async function boot() {
   let muted = false;
 
   // the player's golden pilgrim (the god's own avatar body; despawned in god view)
-  const avatar = await loadAvatar({ world, scene, camera, dom: stage, idolField: idol.collision, others: () => [follower, ...npcs.blockers, ...cattle.blockerList, ...wilds.blockerList] });
+  const avatar = await loadAvatar({ world, scene, camera, dom: stage, idolField: idol.collision, others: () => [
+    ...(follower.blocker && follower.blocker.graveDone ? [] : [follower]),
+    ...npcs.blockers.filter((b) => !b.graveDone), ...cattle.blockerList, ...wilds.blockerList,
+  ] });
   follower.setBlockers([avatar.blocker, ...npcs.blockers]);
   avatar.despawn();
   avatar.group.visible = false;
@@ -474,10 +477,12 @@ async function boot() {
     if (obj.group) obj.group.visible = false;
     const d = obj.debug || {};
     d.graveBuilt = true;
-    if (obj.blocker) obj.blocker.r = 0.36;
-    const obs = { x, z, r: 0.34, prop: true, grave: true };
-    world.obstacles.push(obs);
-    if (world.walkObstacles) world.walkObstacles.push(obs);
+    if (obj.blocker) { obj.blocker.r = 0.36; obj.blocker.graveDone = true; }
+    // collision wrapping the visible mound + headstone (with tops, so the pilgrim can hop on)
+    for (const obs of graveHitboxes({ x, z, yaw, groundY: world.groundHeight(x, z) })) {
+      world.obstacles.push(obs);
+      if (world.walkObstacles) world.walkObstacles.push(obs);
+    }
   }
   function updateGraves() {
     for (const n of npcs.npcs) {
@@ -2922,14 +2927,14 @@ async function boot() {
 
     // ---- the follower's small life ----
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
-    const followerBlock = (follower.held || follower.falling) ? null : { x: follower.pos.x, z: follower.pos.z, r: follower.blocker ? follower.blocker.r : 0.26, person: true };
+    const followerBlock = (follower.held || follower.falling || (follower.blocker && follower.blocker.graveDone)) ? null : { x: follower.pos.x, z: follower.pos.z, r: follower.blocker ? follower.blocker.r : 0.26, person: true };
     const aBlock = { x: avatar.blocker.x, z: avatar.blocker.z, r: avatar.blocker.r, person: true };
     const npcEnv = {
       wx, night: daytime.night, homestead, cattle, npcs, village, faith,
       tod: sim.tod, elapsed: sim.time,
       avatarBlock: aBlock, followerBlock,
       hutBlock: homestead.built ? { x: homestead.site.x, z: homestead.site.z, r: 0.86 } : null,
-      people: [...npcs.blockers, aBlock, ...(followerBlock ? [followerBlock] : []), ...wilds.blockerList],
+      people: [...npcs.blockers.filter((b) => !b.graveDone), aBlock, ...(followerBlock ? [followerBlock] : []), ...wilds.blockerList],
     };
     follower.update(dt, sim.time, { wx, night: daytime.night, homestead, cattle, camYaw, npcs, elapsed: sim.time });
     npcs.update(dt, sim.time, npcEnv);
@@ -2939,7 +2944,7 @@ async function boot() {
     // the herd keeps clear of people (unless one is being carried by the god) and of logs
     const avoid = [aBlock];
     if (followerBlock) avoid.push(followerBlock);
-    for (const b of npcs.blockers) avoid.push({ x: b.x, z: b.z, r: b.r || 0.26, person: true });
+    for (const b of npcs.blockers) if (!b.graveDone) avoid.push({ x: b.x, z: b.z, r: b.r || 0.26, person: true });
     for (const l of homestead.logs) if (l.state === 'rest') avoid.push({ x: l.x, z: l.z, r: 0.34 });
     cattle.update(dt, sim.time, avoid, { night: daytime.night, rain: wx.rain, storm: wx.storm });
     wilds.update(dt, sim.time, {

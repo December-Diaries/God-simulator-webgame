@@ -109,7 +109,9 @@ doubt, ask before building; **repeat these back when asked what is still pending
   free timer, last spot, sword drawn).
 - **Graves & vacant homes** — 1 game day (480 s) after a villager/Mira dies, the body
   vanishes and a named procedural **grave** (ink plaque, rounded headstone, mound,
-  pebbles, flowers) appears at the spot; graves persist and are obstacles. Pets of the
+  pebbles, flowers) appears at the spot; graves persist and use model-wrapping hit
+  boxes with tops (mound circles + headstone) so the pilgrim can hop onto/over them but
+  cannot clip through. Pets of the
   dead keep visiting the grave (anchor = death spot, check-ins every 7–15 s, don't leave
   the valley). A dead resident's house becomes vacant and a new settler moves in, at
   most **one new settler per 2 game days (960 s)**; settlers use NEWCOMERS + SETTLERS

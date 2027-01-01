@@ -47,6 +47,26 @@ function drawGraveName(ctx, w, h, name) {
   ctx.restore();
 }
 
+/**
+ * Collision circles wrapping the grave model (no bigger than the visible stone/mound).
+ * All carry a `top` world height, so the pilgrim can hop onto the mound or the headstone
+ * and over the grave like a boulder instead of clipping through it.
+ */
+export function graveHitboxes({ x = 0, z = 0, yaw = 0, groundY = 0 } = {}) {
+  const cs = Math.cos(yaw), sn = Math.sin(yaw);
+  const at = (lx, lz) => ({ x: x + lx * cs + lz * sn, z: z - lx * sn + lz * cs });
+  const out = [];
+  // dirt mound (oval): centre circle + a smaller one at each end
+  for (const [lz, r] of [[-0.12, 0.60], [0.32, 0.45], [-0.56, 0.45]]) {
+    const p = at(0, lz);
+    out.push({ x: p.x, z: p.z, r, top: groundY + 0.14, prop: true, grave: true });
+  }
+  // rounded headstone (at the back of the mound)
+  const h = at(0, -0.62);
+  out.push({ x: h.x, z: h.z, r: 0.34, top: groundY + 0.82, prop: true, grave: true });
+  return out;
+}
+
 export function createGrave({ name = 'Unknown', x = 0, z = 0, yaw = 0, groundY = 0 }) {
   const g = new THREE.Group();
   g.name = 'Grave';

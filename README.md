@@ -469,7 +469,9 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   Mira is slain, their body vanishes and a **procedural low-poly grave** appears in its
   place: rounded mossy headstone, dirt mound, pebbles and wildflowers, with the dead
   person's **name painted in ink on a little plaque** (both sides). Graves persist in
-  saves and are solid obstacles. A dead owner's **pets keep visiting the grave** — the
+  saves and carry a **model-fitting multi-circle hit box** (three mound circles + the
+  headstone, each with a `top` height) — the pilgrim cannot clip through the mound or
+  stone, but can **hop onto the grave (mound or headstone) and over it** like a boulder. A dead owner's **pets keep visiting the grave** — the
   grave is where the owner last lay, so they check in there every 7–15 s (instead of
   24–54 s) and never give up the valley for lack of a shed. The cottage of a dead
   villager becomes **vacant**: once the 2-day newcomer cooldown is up (at most **one new
