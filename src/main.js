@@ -1901,6 +1901,7 @@ async function boot() {
     // ---- avatar health bar, summon button label & sword unlock ----
     avatar.setSword(faith.isUnlocked('wild'));
     const onFoot = (mode === 'avatar' || petrifyHold) && !avatar.downed;
+    if (powersEl) powersEl.classList.toggle('walking', onFoot); // god power buttons hidden on foot
     if (avatarHpEl) {
       avatarHpEl.hidden = !onFoot;
       if (onFoot) {
@@ -2144,6 +2145,7 @@ async function boot() {
     }
     if (modeLabel) modeLabel.textContent = onFoot ? 'Return to the god view' : 'Walk the meadow';
     if (hintText) hintText.textContent = HINTS[onFoot ? 'avatar' : 'god'];
+    if (powersEl) powersEl.classList.toggle('walking', !!onFoot); // hide the god power buttons on foot
     if (hud.classList.contains('visible')) refreshHint(onFoot ? 12000 : 9000);
   }
   function refreshHint(ms) {
@@ -2170,6 +2172,12 @@ async function boot() {
       mode = 'avatar';
       sim.introActive = false;
       if (grab.busy) grab.cancel();
+      // any pending god placement / open god menu belongs to the god view: cancel it on foot
+      if (placing) cancelPlacement();
+      closeAnimalMenu();
+      closeWeatherMenu();
+      closeWildMenu();
+      setFaithPanel(false);
       deselect();
       avatar.setActive(true);
       rig.enabled = false;

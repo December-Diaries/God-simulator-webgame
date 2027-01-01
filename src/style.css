@@ -502,6 +502,10 @@ html, body {
 .faith-card[aria-expanded="true"] .faith-next::after { content: ' ▴'; }
 .faith-card .faith-next::after { content: ' ▾'; opacity: 0.7; font-size: 8px; }
 .powers.charging .faith-card { box-shadow: 0 0 0 1px rgba(255, 214, 140, 0.42), 0 0 20px rgba(255, 178, 80, 0.3); }
+/* on foot (avatar mode): the god's power buttons, cooldown line and sky caption step aside */
+.powers.walking .abilities,
+.powers.walking .cd-status,
+.powers.walking .weather-state { display: none; }
 .powers.spent .faith-card { box-shadow: 0 0 0 1px rgba(255, 214, 140, 0.25); }
 .powers.deny .faith-card { animation: faithDeny 0.4s ease; }
 @keyframes faithDeny {
@@ -1418,23 +1422,24 @@ html, body {
 .shift-reticle {
   position: fixed;
   left: 50%; top: 50%;
-  width: 26px; height: 26px;
-  margin: -13px 0 0 -13px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 240, 214, 0.6);
-  box-shadow: 0 0 14px rgba(255, 190, 110, 0.4), inset 0 0 7px rgba(255, 220, 170, 0.22);
+  width: 20px; height: 20px;
+  margin: -10px 0 0 -10px;
   pointer-events: none;
   z-index: 80;
   display: none;
 }
-.shift-reticle::before {
+/* a plain dull-black X (two crossed strokes) — no ring, no glow */
+.shift-reticle::before,
+.shift-reticle::after {
   content: '';
   position: absolute; left: 50%; top: 50%;
-  width: 4px; height: 4px; margin: -2px 0 0 -2px;
-  border-radius: 50%;
-  background: rgba(255, 244, 222, 0.92);
-  box-shadow: 0 0 6px rgba(255, 200, 130, 0.8);
+  width: 20px; height: 2.6px;
+  margin: -1.3px 0 0 -10px;
+  border-radius: 2px;
+  background: rgba(20, 17, 13, 0.78);
 }
+.shift-reticle::before { transform: rotate(45deg); }
+.shift-reticle::after { transform: rotate(-45deg); }
 body.shift-lock .shift-reticle { display: block; }
 html.pointer-locked, html.pointer-locked body, html.pointer-locked canvas { cursor: none; }
 
