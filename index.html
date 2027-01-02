@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f3ddbd" />
+    <title>Small Gods — the clearing</title>
+    <meta name="description" content="A cozy little god sim. The Kindly Watcher keeps the meadow, and a dozen villagers come to pray." />
+    <link rel="preload" href="./fonts/CormorantGaramond-600.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="./fonts/Manrope-500.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./fonts/fonts.css" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f1d9b6'/%3E%3Cpath d='M32 12c2 9 7 13 16 20-9 7-14 11-16 20-2-9-7-13-16-20 9-7 14-11 16-20z' fill='%23c9852f'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23fff3d6'/%3E%3C/svg%3E" />
+    <script type="module" crossorigin src="./assets/index-BLQ_C_YQ.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DM5uBk7s.css">
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage" aria-label="A stone idol holding a glowing ember in a sunlit forest clearing, with villagers gathering to pray."></div>
+
+      <!-- Intro / loading veil -->
+      <div id="veil" class="veil">
+        <div class="veil-inner">
+          <div class="veil-mark" aria-hidden="true">
+            <svg viewBox="0 0 120 120" width="72" height="72">
+              <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="1.1" stroke-dasharray="1.5 5.5" stroke-linecap="round" opacity="0.55" />
+              <circle cx="60" cy="60" r="40" fill="none" stroke="currentColor" stroke-width="1" opacity="0.35" />
+              <path d="M60 26c3.2 12.5 9.5 18.8 22 26-12.5 7.2-18.8 13.5-22 26-3.2-12.5-9.5-18.8-22-26 12.5-7.2 18.8-13.5 22-26z" fill="currentColor" opacity="0.9" />
+              <circle cx="60" cy="52" r="6.2" fill="#fff4dc" />
+            </svg>
+          </div>
+          <h1 class="veil-title">Small Gods</h1>
+          <p class="veil-sub">the clearing &middot; first light</p>
+          <div class="veil-progress" id="veil-progress">
+            <span class="veil-dot"></span><span id="veil-status">gathering the meadow</span>
+          </div>
+          <div id="slots" class="slots" aria-label="Your keepers"></div>
+          <p class="slots-note" id="slots-note">Three named keepers are kept in this browser &middot; sound on &middot; headphones welcome</p>
+        </div>
+      </div>
+
+      <!-- In-scene HUD (kept deliberately spare) -->
+      <div id="hud" class="hud" aria-hidden="true">
+        <header class="hud-top">
+          <div class="wordmark">Small Gods</div>
+          <div class="sub">the clearing &middot; <span id="tod-label">golden hour</span></div>
+        </header>
+        <aside id="powers" class="powers" aria-label="Faith and powers">
+          <div class="faith-card" id="faith-card" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-controls="faith-panel" title="Faith grows with every follower and their devotion. Click to see the whole path of Faith tiers and what each unlocks.">
+            <div class="faith-head">
+              <span class="faith-title">Faith</span>
+              <span class="faith-tier" id="faith-tier">A Faint Spark</span>
+            </div>
+            <div class="faith-main">
+              <span class="faith-sigil" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2.8c1.1 3.1 3.1 4.8 5.5 6.7-2.1 2.1-3.7 4.4-5.5 8.7-1.8-4.3-3.4-6.6-5.5-8.7C8.9 7.6 10.9 5.9 12 2.8z" fill="currentColor" fill-opacity="0.28" />
+                  <path d="M5.2 20.8h13.6" />
+                </svg>
+              </span>
+              <span class="faith-num" id="faith-num">0</span>
+              <span class="faith-next" id="faith-next"></span>
+            </div>
+            <div class="faith-bar" id="faith-bar" role="progressbar" aria-label="Faith" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="faith-fill" class="faith-fill"></span></div>
+          </div>
+          <div class="points-card">
+            <div class="points-row"><span class="points-name">Faith Points</span><span class="points-val"><b id="points-num">40</b><em id="points-rate">+0.1/s</em></span></div>
+            <div class="points-bar" id="points-bar" role="progressbar" aria-label="Faith Points" aria-valuemin="0" aria-valuemax="60" aria-valuenow="40"><span id="points-fill" class="points-fill"></span></div>
+          </div>
+          <div class="follower-card" id="follower-card">
+            <div class="card-tabs" role="tablist" aria-label="Who to show">
+              <button id="card-tab-followers" class="card-tab on" type="button" role="tab" aria-selected="true" title="Browse your followers">Followers</button>
+              <button id="card-tab-favourites" class="card-tab" type="button" role="tab" aria-selected="false" title="Browse everyone and every creature you starred as a favourite">
+                <svg class="tab-star" viewBox="0 0 24 24" width="9" height="9" aria-hidden="true"><path d="M12 2.6l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17l-5.7 3.1 1.2-6.4L2.8 9.3l6.4-.8z" fill="currentColor"/></svg>
+                Favourites<span id="fav-count" class="fav-count"></span>
+              </button>
+            </div>
+            <div class="follower-row">
+              <button id="follower-prev" class="follower-nav" type="button" aria-label="Previous follower" title="Previous follower">&#8249;</button>
+              <span class="follower-name" id="follower-name">First follower</span>
+              <span class="follower-act" id="follower-act">looking around</span>
+              <button id="follower-next" class="follower-nav" type="button" aria-label="Next follower" title="Next follower">&#8250;</button>
+              <button id="follower-locate" class="follower-locate" type="button" aria-label="Move the god's eye to them" title="Locate — fly the god's camera to them (F)">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2.6v4M12 17.4v4M2.6 12h4M17.4 12h4"/></svg>
+              </button>
+            </div>
+            <div class="dev-row" id="follower-dev-row">
+              <span class="dev-label" id="dev-label">Devotion</span><div class="dev-bar"><span id="dev-fill"></span></div><span class="dev-num" id="dev-num">8%</span>
+            </div>
+            <div class="follower-wish" id="follower-wish" hidden></div>
+          </div>
+          <div class="abilities" role="group" aria-label="Powers">
+            <button class="ability" id="ab-timber" data-ability="timber" type="button" aria-pressed="false" title="Spawn Resources — 12 faith points (1): choose where three logs fall">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="10.2" width="11.4" height="6.2" rx="1.2" />
+                <ellipse cx="15.4" cy="13.3" rx="2.1" ry="3.1" />
+                <path d="M15.4 12v2.6M7.4 10.2L9.2 6.6l1.6 3.6" />
+              </svg>
+              <span class="ab-cost">12</span>
+              <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
+              <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
+            </button>
+            <div class="ability-wrap">
+              <button class="ability" id="ab-cattle" data-ability="cattle" data-animal="goat" type="button" aria-pressed="false" title="Spawn Animals (2): choose an animal with the small arrow, then click to place it">
+                <svg class="ab-ico ico-goat" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.2 8.2c1.4-.2 2.4.4 2.9 1.6h5.8c.5-1.2 1.5-1.8 2.9-1.6"/><path d="M9.1 9.8C9.1 8.8 10.4 8 12 8s2.9.8 2.9 1.8c0 3.6-1.3 6.6-2.9 6.6s-2.9-3-2.9-6.6z"/><circle cx="10.6" cy="12" r="0.75" fill="currentColor" stroke="none"/><circle cx="13.4" cy="12" r="0.75" fill="currentColor" stroke="none"/><path d="M10.5 14.6c.9.6 2.1.6 3 0"/></svg>
+                <svg class="ab-ico ico-dog" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 7.6c-1.2-.4-1.9-1.3-2-2.6 1.5.1 2.5.7 3 1.8M17.4 7.6c1.2-.4 1.9-1.3 2-2.6-1.5.1-2.5.7-3 1.8"/><path d="M6.6 7.6C6.6 6 8.6 4.8 12 4.8s5.4 1.2 5.4 2.8c0 1.4-.4 3-1.2 4.4-.4 2-2 3.8-4.2 3.8s-3.8-1.8-4.2-3.8c-.8-1.4-1.2-3-1.2-4.4z"/><circle cx="9.7" cy="10.3" r="0.75" fill="currentColor" stroke="none"/><circle cx="14.3" cy="10.3" r="0.75" fill="currentColor" stroke="none"/><path d="M10.8 13.2c.7.6 1.7.6 2.4 0"/><path d="M9.4 14.6c.8 1 1.7 1.4 2.6 1.4s1.8-.4 2.6-1.4"/></svg>
+                <svg class="ab-ico ico-cat" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 9.6 6 4.4l3.6 2.5a7.4 7.4 0 0 1 4.8 0L18 4.4l-.4 5.2c.5.8.8 1.7.8 2.7 0 3-2.9 5.2-6.4 5.2s-6.4-2.2-6.4-5.2c0-1 .3-1.9.8-2.7z"/><circle cx="9.8" cy="11.4" r="0.75" fill="currentColor" stroke="none"/><circle cx="14.2" cy="11.4" r="0.75" fill="currentColor" stroke="none"/><path d="M11 13.7h2l-1 1.1z" fill="currentColor"/><path d="M4.6 12.6 2.6 12M4.8 14.2 2.9 14.6M19.4 12.6l2-.6M19.2 14.2l1.9.4"/></svg>
+                <svg class="ab-ico ico-duck" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 15.2c0-2.2 1.8-3.8 4.4-3.8 2.1 0 3.6 1 4.2 2.6"/><path d="M13.2 14c0-3 1-5 1-7.2 0-1.1.8-1.9 1.9-1.9 1.2 0 2.2.9 2.2 2.1 0 1.5-1.1 2.6-2.5 2.7-.2 1.4-.3 2.7-.3 4.2 0 2.4-2 4.1-5.2 4.1-2.7 0-4.5-1.2-5.1-2.9"/><circle cx="17.4" cy="7.8" r="0.65" fill="currentColor" stroke="none"/><path d="M19.4 8.3l1.8.8-1.7.9M8.6 19.6v1.3M12.6 19.6v1.3"/></svg>
+                <svg class="ab-ico ico-chicken" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.6 13.6c0-3 2-5.2 4.6-5.2 2.4 0 4 1.6 4.4 3.8.2 1.1 1.2 1.6 2 1.1"/><path d="M7.6 13.6c-.3 2.2.9 4 3.2 4.3 2.9.4 5.2-1.2 5.6-3.6"/><path d="M11.6 8.6c-.3-1-.1-1.9.7-2.6M14 8.8c.5-.9.5-1.9 0-2.9"/><circle cx="16.2" cy="10.8" r="0.7" fill="currentColor" stroke="none"/><path d="M17.8 12.3l1.6.7-1.5.8M9.4 17.7v2M13.4 17.9v2"/></svg>
+                <svg class="ab-ico ico-cow" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 6.8c-.9-1-1-2.1-.5-3.2M17.6 6.8c.9-1 1-2.1.5-3.2"/><path d="M6.2 7.4C6.2 5.8 8 4.6 12 4.6s5.8 1.2 5.8 2.8c0 2.4-.6 4.8-2 6.9-1 1.5-2.2 2.4-3.8 2.4s-2.8-.9-3.8-2.4c-1.4-2.1-2-4.5-2-6.9z"/><path d="M8.8 15.2c.6 1.2 1.7 2 3.2 2s2.6-.8 3.2-2"/><circle cx="9.8" cy="10.2" r="0.75" fill="currentColor" stroke="none"/><circle cx="14.2" cy="10.2" r="0.75" fill="currentColor" stroke="none"/><path d="M10.6 13.1c1 .5 1.8.5 2.8 0"/></svg>
+                <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
+                <span class="ab-cost" id="cattle-cost" title="Faith Points needed for the selected animal">14</span>
+                <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
+              </button>
+              <button class="ab-pick" id="animal-pick" type="button" aria-label="Choose which animal to spawn" aria-haspopup="menu" aria-expanded="false" title="Choose which animal Spawn Animals brings">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="ability-wrap" id="weather-wrap">
+              <button class="ability" id="ab-weather" data-ability="weather" data-weather="rain" type="button" aria-pressed="false" title="Weather: Rain — 14 faith points (3): cast, then switch sky with the small arrow">
+                <svg class="ab-ico weather-ico w-rain" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 14.4a3.5 3.5 0 0 1 .5-7 4.9 4.9 0 0 1 9.3 1.2A2.95 2.95 0 0 1 17 14.4H7z" />
+                  <path d="M8.4 17.2l-.9 2.5M12.3 17.2l-.9 2.5M16.2 17.2l-.9 2.5" />
+                </svg>
+                <svg class="ab-ico weather-ico w-sunbeam" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="8.6" r="3.5" />
+                  <path d="M12 2.4v1.4M12 13.4v1.2M5.6 8.6H4.2M19.8 8.6h-1.4M7.4 4l-1-1M17.6 4l1-1" />
+                  <path d="M8.3 16.2l-1.7 4.2M12 16.5v4.1M15.7 16.2l1.7 4.2" opacity="0.75" />
+                </svg>
+                <svg class="ab-ico weather-ico w-storm" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M7 13.4a3.3 3.3 0 0 1 .5-6.6 4.7 4.7 0 0 1 8.9 1.1A2.8 2.8 0 0 1 17 13.4H7z" />
+                  <path d="M12.9 14.1l-2.4 3.3h2.6l-1.6 3.7" />
+                </svg>
+                <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
+                <span class="ab-cost" id="weather-cost" title="Faith Points needed for the selected sky">14</span>
+                <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
+              </button>
+              <button class="ab-pick" id="weather-pick" type="button" aria-label="Choose the weather" aria-haspopup="menu" aria-expanded="false" title="Choose the weather — Rain, Sunbeam or Storm">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="ability-wrap" id="wild-wrap">
+              <button class="ability" id="ab-wild" data-ability="wild" data-wild="wolf" data-wild-type="wolf" type="button" aria-pressed="false" title="Wild Animals (4): choose a wolf or bear with the small arrow, then click to loose it on the valley">
+                <svg class="ab-ico wild-ico wf-wolf" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5.6 9.2 4.2 4.2l4.6 2.6a8.2 8.2 0 0 1 6.4 0l4.6-2.6-1.4 5c.8 1.2 1.2 2.7 1.2 4.2 0 4-3.4 6.8-7.6 6.8s-7.6-2.8-7.6-6.8c0-1.5.4-3 1.2-4.2z"/>
+                  <circle cx="10" cy="12.4" r="0.7" fill="currentColor" stroke="none"/><circle cx="14" cy="12.4" r="0.7" fill="currentColor" stroke="none"/>
+                  <path d="M12 13.8v1.5M10.7 16.2c.9.8 1.7.8 2.6 0"/>
+                </svg>
+                <svg class="ab-ico wild-ico wf-bear" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="6.4" cy="7" r="2.4"/><circle cx="17.6" cy="7" r="2.4"/>
+                  <path d="M6.4 10.2C6.4 7.8 8.8 6 12 6s5.6 1.8 5.6 4.2c0 4.4-2.2 8-5.6 8s-5.6-3.6-5.6-8z"/>
+                  <circle cx="9.8" cy="11.6" r="0.75" fill="currentColor" stroke="none"/><circle cx="14.2" cy="11.6" r="0.75" fill="currentColor" stroke="none"/>
+                  <ellipse cx="12" cy="14.2" rx="2.5" ry="2"/>
+                  <path d="M12 13.4v1.4M10.9 15.4c.6.5 1.6.5 2.2 0"/>
+                </svg>
+                <span class="ab-lock" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="11" width="13" height="9" rx="2.2"/><path d="M8.5 11V8.3a3.5 3.5 0 0 1 7 0V11"/></svg></span>
+                <span class="ab-cost" id="wild-cost" title="Faith Points needed for the selected wild animal">18</span>
+                <span class="ab-sweep" aria-hidden="true"></span><span class="ab-cd" aria-hidden="true"></span>
+              </button>
+              <button class="ab-pick" id="wild-pick" type="button" aria-label="Choose which wild animal to loose" aria-haspopup="menu" aria-expanded="false" title="Choose which wild animal Wild Animals looses">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+            </div>
+          </div>
+          <div id="animal-menu" class="animal-menu" role="menu" aria-label="Choose an animal" aria-hidden="true"></div>
+          <div id="weather-menu" class="animal-menu weather-menu" role="menu" aria-label="Choose the weather" aria-hidden="true"></div>
+          <div id="wild-menu" class="animal-menu wild-menu" role="menu" aria-label="Choose a wild animal" aria-hidden="true"></div>
+          <div id="cd-status" class="cd-status" aria-live="polite"></div>
+          <div id="weather-state" class="weather-state">clear skies</div>
+
+          <!-- the whole road of Faith: opened by clicking the Faith card -->
+          <div id="faith-panel" class="faith-panel" role="dialog" aria-label="Faith progression" hidden>
+            <div class="fp-head">
+              <div class="fp-heading">
+                <div class="fp-kicker">The Path of Faith</div>
+                <div class="fp-title" id="fp-title">A Faint Spark</div>
+              </div>
+              <button id="faith-close" class="fp-close" type="button" aria-label="Close Faith progression" title="Close (Esc)">&times;</button>
+            </div>
+            <p class="fp-sub" id="fp-sub">Faith grows with every follower and their devotion. Tier thresholds unlock powers for good.</p>
+            <ol class="fp-list" id="fp-list"></ol>
+            <div class="fp-foot" id="fp-foot"></div>
+          </div>
+        </aside>
+
+        <!-- clicking a follower opens their heart: mood, desires, faith, and a nudge to preach -->
+        <aside id="inspector" class="inspector" aria-label="Follower" aria-hidden="true">
+          <button id="insp-locate" class="insp-close insp-locate" type="button" aria-label="Move the god's eye to them" title="Locate — fly the god's camera to them (F)">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.4"/><path d="M12 2.6v4M12 17.4v4M2.6 12h4M17.4 12h4"/></svg>
+          </button>
+          <button id="insp-fav" class="insp-close insp-fav" type="button" aria-label="Mark as favourite" aria-pressed="false" title="Mark as favourite — stars appear above their head and in the Favourites card">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" fill-opacity="0.12" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.9l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.7l-5.5 2.9 1.2-6.1-4.5-4.2 6.1-.8z"/></svg>
+          </button>
+          <button id="inspector-close" class="insp-close" type="button" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+          <div class="insp-head">
+            <span class="insp-halo" id="insp-halo" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="16" cy="9.2" rx="9.2" ry="3.7" />
+                <path d="M16 13.4l1.8 3.1 3.4.7-2.4 2.6.4 3.5-3.2-1.6-3.2 1.6.4-3.5-2.4-2.6 3.4-.7z" fill="currentColor" fill-opacity="0.35" />
+              </svg>
+            </span>
+            <div class="insp-id">
+              <div class="insp-name" id="insp-name">Mira</div>
+              <div class="insp-role" id="insp-role">the first follower</div>
+            </div>
+          </div>
+          <div class="insp-block" id="insp-mood-block">
+            <div class="insp-row"><span class="insp-label" id="insp-mood-label">Mood</span><span class="insp-mood" id="insp-mood">hopeful</span></div>
+            <p class="insp-line" id="insp-mood-line"></p>
+          </div>
+          <div class="insp-block" id="insp-bar-block">
+            <div class="insp-row"><span class="insp-label" id="insp-bar-label">Faith</span><span class="insp-pct" id="insp-pct">8%</span></div>
+            <div class="insp-bar"><span id="insp-fill"></span></div>
+            <p class="insp-line insp-faith" id="insp-faith-note"></p>
+          </div>
+          <div class="insp-block" id="insp-purse-block">
+            <div class="insp-row"><span class="insp-label" id="insp-purse-label">Purse</span><span class="insp-purse" id="insp-purse">0 coins</span></div>
+            <p class="insp-line insp-goods" id="insp-goods"></p>
+          </div>
+          <div class="insp-block" id="insp-desires-block">
+            <span class="insp-label" id="insp-desires-label">Desires</span>
+            <ul class="insp-desires" id="insp-desires"></ul>
+            <p class="insp-line insp-desire-note" id="insp-desires-note" hidden></p>
+            <button class="insp-reveal" id="insp-reveal" type="button" hidden>Read their heart · 8 Faith Points</button>
+          </div>
+          <button class="insp-preach" id="insp-preach" type="button" disabled>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5v3l3 1v4h2.4v-3.4l2 .6 6.6 3.3V5.6L9.4 9.4z"/><path d="M19.5 9.2a4 4 0 0 1 0 5.6"/></svg>
+            <span class="insp-preach-label" id="insp-preach-label">Nudge to preach</span>
+            <em id="insp-preach-note">bring them near a non-believer</em>
+          </button>
+          <button class="insp-preach insp-give" id="insp-give-rod" type="button" hidden disabled>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20.5L19 4.5"/><path d="M19 4.5c-1 3.4-.4 6.2 1.6 8.4"/><path d="M16.6 7.2l3.4 1.4"/><path d="M19.6 13.2c0 1.2-.7 2.1-1.6 2.6"/></svg>
+            <span class="insp-preach-label">Give a fishing rod</span>
+            <em id="insp-give-rod-note">whittle a fishing rod for them · 5 Faith Points</em>
+          </button>
+        </aside>
+        <div class="hud-actions">
+          <button id="pause-toggle" class="pause-toggle" type="button" title="Pause (P)" aria-label="Pause" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6.2" y="5" width="4" height="14" rx="1.2"/><rect x="13.8" y="5" width="4" height="14" rx="1.2"/></svg>
+          </button>
+          <button id="save-chip" class="save-chip" type="button" title="Save now" aria-label="Save now">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5h11l3 3v12H5z"/><path d="M8 4.5v5h7v-5M8 19.5v-6h8v6"/></svg>
+            <span class="save-chip-text" id="save-chip-text">Save</span>
+            <span class="save-chip-name" id="save-chip-name"></span>
+          </button>
+        </div>
+        <!-- notices: the current nudge and important milestones, tucked into the bottom-right corner -->
+        <aside id="notice-board" class="notice-board" aria-label="Notices">
+          <div id="guidance" class="guidance" aria-live="polite"></div>
+          <div id="notice-list" class="notice-list" aria-live="polite"></div>
+        </aside>
+        <!-- recent events: a small live chronicle on the right, expandable to a centred reading box -->
+        <aside id="events-panel" class="events-panel" aria-label="Recent events">
+          <div class="events-head">
+            <span class="events-title">Recent events</span>
+            <span class="events-count" id="events-count"></span>
+            <button id="events-toggle" class="events-toggle" type="button" aria-label="Hide recent events" title="Hide recent events" aria-expanded="true">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+          <ul id="events-list" class="events-list" aria-live="polite"></ul>
+          <button id="events-more" class="events-more" type="button">
+            <span>Show more events</span>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+          </button>
+        </aside>
+        <div id="events-modal" class="events-modal" hidden>
+          <div class="events-modal-backdrop" id="events-modal-backdrop"></div>
+          <section class="events-modal-card" role="dialog" aria-modal="true" aria-labelledby="events-modal-title">
+            <header class="events-modal-head">
+              <div>
+                <div class="events-modal-kicker">The valley remembers</div>
+                <h2 class="events-modal-title" id="events-modal-title">Recent events</h2>
+              </div>
+              <button id="events-modal-close" class="events-modal-x" type="button" aria-label="Close recent events" title="Close (Esc)">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </header>
+            <p class="events-modal-sub" id="events-modal-sub">Every conversion, theft, death and arrival in the valley.</p>
+            <ul class="events-modal-list" id="events-modal-list"></ul>
+            <footer class="events-modal-foot">
+              <span class="events-modal-hint">Press <kbd>Esc</kbd> or click outside to close</span>
+              <button id="events-modal-close2" class="events-modal-done" type="button">Close</button>
+            </footer>
+          </section>
+        </div>
+        <!-- the village stall: opens with E in avatar mode when a shopkeeper is behind the counter -->
+        <div id="shop-modal" class="shop-modal" hidden>
+          <div class="shop-modal-backdrop" id="shop-backdrop"></div>
+          <section class="shop-card" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+            <header class="shop-head">
+              <div class="shop-heading">
+                <div class="shop-kicker">The village stall</div>
+                <h2 class="shop-title" id="shop-title">Goods for sale</h2>
+                <p class="shop-keeper" id="shop-keeper">Kept by Orrin</p>
+              </div>
+              <div class="shop-purse" aria-live="polite">
+                <span class="shop-purse-label">Your purse</span>
+                <span class="shop-purse-val"><strong id="shop-purse">0</strong> <em>coins</em></span>
+              </div>
+              <button id="shop-close-btn" class="shop-x" type="button" aria-label="Close the shop" title="Close (Esc)">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </header>
+            <div class="shop-columns">
+              <section class="shop-col" aria-label="Buy from the stall">
+                <div class="shop-col-head">
+                  <span class="shop-col-title">Buy</span>
+                  <span class="shop-col-sub">stocked only by the villagers</span>
+                </div>
+                <ul id="shop-buy-list" class="shop-list"></ul>
+              </section>
+              <section class="shop-col" aria-label="Sell to the stall">
+                <div class="shop-col-head">
+                  <span class="shop-col-title">Sell</span>
+                  <span class="shop-col-sub">from your satchel</span>
+                </div>
+                <ul id="shop-sell-list" class="shop-list"></ul>
+              </section>
+            </div>
+            <footer class="shop-foot">
+              <span class="shop-foot-hint">The stall only stocks what villagers have made, caught or grown — and sold here.</span>
+              <button id="shop-close-btn2" class="shop-done" type="button">Close</button>
+            </footer>
+          </section>
+        </div>
+        <div id="preach-hint" class="preach-hint" aria-live="polite"></div>
+        <div id="place-hint" class="preach-hint place-hint" aria-live="polite"></div>
+        <div id="prayer-note" class="prayer-note">
+          <span class="spark">&there4;</span>
+          <span id="prayer-text">a prayer rises</span>
+        </div>
+        <div id="shift-reticle" class="shift-reticle" aria-hidden="true"></div>
+        <div id="avatar-hp" class="avatar-hp" hidden aria-label="Pilgrim health">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.6l3.4 2.6L12 3.2l2.6 3 3.4-2.6-.9 8.4c-.5 4-2.6 6.6-5.1 6.6s-4.6-2.6-5.1-6.6L6 3.6z"/><path d="M8.8 10.4h6.4M12 10.4v4.2"/></svg>
+          <span class="ahp-label">Pilgrim</span>
+          <div class="ahp-bar"><span id="avatar-hp-fill"></span></div>
+          <span id="avatar-hp-num" class="ahp-num">100 / 100</span>
+        </div>
+        <footer class="hud-bottom">
+          <button id="mode" class="mode-btn" type="button" aria-label="Walk the meadow as the pilgrim" title="Walk the meadow (Tab)">
+            <svg class="ico-walk" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="13" cy="4.6" r="1.9" />
+              <path d="M13 8.2l-1.6 4.6 3.2 2.6-1 4.6" />
+              <path d="M11.4 12.8l-3 2.2-1.8 2.6" />
+              <path d="M13.6 10l3 1.6 2.2-.2" />
+            </svg>
+            <svg class="ico-sky" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 19V6" />
+              <path d="M6.5 11.5L12 6l5.5 5.5" />
+              <path d="M5 21h14" />
+            </svg>
+            <span id="mode-label">Walk the meadow</span>
+            <kbd>Tab</kbd>
+          </button>
+          <div class="hint"><span class="hint-dot"></span><span id="hint-text">drag to look around &middot; scroll to draw near</span></div>
+          <button id="sound" class="sound-btn" type="button" aria-label="Mute sound" title="Sound on / off">
+            <svg class="ico-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" />
+              <path d="M15.5 9.2a4 4 0 0 1 0 5.6" />
+              <path d="M18 6.8a7.4 7.4 0 0 1 0 10.4" />
+            </svg>
+            <svg class="ico-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 9.5v5h3.2L12 18.5v-13L7.2 9.5H4z" />
+              <path d="M16 9.5l5 5M21 9.5l-5 5" />
+            </svg>
+          </button>
+        </footer>
+      </div>
+
+      <div id="pause-screen" class="pause-screen" hidden aria-hidden="true">
+        <div class="pause-card" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+          <div class="pause-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="6.2" y="4.6" width="4.2" height="14.8" rx="1.3"/><rect x="13.6" y="4.6" width="4.2" height="14.8" rx="1.3"/></svg>
+          </div>
+          <h2 class="pause-title" id="pause-title">Paused</h2>
+          <p class="pause-sub" id="pause-keeper">Keeper</p>
+          <div class="pause-actions" id="pause-actions">
+            <button id="pause-resume" class="pause-action primary" type="button">Resume</button>
+            <button id="pause-save" class="pause-action" type="button">Save now</button>
+            <button id="pause-menu" class="pause-action" type="button">Return to menu</button>
+          </div>
+          <p class="pause-note" id="pause-note">The valley waits for you. Your keeper is saved before returning to the menu.</p>
+          <p class="pause-keys"><kbd>P</kbd> or <kbd>Esc</kbd> resumes</p>
+        </div>
+      </div>
+
+      <button id="cutskip" class="cutskip" type="button">skip the story</button>
+      <div id="flash" class="flash" aria-hidden="true"></div>
+      <div id="fatal" class="fatal" hidden></div>
+    </div>
+  </body>
+</html>
