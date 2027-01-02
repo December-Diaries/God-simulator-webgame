@@ -1453,7 +1453,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           S.inv.fish -= 1;
           if ((S.fishKeep || 0) > 0) S.fishKeep -= 1; // shared their own share
           S.fishSharedToday = true;
-          oS.hunger = Math.max(0.05, (oS.hunger || 0) - 0.35);
+          oS.hunger = Math.max(0.05, (oS.hunger || 0) - FOOD_HUNGER_RELIEF);
+          // a shared fish is a meal for the neighbour too
+          const envDay = (env && Number.isFinite(env.day)) ? env.day : Math.floor(((env && env.elapsed) || 0) / 480);
+          if (oS.foodDay !== envDay) oS.foodDay = envDay;
           const b = (S.bonds[other.id] || 0) + 1;
           S.bonds[other.id] = b;
           if (oS.bonds) oS.bonds[S.id] = (oS.bonds[S.id] || 0) + 1;

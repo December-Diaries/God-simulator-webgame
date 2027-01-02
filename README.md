@@ -601,7 +601,7 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   state persist in saves.
 - **Daily work, trade & food (`src/economy.js`, `src/npc.js`)** — every trade works once
   a day in daylight at their own cottage/green/stall (10–12 s, `Interact`/`Use_Item`
-  animation) and produces its goods: **shepherd** → 2 milk, 1 cheese, 1 wool; **herbalist**
+  animation) and produces its goods: **shepherd** → 2 milk, 2 cheese, 1 wool; **herbalist**
   → 2 herbs, 1 remedy; **stonewright** → 2 stone; **baker** → 2 bread, 1 pie; **gardener**
   → 2 vegetables; **potter** → 2 pottery; **weaver** → 2 cloth; **seamstress** → 1 clothes;
   **carter** → 5-coin hauling wage from the till; **cooper** → 1 barrel; **miller** → 3

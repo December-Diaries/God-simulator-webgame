@@ -30,7 +30,7 @@ export const FOOD_ITEMS = ITEM_KEYS.filter((k) => ITEMS[k].food);
 // routines (chopTree / fishing); shopkeepers mind the stall and draw a small wage.
 // `site`: 'home' = just outside their cottage, 'green' = the village green, 'shop' = the stall.
 export const JOBS = {
-  shepherd:   { label: 'tending the village flock', site: 'green', dur: 11, clip: 'Interact', outputs: { milk: 2, cheese: 1, wool: 1 } },
+  shepherd:   { label: 'tending the village flock', site: 'green', dur: 11, clip: 'Interact', outputs: { milk: 2, cheese: 2, wool: 1 } },
   herbalist:  { label: 'foraging herbs & brewing a remedy', site: 'home', dur: 10, clip: 'Interact', outputs: { herbs: 2, remedy: 1 } },
   stonewright:{ label: 'quarrying and dressing stone', site: 'home', dur: 12, clip: 'Interact', outputs: { stone: 2 } },
   baker:      { label: 'baking bread & pies', site: 'home', dur: 10, clip: 'Interact', outputs: { bread: 2, pie: 1 } },
