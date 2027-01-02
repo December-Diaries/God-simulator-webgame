@@ -475,7 +475,7 @@ export function createVillage({ world, scene }) {
   //      counter with a dark warm top, striped terracotta/cream awning with scalloped
   //      valance, hanging swing sign with a brass coin, shelves of jars/loaves/sacks
   //      behind the seller, a warm lantern and a thatched stock lean-to at the back ----
-  const shop = { ...SHOP, till: SHOP.till, built: true };
+  const shop = { ...SHOP, till: SHOP.till, built: true, stock: { log: 0, fish: 0, eggs: 0, milk: 0 } };
   {
     const g = new THREE.Group();
     g.name = 'VillageShop';

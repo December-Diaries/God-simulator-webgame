@@ -71,6 +71,7 @@ const SHED_WOOD = 3;      // logs to raise an animal shed (goats, cows)
 const COOP_WOOD = 2;      // logs to raise a chicken coop
 const PRODUCE_PRICE = { eggs: 2, milk: 3 }; // coins the shop pays for raw produce
 const WOOD_PRICE = 3;              // coins the shop pays the woodcutter for one log
+const FISH_PRICE = 4;              // coins the shop pays a fisherman for one fish
 const COOK_ANGLES = [2.3, 2.75, 3.25, 4.35, 4.8, 5.25];
 
 const WALK_SPEED = 1.06;
@@ -248,6 +249,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
 
     // the woodcutter's axe — rides in the right hand (handle upright, steel head forward)
     const isWoodcutter = spec.role === 'woodcutter' || spec.id === 'bram';
+    const isFisher = spec.role === 'fisher' || spec.id === 'tuck';
     const axeMesh = new THREE.Group();
     {
       const handleMat = new THREE.MeshStandardMaterial({ color: '#7a5330', roughness: 0.92, metalness: 0 });
@@ -328,8 +330,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       desire: null, desireCooldown: 0.6 + index * 0.8, lastFulfilled: null,
       desirePath: { pet: 0, meal: 0, steal: 0 }, trait: null,
       stealPending: false,
-      // work & tools: Tuck the fisher longs for a fishing rod; once given he fishes the river (placeholder)
-      hasRod: false, fishIn: 40 + index * 7, rodWished: false, fishFirst: false, fishing: false,
+      // work & tools: fishermen start with a rod and fish the river (up to 5 a day)
+      hasRod: isFisher, fishIn: isFisher ? 5 + (index % 3) * 4 : 40 + index * 7, rodWished: false, fishFirst: false, fishing: false,
+      fishDay: -1, fishCaughtToday: 0, fishKeep: 0, fishSharedToday: false, shareFishPending: false,
       // standing among neighbours (0..1): kind acts raise it, pestering listeners and
       // being caught stealing lower it. A poor reputation makes listeners brush past sermons.
       reputation: 0.7,
@@ -367,7 +370,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       env: null, script: null, scriptDone: true,
       // economy: purse, produce in hand, bonds with neighbours
       coins: isShop ? 18 : 6 + index * 2,
-      inv: { eggs: 0, milk: 0, meals: 0, dish: null },
+      inv: { eggs: 0, milk: 0, meals: 0, dish: null, fish: 0 },
       bonds: {},
       shiftIndex: isShop ? spec.shiftIndex : null,
       lastClaimT: -999,
@@ -1007,26 +1010,38 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         }
       }
 
-      // ---- sell raw produce at the shop (when open) or cook a meal & share it ----
-      const raw = S.inv.eggs + S.inv.milk;
+      // ---- a fisherman sometimes shares a fish with a neighbour they like ----
+      if (S.shareFishPending) {
+        if ((S.inv.fish || 0) > 0 && !S.fishSharedToday) {
+          const other = pickFishShareTarget();
+          if (other) return { type: 'shareFish', other, target: { x: other.pos.x, z: other.pos.z } };
+        }
+        S.shareFishPending = false;
+      }
+
+      // ---- sell what they make / catch at the shop (when open) or cook a meal & share it ----
+      const fishSell = Math.max(0, (S.inv.fish || 0) - Math.max(0, S.fishKeep || 0));
+      const pantry = S.inv.eggs + S.inv.milk;
+      const raw = pantry + fishSell;
       if (raw > 0 && !isShop) {
         const shopOpen = shopOpenNow(tod);
-        if (shopOpen && (raw >= 2 || S.inv.meals >= 1)) return { type: 'sell', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
-        if (S.inv.meals < 1) return { type: 'cook', target: cookSpot() };
-        if (shopOpen) return { type: 'sell', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
+        const fishReady = fishSell > 0 && (fishSell >= 2 || S.fishCaughtToday >= 5);
+        if (shopOpen && (pantry >= 2 || fishReady || S.inv.meals >= 1)) return { type: 'sell', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
+        if (pantry > 0 && S.inv.meals < 1) return { type: 'cook', target: cookSpot() };
+        if (shopOpen && (pantry > 0 || fishReady)) return { type: 'sell', target: { x: SHOP.customer.x, z: SHOP.customer.z } };
+        // shop closed: keep the catch until it opens (or cook eggs/milk)
       }
 
       // (logs owned by this household were already picked up above, before errands)
 
-      // a fisher with a rod slips off to the riverbank whenever the day is kind
-      // (placeholder: they fish with a rod; catches & fish dishes arrive with the fishing update)
-      if (S.hasRod && S.fishIn <= 0 && !wet && night < 0.35 && !S.carrying) {
+      // a fisherman with a rod slips off to the riverbank for the day's catch (up to 5 fish)
+      if (S.hasRod && S.role === 'fisher' && S.fishCaughtToday < 5 && S.fishIn <= 0 && !wet && night < 0.35 && !S.carrying) {
         const sp = fishingSpot();
         if (sp) {
-          S.fishIn = 85 + Math.random() * 50;
+          S.fishIn = 12; // fallback cooldown while walking out; reset after the cast
           return { type: 'fish', target: { x: sp.x, z: sp.z }, fx: sp.fx, fz: sp.fz };
         }
-        S.fishIn = 70;
+        S.fishIn = 12;
       }
 
       if (S.isFollower) {
@@ -1057,6 +1072,36 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       }
       const vs = pickVillageSpot(env);
       return { type: 'wander', target: { x: vs.x, z: vs.z }, sit: vs.sit };
+    }
+
+    /** A village neighbour this fisherman likes (strongest bond, else nearest) to share a fish with. */
+    function pickFishShareTarget() {
+      let best = null, bestScore = -1e9;
+      for (const n of npcs) {
+        if (n === api.npc) continue;
+        const d = n.debug;
+        if (!d || d.dead || d.banned || d.held || d.falling || d.wading || d.script) continue;
+        if (n.group && n.group.visible === false) continue;
+        if (d.act && (d.act.type === 'sleep' || d.act.type === 'shelter')) continue;
+        const dist = Math.hypot(n.pos.x - pos.x, n.pos.z - pos.z);
+        if (dist > 44) continue;
+        const bond = (S.bonds && S.bonds[n.id]) || 0;
+        const score = bond * 12 - dist * 0.25 + (n.isFollower ? 1 : 0);
+        if (score > bestScore) { bestScore = score; best = n; }
+      }
+      return best;
+    }
+
+    /** One landed fish: counts toward the daily 5, first one kept, sometimes sets up sharing. */
+    function catchOneFish() {
+      if (S.role !== 'fisher' || S.fishCaughtToday >= 5) return false;
+      S.fishCaughtToday += 1;
+      S.inv.fish = (S.inv.fish || 0) + 1;
+      if ((S.fishKeep || 0) < 1) S.fishKeep = 1; // keep the first fish for themselves
+      if (!S.fishSharedToday && !S.shareFishPending && Math.random() < 0.32) S.shareFishPending = true;
+      if (S.isFollower) addDevotion(0.012, 'fish'); else addTrust(1, 'fish');
+      emit('fishCaught', { npc: api.npc, caughtToday: S.fishCaughtToday, fish: S.inv.fish, pendingShare: S.shareFishPending });
+      return true;
     }
 
     function cookSpot() {
@@ -1094,7 +1139,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       chopTree: 'off to fell a tree', sellWood: 'carrying a log to the shop',
       cook: 'to cook a meal', share: 'to share a meal', tendShop: 'to the stall',
       fireNight: 'to the campfire', buildHouse: 'to build a cottage', stroll: 'wandering the meadow',
-      steal: 'sneaking toward the shop', fish: 'to the river to fish', exile: 'walking into exile', flee: 'fleeing a wild beast',
+      steal: 'sneaking toward the shop', fish: 'to the river to fish', shareFish: 'to share a fish with a friend', exile: 'walking into exile', flee: 'fleeing a wild beast',
     };
 
     function startArrivalAct(task, env) {
@@ -1195,8 +1240,11 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       } else if (task.type === 'fish') {
         S.targetYaw = Math.atan2(task.fx || 0, task.fz || 1);
         S.fishing = true;
-        a('fishing', 20.0, 'Interact', { loop: true, clampEnd: false, timeScale: 0.72 });
+        a('fishing', 85.0, 'Interact', { loop: true, clampEnd: false, timeScale: 0.78, extra: { nextCatch: 3.5 } });
         if (!S.fishFirst) { S.fishFirst = true; emit('fishFirst', { npc: api.npc }); }
+      } else if (task.type === 'shareFish') {
+        if (task.other) face(task.other.pos.x, task.other.pos.z);
+        a('shareFish', 1.9, 'Use_Item');
       } else if (task.type === 'visit') {
         face(0, 0);
         a('watch', WATCH_FOR, 'Idle', { loop: true, clampEnd: false });
@@ -1237,7 +1285,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           if (paid > 0) {
             shop.till -= paid;
             S.coins += paid;
-            shop.wood = (shop.wood || 0) + 1;
+            const stock = shop.stock || (shop.stock = { log: 0, fish: 0, eggs: 0, milk: 0 });
+            stock.log = (stock.log || 0) + 1;
+            shop.wood = stock.log;
             bumpReputation(0.01, 'sold-wood');
             emit('saleWood', { npc: api.npc, paid, coins: S.coins });
             // quick-sale challenge: sell every log of the day's tree in under 30 s from the first cut
@@ -1316,9 +1366,25 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         enterThink(0.4);
       } else if (act.type === 'fishing') {
         S.fishing = false;
-        S.fishIn = Math.max(S.fishIn, 75 + Math.random() * 50);
+        S.fishIn = S.fishCaughtToday >= 5 ? 99999 : 14 + Math.random() * 10;
         emit('fished', { npc: api.npc });
         enterThink(0.4);
+      } else if (act.type === 'shareFish') {
+        const other = task && task.other;
+        if (other && other.debug && !other.debug.dead && (S.inv.fish || 0) > 0) {
+          const oS = other.debug;
+          S.inv.fish -= 1;
+          if ((S.fishKeep || 0) > 0) S.fishKeep -= 1; // shared their own share
+          S.fishSharedToday = true;
+          oS.hunger = Math.max(0.05, (oS.hunger || 0) - 0.35);
+          const b = (S.bonds[other.id] || 0) + 1;
+          S.bonds[other.id] = b;
+          if (oS.bonds) oS.bonds[S.id] = (oS.bonds[S.id] || 0) + 1;
+          bumpReputation(0.02, 'shared-fish');
+          emit('fishShared', { npc: api.npc, other, name: S.name, otherName: other.name || 'a neighbour' });
+        }
+        S.shareFishPending = false;
+        enterThink(0.45);
       } else if (act.type === 'convert') {
         finishConvert();
       } else if (act.type === 'collect') {
@@ -1334,15 +1400,28 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         enterThink(0.35);
       } else if (act.type === 'sell') {
         const eggs = S.inv.eggs, milk = S.inv.milk;
+        const fishSell = Math.max(0, (S.inv.fish || 0) - Math.max(0, S.fishKeep || 0));
         const shop = village && village.shop;
-        if (shop && (eggs > 0 || milk > 0)) {
-          const want = eggs * PRODUCE_PRICE.eggs + milk * PRODUCE_PRICE.milk;
-          const paid = Math.min(want, shop.till);
-          shop.till -= paid;
-          S.coins += paid;
-          S.inv.eggs = 0; S.inv.milk = 0;
-          if (S.isFollower) addDevotion(0.02, 'sell'); else addTrust(1, 'sell');
-          emit('sale', { npc: api.npc, paid, eggs, milk, want });
+        if (shop && (eggs > 0 || milk > 0 || fishSell > 0)) {
+          // the stall pays from its till; whatever it buys becomes shop stock
+          const stock = shop.stock || (shop.stock = { log: 0, fish: 0, eggs: 0, milk: 0 });
+          let left = Math.max(0, Math.floor(shop.till));
+          let fishSold = 0, milkSold = 0, eggsSold = 0;
+          while (fishSold < fishSell && left >= FISH_PRICE) { fishSold++; left -= FISH_PRICE; }
+          while (milkSold < milk && left >= PRODUCE_PRICE.milk) { milkSold++; left -= PRODUCE_PRICE.milk; }
+          while (eggsSold < eggs && left >= PRODUCE_PRICE.eggs) { eggsSold++; left -= PRODUCE_PRICE.eggs; }
+          const paid = fishSold * FISH_PRICE + milkSold * PRODUCE_PRICE.milk + eggsSold * PRODUCE_PRICE.eggs;
+          const want = fishSell * FISH_PRICE + milk * PRODUCE_PRICE.milk + eggs * PRODUCE_PRICE.eggs;
+          if (paid > 0) {
+            shop.till -= paid;
+            S.coins += paid;
+            S.inv.eggs -= eggsSold; S.inv.milk -= milkSold; S.inv.fish = Math.max(0, (S.inv.fish || 0) - fishSold);
+            stock.fish = (stock.fish || 0) + fishSold;
+            stock.eggs = (stock.eggs || 0) + eggsSold;
+            stock.milk = (stock.milk || 0) + milkSold;
+            if (S.isFollower) addDevotion(0.02, 'sell'); else addTrust(1, 'sell');
+            emit('sale', { npc: api.npc, paid, eggs: eggsSold, milk: milkSold, fish: fishSold, want });
+          }
         }
         enterThink(0.45);
       } else if (act.type === 'cook') {
@@ -1565,7 +1644,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           task.target.x = a.pos.x; task.target.z = a.pos.z;
           if (!S.paused) planPath(env);
         }
-      } else if (task.type === 'share' && task.other) {
+      } else if ((task.type === 'share' || task.type === 'shareFish') && task.other) {
         const o = task.other;
         if (Math.hypot(o.pos.x - task.target.x, o.pos.z - task.target.z) > 0.9) {
           task.target.x = o.pos.x; task.target.z = o.pos.z;
@@ -1590,7 +1669,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         if (task.type === 'eat') arrived = Math.hypot(pos.x - task.cow.pos.x, pos.z - task.cow.pos.z) < 1.1 || legGoalD < 0.3;
         else if (task.type === 'preach') arrived = legGoalD < 0.34 || (task.listener && Math.hypot(pos.x - task.listener.pos.x, pos.z - task.listener.pos.z) < 2.9);
         else if (task.type === 'collect') arrived = (task.animal && Math.hypot(pos.x - task.animal.pos.x, pos.z - task.animal.pos.z) < 1.25) || legGoalD < 0.34;
-        else if (task.type === 'share') arrived = (task.other && Math.hypot(pos.x - task.other.pos.x, pos.z - task.other.pos.z) < 1.2) || legGoalD < 0.34;
+        else if (task.type === 'share' || task.type === 'shareFish') arrived = (task.other && Math.hypot(pos.x - task.other.pos.x, pos.z - task.other.pos.z) < 1.2) || legGoalD < 0.34;
         else arrived = legGoalD < 0.32;
       }
       if (arrived) { S.paused = false; S.blockedT = 0; startArrivalAct(task, env); return; }
@@ -1694,8 +1773,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         finishAct(env); return;
       } else if (a.type === 'sleep' && env.night < 0.3) {
         finishAct(env); return;
-      } else if (a.type === 'fishing' && (env.night > 0.45 || wx.rain > 0.35 || wx.storm > 0.2)) {
-        finishAct(env); return;
+      } else if (a.type === 'fishing') {
+        if (env.night > 0.45 || wx.rain > 0.35 || wx.storm > 0.2 || S.fishCaughtToday >= 5) { finishAct(env); return; }
+        if (a.t >= (a.nextCatch === undefined ? 3.5 : a.nextCatch)) {
+          a.nextCatch = a.t + 5.2 + Math.random() * 3.2;
+          catchOneFish();
+          if (S.fishCaughtToday >= 5) { finishAct(env); return; }
+        }
       } else if (a.type === 'fireNight') {
         if (env.night < 0.35) { finishAct(env); return; }
       } else if (a.type === 'tendShop') {
@@ -1752,9 +1836,16 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (axeMesh) axeMesh.visible = !!S.hasAxe && !S.carrying;
       S.env = env;
       // yesterday's quick-sale challenge expires at the day boundary
-      if (S.batchDay >= 0) {
-        const envDay = Number.isFinite(env.day) ? env.day : Math.floor(((env.elapsed || 0)) / 480);
-        if (S.batchDay !== envDay) { S.batchDay = -1; S.batchSold = 0; S.quickSaleStart = 0; }
+      const envDayNow = Number.isFinite(env.day) ? env.day : Math.floor(((env.elapsed || 0)) / 480);
+      if (S.batchDay >= 0 && S.batchDay !== envDayNow) { S.batchDay = -1; S.batchSold = 0; S.quickSaleStart = 0; }
+      // fishermen get a fresh daily catch quota of 5 fish every morning
+      if (S.role === 'fisher' && S.fishDay !== envDayNow) {
+        S.fishDay = envDayNow;
+        S.fishCaughtToday = 0;
+        S.fishKeep = 0;
+        S.fishSharedToday = false;
+        S.shareFishPending = false;
+        S.fishIn = 3 + Math.random() * 6;
       }
       const wx = env.wx;
       drawNameTag();
@@ -2028,6 +2119,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           case 'steal': return 'lifting coins from the till';
           case 'fireNight': return 'by the campfire';
           case 'fishing': return 'fishing by the river';
+          case 'shareFish': return 'sharing a fish with a neighbour';
           case 'exiled': return 'banished from the village';
           case 'buildHouse':
             if (!S.house) return 'building a cottage';
@@ -2296,6 +2388,10 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           hutId: hut.id, tenant: !!S.tenant, preset: S.preset,
           house: S.house ? { plotId: S.house.plotId, session: S.house.session, wait: S.house.wait || 0 } : null,
           hasRod: !!S.hasRod, fishIn: Math.max(0, Number(S.fishIn) || 0), rodWished: !!S.rodWished, fishFirst: !!S.fishFirst,
+          fishDay: Number.isFinite(Number(S.fishDay)) ? Number(S.fishDay) : -1,
+          fishCaughtToday: Math.max(0, Math.floor(Number(S.fishCaughtToday) || 0)),
+          fishKeep: Math.max(0, Math.floor(Number(S.fishKeep) || 0)),
+          fishSharedToday: !!S.fishSharedToday,
           hasAxe: !!S.hasAxe, lastChopDay: Number.isFinite(Number(S.lastChopDay)) ? Number(S.lastChopDay) : -1,
           extraChopDay: Number.isFinite(Number(S.extraChopDay)) ? Number(S.extraChopDay) : -1,
           batchDay: Number.isFinite(Number(S.batchDay)) ? Number(S.batchDay) : -1,
@@ -2357,14 +2453,20 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         S.sinceIdolPray = Number.isFinite(d.sinceIdolPray) ? d.sinceIdolPray : 50 + index * 15;
         S.scoffed = !!d.scoffed;
         S.coins = Number.isFinite(d.coins) ? d.coins : S.coins;
-        S.inv = { eggs: Math.max(0, Number(d.inv && d.inv.eggs) || 0), milk: Math.max(0, Number(d.inv && d.inv.milk) || 0), meals: Math.max(0, Number(d.inv && d.inv.meals) || 0), dish: (d.inv && typeof d.inv.dish === 'string') ? d.inv.dish : null };
+        S.inv = { eggs: Math.max(0, Number(d.inv && d.inv.eggs) || 0), milk: Math.max(0, Number(d.inv && d.inv.milk) || 0), meals: Math.max(0, Number(d.inv && d.inv.meals) || 0), dish: (d.inv && typeof d.inv.dish === 'string') ? d.inv.dish : null, fish: Math.max(0, Number(d.inv && d.inv.fish) || 0) };
         S.bonds = (d.bonds && typeof d.bonds === 'object') ? { ...d.bonds } : {};
         S.house = d.house ? { plotId: d.house.plotId, session: d.house.session || 0, wait: d.house.wait || 0 } : null;
-        S.hasRod = !!d.hasRod;
-        S.fishIn = Number.isFinite(Number(d.fishIn)) ? Math.max(0, Number(d.fishIn)) : 45 + index * 7;
+        S.hasRod = S.role === 'fisher' ? true : !!d.hasRod; // fishermen always own their rod
+        S.fishIn = Number.isFinite(Number(d.fishIn)) ? Math.max(0, Number(d.fishIn)) : (S.role === 'fisher' ? 6 : 45 + index * 7);
+        S.fishDay = Number.isFinite(Number(d.fishDay)) ? Number(d.fishDay) : -1;
+        S.fishCaughtToday = Math.max(0, Math.floor(Number(d.fishCaughtToday) || 0));
+        S.fishKeep = Math.max(0, Math.floor(Number(d.fishKeep) || 0));
+        S.fishSharedToday = !!d.fishSharedToday;
+        S.shareFishPending = false;
         S.rodWished = !!d.rodWished;
         S.fishFirst = !!d.fishFirst;
         S.fishing = false;
+        if (S.hasRod && S.desire && S.desire.type === 'item' && S.desire.want === 'rod') S.desire = null;
         if (d.hasAxe !== undefined) S.hasAxe = !!d.hasAxe;
         S.lastChopDay = Number.isFinite(Number(d.lastChopDay)) ? Number(d.lastChopDay) : -1;
         S.extraChopDay = Number.isFinite(Number(d.extraChopDay)) ? Number(d.extraChopDay) : -1;
@@ -2440,6 +2542,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
           desireInfo: open && S.desire ? describeDesire(S.desire) : null,
           trait: S.trait, traitLabel: traitLabel(S.trait),
           hasRod: !!S.hasRod, hasAxe: !!S.hasAxe,
+          fishCaughtToday: S.fishCaughtToday || 0, fishKept: S.fishKeep || 0,
           offences: S.offences || 0, caughtCount: S.caughtCount || 0,
           suspicion: S.suspicion || 0, despise: S.despise || 0, zeal: S.zeal || 0, banned: !!S.banned,
           activity: S.activity,
@@ -2576,7 +2679,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
       if (preset < 0) preset = NEWCOMERS.findIndex((p, i) => isFree(i));
       if (preset < 0) continue;
       const P = NEWCOMERS[preset];
-      const tenant = createNpc({ id: 'tenant_' + h.id, name: P.name, role: P.role, model: P.model, tint: P.tint, h: P.h }, h, npcs.length, { tenant: true, preset });
+      // newcomers have some chance of taking up fishing as their trade
+      const role = (P.role !== 'fisher' && Math.random() < 0.25) ? 'fisher' : P.role;
+      const tenant = createNpc({ id: 'tenant_' + h.id, name: P.name, role, model: P.model, tint: P.tint, h: P.h }, h, npcs.length, { tenant: true, preset });
       h.tenantId = tenant.id;
       const landlord = npcs.find((n) => n.id === h.landlordId);
       emit('tenant', { npc: tenant, hut: h, landlord });
@@ -2672,7 +2777,9 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     if (pi < 0) return null;
     const P = pool[pi];
     const id = 'settler_' + vacant.id + '_' + (settlerSerial++);
-    const npc = createNpc({ id, name: P.name, role: P.role, model: P.model, tint: P.tint, h: P.h }, vacant, npcs.length, { replacement: true, preset: pi });
+    // some chance that a settler moving into a vacant cottage is a fisherman
+    const role = (P.role !== 'fisher' && Math.random() < 0.25) ? 'fisher' : P.role;
+    const npc = createNpc({ id, name: P.name, role, model: P.model, tint: P.tint, h: P.h }, vacant, npcs.length, { replacement: true, preset: pi });
     if (vacant.tenantId && prev && vacant.tenantId === prev.id) vacant.tenantId = npc.id;
     nextReplacementAt = now + REPLACEMENT_EVERY;
     emit('settler', { npc, hut: vacant, replaced: prev });
@@ -2868,6 +2975,26 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     return { ok: true, reason: 'ok', till: Math.floor(shop.till), watchers, risky: watchers.length > 0, vigilance: Math.round(townVigilance * 100) / 100 };
   }
 
+  /**
+   * The shopkeeper standing at the stall right now (on shift, near the counter) — the
+   * avatar can talk to them with E to open the buy/sell window.
+   */
+  function keeperAtStall(tod) {
+    const shop = village && village.shop;
+    if (!shop || shop.abandoned) return null;
+    const t = Number.isFinite(Number(tod)) ? Number(tod) : 12;
+    for (const n of npcs) {
+      if (!n.shopkeeper) continue;
+      const d = n.debug;
+      if (!d || d.dead || d.banned || d.held || d.falling || d.wading || d.script) continue;
+      if (n.group && n.group.visible === false) continue;
+      if (!shopkeeperOnShift(n, t)) continue;
+      const nearStall = Math.hypot(n.pos.x - SHOP.seller.x, n.pos.z - SHOP.seller.z) < 3.0 || (d.act && d.act.type === 'tendShop');
+      if (nearStall) return n;
+    }
+    return null;
+  }
+
   /** Nudge a follower to preach (the inspector button / the E key while carrying). */
   function nudgePreach(npc) {
     if (!npc) return { ok: false, reason: 'none' };
@@ -2907,7 +3034,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         till: sh ? sh.till : 45,
         vigilance: Math.round(townVigilance * 100) / 100,
         nextReplacementAt,
-        shop: sh ? { abandoned: !!sh.abandoned, abandonedAt: sh.abandonedAt || 0, looted: !!sh.looted, lootedBy: sh.lootedBy || null, lootedAt: sh.lootedAt || 0, wood: sh.wood || 0 } : null,
+        shop: sh ? { abandoned: !!sh.abandoned, abandonedAt: sh.abandonedAt || 0, looted: !!sh.looted, lootedBy: sh.lootedBy || null, lootedAt: sh.lootedAt || 0, wood: sh.wood || 0, stock: { ...(sh.stock || {}) } } : null,
       };
     },
     restoreEconomy(saved) {
@@ -2924,6 +3051,13 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
         sh.lootedBy = ss.lootedBy ? String(ss.lootedBy) : null;
         sh.lootedAt = Number.isFinite(Number(ss.lootedAt)) ? Number(ss.lootedAt) : 0;
         sh.wood = Math.max(0, Math.floor(Number(ss.wood) || 0));
+        const st = (ss && ss.stock) || {};
+        sh.stock = {
+          log: Math.max(0, Math.floor(Number(st.log) || 0)) || sh.wood,
+          fish: Math.max(0, Math.floor(Number(st.fish) || 0)),
+          eggs: Math.max(0, Math.floor(Number(st.eggs) || 0)),
+          milk: Math.max(0, Math.floor(Number(st.milk) || 0)),
+        };
         // no keeper left (older saves may not have stored this): the shop is abandoned
         if (!livingShopkeepers().length) {
           sh.abandoned = true;
@@ -2935,7 +3069,7 @@ export async function loadVillagers({ world, scene, idolField = null, village = 
     },
     getVigilance() { return townVigilance; },
     setVigilance(v) { townVigilance = clamp(Number(v) || 0, 0, 1); },
-    onMiracle, onWeather, hearSermon, witnessPrayer, nudgePreach, canStealNow, rewardSlay, witnessCruelty,
+    onMiracle, onWeather, hearSermon, witnessPrayer, nudgePreach, canStealNow, rewardSlay, witnessCruelty, keeperAtStall,
     nearestNonFollower, nonFollowerCount, nearestKeeper, setVisible,
     restoreAll(list = []) {
       if (!Array.isArray(list)) return;

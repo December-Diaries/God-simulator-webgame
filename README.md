@@ -87,8 +87,9 @@ including the Dog / Cat / Duck pets); each villager (position, trust, whether th
 revealed, current desire, desire cooldown, path counts & follower trait, follower or not,
 devotion, hunger, firewood need/timers, prayer timers, coins, eggs/milk/meals + dish held,
 bonds); each cottage's firewood
-pile; built sheds & coops; wood-loan ledger, the shop till/wood stock/abandoned state;
-ability cooldowns; logs lying on the grass; cut & damaged trees and the woodcutter's axe.
+pile; built sheds & coops; wood-loan ledger, the shop till/stock/abandoned state; the
+pilgrim's purse and satchel; ability cooldowns; logs lying on the grass; cut & damaged
+trees, the woodcutter's axe and each fisherman's daily catch.
 **What is not:** where the camera was looking, who was selected in the inspector,
 half-finished errands, loose logs on the grass, or anything mid-air — villagers are placed
 back on their doorsteps if they were asleep inside, loose logs are cleared, and the
@@ -393,7 +394,8 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   11** and **Storm 24** · **Wild Animals** (Tier VI) — one button with a dropdown for
   **Gray Wolf 18**, **Black Bear 26**, **Brown Bear 30**, **Grizzly Bear 34** and
   **Cave Bear 40**. Nudging costs Faith Points too: **Nudge to
-  preach 4**, **Nudge to steal 6**. Other spends: Read their heart 8 · Give a fishing rod 5.
+  preach 4**, **Nudge to steal 6**. Other spends: Read their heart 8 (the old Give a fishing
+  rod · 5 remains only for legacy saves — fishermen now spawn with their rod).
   **Devotion cannot be bought** — there is no Bless button any more; devotion only grows
   organically (wishes fulfilled, prayers, pilgrimages, sermons, miracles, needs met).
   Every ability has a **cooldown** (Resources 14 s, Animals
@@ -567,6 +569,21 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   pocket the coins (till −= coins, thief's purse += coins). Sales, loans, meals and new
   sheds raise toasts, and the inspector shows **Purse**, goods carried and the animals
   someone keeps.
+  **What the stall stocks:** only what villagers have actually **sold** to it — the
+  woodcutter's **wood logs**, a fisherman's **fish**, and the **chicken eggs / goat milk**
+  owners bring in from their animals. There is no phantom stock: the shelves start empty
+  every new valley. `shop.stock = { log, fish, eggs, milk }` (saved); woodcutter logs join
+  it at 3 coins each, fishermen sell fish at 4 coins each, eggs pay 2 and milk 3 from the
+  till. **Avatar shop window:** on foot, walk to the stall and press **`E`** — if a
+  shopkeeper is standing behind the counter (on shift, alive, at the stall) a centred
+  **Buy / Sell** window opens (translate-only lock: the pilgrim's input is frozen, the
+  valley keeps running). It shows the current goods in stock with counts and **Buy**
+  prices (log 5 · fish 6 · egg 3 · milk 4 coins), your purse (**25 coins** to start) and
+  a Sell column for anything in your satchel (log 3 · fish 4 · egg 2 · milk 3 coins, paid
+  from the stall's till; bought coins go into the till). Close with `Esc`, `E`, ✕, Close or
+  the backdrop; the window also closes by itself if you switch modes or the keeper walks
+  away. With no keeper at the stall `E` just explains why (closed at night / keeper not at
+  the stall / abandoned).
   **Succession & the abandoned shop:** if one of the two shopkeepers is slain (or banished),
   the **survivor works the whole open day** (08:00–19:24, covering both shifts) — no midday
   handover gap. If the second keeper dies too, the shop becomes **abandoned** (closed for
@@ -735,7 +752,7 @@ Each villager:
 | Bram | **Bram** | woodcutter — starts with an axe, fells one tree a day and sells the logs at the shop | KayKit Barbarian (rust) |
 | Elowen | **Elowen** | herbalist | KayKit Mage (blue) |
 | Garrick | **Garrick** | stonewright | KayKit Knight (earthy) |
-| Tuck | **Tuck** | fisher | KayKit Rogue |
+| Tuck | **Tuck** | fisherman — starts with a rod, catches up to 5 fish a day, keeps 1 and sells the rest | KayKit Rogue |
 | Nessa | **Nessa** | shepherd | KayKit Barbarian (olive) |
 
 Every cottage is procedural (flat-shaded like the follower's shelter): stone footing,
@@ -816,10 +833,9 @@ for followers who get whims):
   rolls a new steal desire. Ordinary villagers never suspect anything. The inspector says
   whether anyone is watching the stall (the nudge is still allowed — it is just risky). At
   night the shopkeepers are indoors, so the stall is usually unwatched.
-- **An item** — a fisher's dearest wish is **a fishing rod** (Tuck asks for one first;
-  **+30–36 trust**, or a follower's whim). With their heart read, the inspector offers
-  **Give a fishing rod** (5 Faith Points); the button disappears the moment the rod is
-  handed over. Once they own one they can take up fishing at the riverbank.
+- **A fishing rod (legacy item)** — fishermen now **spawn already owning their rod** (see
+  *Fishing* below), so the old rod wish no longer rolls. The `Give a fishing rod` API and
+  inspector action remain for any older save that still has a rod-less fisher.
 
 **Crime, suspicion & banishment (`src/npc.js`).** Malicious acts leave a mark and breed
 more of them:
@@ -871,8 +887,7 @@ is shown after their role in the inspector (e.g. *woodcutter · Shadow-touched*)
 *A new follower* notice.
 
 **Followers' own lives after conversion:** their trust is spent — they run on **devotion**
-again, starting at 70%. They keep living in their cottages, get **whims** (pet / meal / a
-fisher's fishing-rod wish; fulfilling one gives **+10% devotion and +2 Faith Points**),
+again, starting at 70%. They keep living in their cottages, get **whims** (pet / meal; fulfilling one gives **+10% devotion and +2 Faith Points**),
 nudged to preach (4 Faith Points), lifted, and can keep pets. Devotion is **only earned
 organically** — it drifts down slowly and is topped up by praying by their own door
 (~every minute, +0.075), pilgrimages to the idol (+0.11), a sermon someone listened to
@@ -925,14 +940,22 @@ the world*. A favourite whose heart is still locked shows *Wish hidden — read 
 Favourites, animal favourites, Mira's favourite flag, reputation and sermon memory all
 persist in saves.
 
-**Tuck's fishing rod (placeholder for the fishing mechanic).** Tuck the fisher's first wish
-is always **a fishing rod** (+30–36 trust; followers can also get it as a whim). Open his
-heart and the inspector offers **Give a fishing rod** — 5 Faith Points, a small whittling
-miracle; the button disappears the moment the rod is handed over. Once he owns one, a
-fishing rod is **gripped in his right hand** (parented to the rig's `handslotr` bone, so it
-moves with his arm) whenever he slips off to a free spot on the riverbank near the village
-(daytime, dry weather, every ~80–130 s) and he stands there *fishing by the river* for 20 s. There is no fishing *catch* yet —
-no fish, dishes or bait — that is the next mechanic (see [IDEAS.md](./IDEAS.md)).
+**Fishing (`src/npc.js`).** Tuck the fisherman is now in the starting roster with a rod
+already in hand; later newcomers and settlers have a **25% chance** of taking up fishing
+too (role *fisher*, saved with the villager). A fishing rod is gripped in their right hand
+(parented to the rig's `handslotr` bone) while they stand at a free riverbank spot
+(daytime, dry weather): the fishing act lasts up to 85 s and the rod casts into the river,
+landing a fish about every 5–8 s. **Each fisherman can catch up to 5 fish per day**
+(reset at the day boundary; once the fifth is landed they pack up, `fishIn` resets next
+morning). They **keep the first fish for themselves** (`inv.fish`, reserved by
+`fishKeep`, never sold) and **sell the rest** to the shop at **4 coins each** — 4 fish
+into `shop.stock.fish` per full day. **Sometimes (~32% per day) they share a fish with a
+villager they like** (strongest bond, else the nearest neighbour): they walk over, hand it
+over (`shareFish`), the neighbour's hunger drops, both bonds grow, reputation ticks up and
+a *“Tuck shared a fresh fish with Elowen”* line appears in the chronicle. Without a shop
+buyer the catch stays in their satchel until the stall opens or the woodcutter's shop is
+abandoned. Old saves: any existing fisher is granted their rod on load and a stale rod wish
+is cleared.
 
 **New cottages, tenants & rent.** Once a villager has put by **20 coins** and **6 logs**
 (their own pile, neighbours' loans, or logs you fell in the clearing) they plan a rental
@@ -965,9 +988,9 @@ colour, sky sheen and glint follow the time of day through `applyLook()`.
 
 ### Not in this chapter (on purpose)
 
-These are logged with details in [IDEAS.md](./IDEAS.md) so nothing is forgotten: the full
-**fishing mechanic** (catches, fish dishes, fishing spots/bait — only the rod, the wish and
-a placeholder fishing-at-the-riverbank behaviour exist now); **more pet breeds / cat
+These are logged with details in [IDEAS.md](./IDEAS.md) so nothing is forgotten:
+**fish dishes / cooking with fish and fishing polish** (bait, more spots — core catching,
+keeping, sharing, selling and shop stock are in now); **more pet breeds / cat
 species** (one dog breed — golden retriever — and one cat species — bengal — are in the
 game; dachshund and chihuahua models wait in `free-3d-assets/creatures/mint/pets/`); a wider
 **item/trinket/tool system** (axe, pickaxe, sword, …; the `item` desire type currently only
@@ -1072,7 +1095,7 @@ src/main.js           boot, loop, cutscene wiring, faith/abilities, save slots &
 src/save.js           three named save slots in the browser profile (localStorage), safe read/write/rename/delete
 src/cutscene.js       the opening story: hard-cut shots (wide → close-up Mira → two-shot → idol ember → dawn two-shot), scripted walk, dusk→dawn, idol waking
 src/follower.js       Mira, the first follower: model, halo mark, needs, task AI, nav, preaching, lifted/dropped states, inspector info, cutscene hooks
-src/npc.js            villagers + Orrin & Mara (tenants too): trust/desires/weather wishes, conversion, conversation preaching & reputation, theft & watchers, fishing-rod wish + placeholder fishing, sheds/coops, loans, produce, cooking & sharing, shop shifts, coins, favourites
+src/npc.js            villagers + Orrin & Mara (tenants too): trust/desires/weather wishes, conversion, conversation preaching & reputation, theft & watchers, fishing (rods, 5 fish/day, keeping/sharing/selling), woodcutting & quick-sale bonus, sheds/coops, loans, produce, cooking & sharing, shop shifts, stock & coins, favourites
 src/faith.js          Faith from followers' devotion, tiers & permanent unlocks, Faith Points, spawnable animals (goat, dog, cat, duck, chicken, cow)
 src/desires.js        trust & desire definitions: pets/dish/theft/weather/item wishes, rewards, substitutes, temporary-wish timers, traits
 src/star.js           shared golden favourite-star sprite (canvas texture) + bob/twinkle helper

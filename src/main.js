@@ -147,6 +147,14 @@ const eventsModalSubEl = document.getElementById('events-modal-sub');
 const eventsModalCloseEl = document.getElementById('events-modal-close');
 const eventsModalClose2El = document.getElementById('events-modal-close2');
 const eventsModalBackdropEl = document.getElementById('events-modal-backdrop');
+const shopModalEl = document.getElementById('shop-modal');
+const shopBackdropEl = document.getElementById('shop-backdrop');
+const shopKeeperEl = document.getElementById('shop-keeper');
+const shopPurseEl = document.getElementById('shop-purse');
+const shopBuyListEl = document.getElementById('shop-buy-list');
+const shopSellListEl = document.getElementById('shop-sell-list');
+const shopCloseBtn = document.getElementById('shop-close-btn');
+const shopCloseBtn2 = document.getElementById('shop-close-btn2');
 
 const faithBoxEl = document.getElementById('faith-card');
 const faithPanelEl = document.getElementById('faith-panel');
@@ -432,7 +440,10 @@ async function boot() {
       if (data.reason === 'thief') logEvent('crime', `${nm}, who has robbed the shop before, slips toward the abandoned stall`);
       else logEvent('crime', `${nm} eyes the abandoned shop, nursing a thieving wish`);
     } else if (name === 'fishFirst') {
-      flashPreach(`${data.npc.name} takes the new fishing rod to the river and casts a line — fishing has begun (catches come later)`, false);
+      flashPreach(`${data.npc.name} casts a line into the river — the fish are biting`, false);
+    } else if (name === 'fishShared') {
+      flashPreach(`${data.name} shares a fresh fish with ${data.otherName}`, false);
+      logEvent('village', `${data.name} shared a fresh fish with ${data.otherName}`);
     } else if (name === 'preachIgnored' || name === 'listenDone') {
       onPreachEvent(name, data);
     } else if (name === 'sermon') {
@@ -901,6 +912,134 @@ async function boot() {
   if (eventsModalClose2El) eventsModalClose2El.addEventListener('click', closeEventsModal);
   if (eventsModalBackdropEl) eventsModalBackdropEl.addEventListener('click', closeEventsModal);
   renderEventPanel();
+
+  // ---------------- the village stall: E in avatar mode opens this buy/sell window ----------------
+  // The stall only stocks what villagers have actually sold to it (logs, fish, eggs, milk);
+  // the pilgrim keeps a small purse and satchel.
+  const SHOP_ITEM_ORDER = ['log', 'fish', 'eggs', 'milk'];
+  const SHOP_ITEMS = {
+    log: {
+      name: 'Wood log', desc: 'Felled by the village woodcutter', buy: 5, sell: 3,
+      icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="12" rx="3.1" ry="4.2"/><path d="M8 7.8h7.4a3.1 4.2 0 0 1 0 8.4H8"/><path d="M8 10.5a1.4 1.5 0 0 1 0 3"/></svg>',
+    },
+    fish: {
+      name: 'Fresh fish', desc: 'Caught in the river by a fisherman', buy: 6, sell: 4,
+      icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12c2.7-3.8 6.4-5 9.8-3.7 2 .8 3.8 2.3 5 3.7-1.2 1.4-3 2.9-5 3.7-3.4 1.3-7.1.1-9.8-3.7z"/><path d="M18.5 12l3-2.3v4.6z"/><circle cx="8.6" cy="11" r=".8" fill="currentColor" stroke="none"/></svg>',
+    },
+    eggs: {
+      name: 'Chicken egg', desc: 'Gathered from a village coop', buy: 3, sell: 2,
+      icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="13" rx="5.4" ry="7"/><path d="M9.6 11.4c.3-1.6 1.2-2.8 2.4-3.4"/></svg>',
+    },
+    milk: {
+      name: 'Goat milk', desc: 'Fresh from the village herd', buy: 4, sell: 3,
+      icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.2 3h5.6v3.2l1.9 3v9.6a2 2 0 0 1-2 2H9.3a2 2 0 0 1-2-2v-9.6l1.9-3z"/><path d="M7.5 13h9"/></svg>',
+    },
+  };
+  const pilgrim = { coins: 25, bag: { log: 0, fish: 0, eggs: 0, milk: 0 } };
+  let shopModalOpen = false;
+  let shopCacheSig = '';
+  function ensureShopStock() {
+    const shop = village && village.shop;
+    if (!shop) return null;
+    if (!shop.stock) shop.stock = { log: 0, fish: 0, eggs: 0, milk: 0 };
+    for (const k of SHOP_ITEM_ORDER) if (!Number.isFinite(Number(shop.stock[k]))) shop.stock[k] = 0;
+    return shop.stock;
+  }
+  function shopRowHtml(key, mode, count) {
+    const item = SHOP_ITEMS[key];
+    const shop = village.shop;
+    let disabled = '';
+    let label = '';
+    if (mode === 'buy') {
+      if (pilgrim.coins < item.buy || count <= 0) disabled = ' disabled';
+      label = `Buy · ${item.buy} c`;
+    } else {
+      if ((shop.till || 0) < item.sell || count <= 0) disabled = ' disabled';
+      label = `Sell · ${item.sell} c`;
+    }
+    const qty = mode === 'buy' ? `×${count} in stock` : `×${count} carried`;
+    return `<li class="shop-row ${key}"><span class="shop-ico" aria-hidden="true">${item.icon}</span><div class="shop-info"><span class="shop-name">${item.name}</span><span class="shop-desc">${item.desc}</span></div><div class="shop-side"><span class="shop-qty">${qty}</span><button class="shop-btn ${mode}" type="button" data-item="${key}"${disabled}>${label}</button></div></li>`;
+  }
+  function renderShopModal(force = false) {
+    if (!shopModalOpen) return;
+    const shop = village && village.shop;
+    if (!shop) return;
+    const stock = ensureShopStock();
+    const keeper = npcs.keeperAtStall(sim.tod);
+    const sig = [pilgrim.coins, Math.floor(shop.till || 0), keeper ? keeper.name : '', ...SHOP_ITEM_ORDER.map((k) => `${stock[k]}|${pilgrim.bag[k] || 0}`)].join(',');
+    if (!force && sig === shopCacheSig) return;
+    shopCacheSig = sig;
+    if (shopKeeperEl) shopKeeperEl.textContent = keeper ? `Kept by ${keeper.name}` : 'The keeper has stepped away';
+    if (shopPurseEl) shopPurseEl.textContent = String(Math.floor(pilgrim.coins));
+    if (shopBuyListEl) {
+      const rows = SHOP_ITEM_ORDER.filter((k) => (stock[k] || 0) > 0).map((k) => shopRowHtml(k, 'buy', stock[k]));
+      shopBuyListEl.innerHTML = rows.length ? rows.join('') : '<li class="shop-empty">The shelves are empty — nothing has been sold to the stall yet. Logs, fish, eggs and milk will appear here as villagers bring them in.</li>';
+    }
+    if (shopSellListEl) {
+      const rows = SHOP_ITEM_ORDER.filter((k) => (pilgrim.bag[k] || 0) > 0).map((k) => shopRowHtml(k, 'sell', pilgrim.bag[k]));
+      shopSellListEl.innerHTML = rows.length ? rows.join('') : '<li class="shop-empty">Your satchel is empty. Things you buy here can be sold back at the going rate.</li>';
+    }
+  }
+  function shopBuy(key) {
+    const item = SHOP_ITEMS[key];
+    if (!item || !shopModalOpen) return false;
+    const shop = village && village.shop;
+    const stock = ensureShopStock();
+    if (!shop || !stock || (stock[key] || 0) <= 0 || pilgrim.coins < item.buy) return false;
+    pilgrim.coins -= item.buy;
+    stock[key] -= 1;
+    pilgrim.bag[key] = (pilgrim.bag[key] || 0) + 1;
+    shop.till = (shop.till || 0) + item.buy; // the coins drop into the stall's till
+    shop.wood = stock.log || 0;
+    renderShopModal(true);
+    return true;
+  }
+  function shopSell(key) {
+    const item = SHOP_ITEMS[key];
+    if (!item || !shopModalOpen) return false;
+    const shop = village && village.shop;
+    const stock = ensureShopStock();
+    if (!shop || !stock || (pilgrim.bag[key] || 0) <= 0 || (shop.till || 0) < item.sell) return false;
+    pilgrim.bag[key] -= 1;
+    stock[key] = (stock[key] || 0) + 1;
+    shop.till -= item.sell;
+    pilgrim.coins += item.sell;
+    shop.wood = stock.log || 0;
+    renderShopModal(true);
+    return true;
+  }
+  function openShopModal(keeper) {
+    if (shopModalOpen) { renderShopModal(true); return; }
+    shopModalOpen = true;
+    shopCacheSig = '';
+    if (eventsModalOpen) closeEventsModal();
+    if (shopModalEl) { shopModalEl.hidden = false; shopModalEl.classList.add('on'); }
+    if (avatar.setInputLocked) avatar.setInputLocked(true);
+    renderShopModal(true);
+    try { if (shopCloseBtn && shopCloseBtn.focus) shopCloseBtn.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+  }
+  function closeShopModal(silent = true) {
+    if (!shopModalOpen) return;
+    shopModalOpen = false;
+    shopCacheSig = '';
+    if (shopModalEl) { shopModalEl.classList.remove('on'); shopModalEl.hidden = true; }
+    if (avatar.setInputLocked) avatar.setInputLocked(false);
+  }
+  function updateShopModalLive() {
+    if (!shopModalOpen) return;
+    if (mode !== 'avatar' || !npcs.keeperAtStall(sim.tod)) { closeShopModal(true); return; }
+    renderShopModal(false);
+  }
+  if (shopBackdropEl) shopBackdropEl.addEventListener('click', () => closeShopModal());
+  if (shopCloseBtn) shopCloseBtn.addEventListener('click', () => closeShopModal());
+  if (shopCloseBtn2) shopCloseBtn2.addEventListener('click', () => closeShopModal());
+  if (shopModalEl) shopModalEl.addEventListener('click', (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest('.shop-btn') : null;
+    if (!btn || btn.disabled) return;
+    const key = btn.getAttribute('data-item');
+    if (btn.classList.contains('buy')) shopBuy(key);
+    else if (btn.classList.contains('sell')) shopSell(key);
+  });
 
   // ---------------- the opening cutscene ----------------
   const cutscene = createCutscene({ camera, rig, follower, home: HOME });
@@ -1998,6 +2137,16 @@ async function boot() {
   function avatarInteract() {
     if (mode !== 'avatar' || sim.cutsceneActive) return false;
     const ax = avatar.pos.x, az = avatar.pos.z;
+    // the village stall: E opens the buy/sell window when a shopkeeper is behind the counter
+    const dShop = Math.min(Math.hypot(ax - SHOP.customer.x, az - SHOP.customer.z), Math.hypot(ax - SHOP.x, az - SHOP.z));
+    if (dShop < 3.4) {
+      const keeper = npcs.keeperAtStall(sim.tod);
+      if (keeper) { openShopModal(keeper); return true; }
+      const shop = village && village.shop;
+      flashPreach(shop && shop.abandoned ? 'The shop is abandoned — nobody is behind the counter'
+        : (SHOP.isOpen(sim.tod) ? 'The shopkeeper is not at the stall right now' : 'The stall is closed for the night — it opens at 08:00'), true);
+      return true;
+    }
     // a person first
     let bestP = null, bd = 2.7;
     for (const p of [follower, ...npcs.npcs]) {
@@ -2389,6 +2538,7 @@ async function boot() {
       }
     }
     if (next === mode) return;
+    if (shopModalOpen) closeShopModal(true);
     const onFoot = next === 'avatar';
     if (onFoot) {
       // remember the god view so returning finds it exactly where it was left
@@ -2439,6 +2589,11 @@ async function boot() {
     if (eventsModalOpen) {
       // reading the chronicle: Esc closes it; other game hotkeys wait until it is closed
       if (e.code === 'Escape') { e.preventDefault(); closeEventsModal(); }
+      return;
+    }
+    if (shopModalOpen) {
+      // the stall window owns the keyboard: Esc or E closes it, other hotkeys wait
+      if (e.code === 'Escape' || e.code === 'KeyE') { e.preventDefault(); closeShopModal(); }
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
@@ -3311,6 +3466,7 @@ async function boot() {
     const wx = weather.state;
 
     // (shop hours show in the world — no notice needed)
+    if (shopModalOpen && (mode !== 'avatar' || !npcs.keeperAtStall(sim.tod))) closeShopModal(true);
 
     // ---- the follower's small life ----
     const camYaw = Math.atan2(camera.position.x - follower.pos.x, camera.position.z - follower.pos.z);
@@ -3380,6 +3536,7 @@ async function boot() {
     const prayer = step(dt);
     post.render(dt, sim.time, prayer, sim.night, weather.state);
     updateHud(prayer);
+    updateShopModalLive();
     updatePowersHud();
     updateGuidance();
     updateInspector();
@@ -3596,6 +3753,7 @@ async function boot() {
       elapsed: sim.time,
       tod: sim.tod,
       events: eventFeed.map((e) => ({ ...e })),
+      pilgrim: { coins: Math.round(pilgrim.coins), bag: { ...pilgrim.bag } },
       weather: { weather: weather.state.weather, timeLeft: weather.state.timeLeft },
       faith: { peak: faith.state.peak, tier: faith.state.tier, unlocked: [...faith.state.unlocked], points: faith.state.points },
       avatar: (() => {
@@ -3634,6 +3792,15 @@ async function boot() {
     sim.time = Math.max(0, Number(s.elapsed) || 0);
     sim.tod = (((Number(s.tod) || 0) % 24) + 24) % 24;
     loadEventFeed(s.events || []);
+    if (shopModalOpen) closeShopModal(true);
+    const pSaved = s.pilgrim;
+    if (pSaved && Number.isFinite(Number(pSaved.coins))) {
+      pilgrim.coins = Math.max(0, Math.round(Number(pSaved.coins)));
+      for (const k of SHOP_ITEM_ORDER) pilgrim.bag[k] = Math.max(0, Math.floor(Number(pSaved.bag && pSaved.bag[k]) || 0));
+    } else {
+      pilgrim.coins = 25;
+      for (const k of SHOP_ITEM_ORDER) pilgrim.bag[k] = 0;
+    }
     sim.prayer = 0;
     sim.intro = 0; sim.introActive = false;
     sim.cutAwake = 1;
@@ -3730,6 +3897,9 @@ async function boot() {
     avatarFreeAt = 0;
     godCamSaved = null; avatarCamSaved = null;
     clearEventFeed();
+    if (shopModalOpen) closeShopModal(true);
+    pilgrim.coins = 25;
+    for (const k of SHOP_ITEM_ORDER) pilgrim.bag[k] = 0;
     world.resetTrees();
     avatar.setSword(false);
     avatar.restoreVitals({ hp: avatar.maxHp, downed: false, wielding: false, stone: true });
@@ -3947,6 +4117,11 @@ async function boot() {
     get events() { return eventFeed.map((e) => ({ ...e })); },
     openEventsModal, closeEventsModal,
     get eventsModalOpen() { return eventsModalOpen; },
+    get shopModalOpen() { return shopModalOpen; },
+    get pilgrim() { return { coins: Math.round(pilgrim.coins), bag: { ...pilgrim.bag } }; },
+    setPilgrimCoins(v) { pilgrim.coins = Math.max(0, Math.round(Number(v) || 0)); renderShopModal(true); },
+    shopBuy, shopSell,
+    shopKeeperAtStall() { return npcs.keeperAtStall(sim.tod); },
     get faithValue() { return faith.state.faith; },
     get faithPoints() { return faith.state.points; },
     setFaithPoints(v) { faith.setPoints(v); updatePowersHud(); },
@@ -4015,17 +4190,17 @@ async function boot() {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
       post.render(0.016, sim.time, sim.prayer, sim.night, weather.state);
-      updateHud(sim.prayer); updatePowersHud(); updateGuidance();
+      updateHud(sim.prayer); updatePowersHud(); updateGuidance(); updateShopModalLive();
       updateInspector(); updatePreachHint(); updatePlaceHint(); updateSelectRing();
     },
     /** Fast-forward without rendering (for tests / automation). */
     simulate(seconds) {
       let left = seconds;
       while (left > 0) { const d = Math.min(0.05, left); step(d); left -= d; }
-      updateHud(sim.prayer); updatePowersHud(); updateGuidance();
+      updateHud(sim.prayer); updatePowersHud(); updateGuidance(); updateShopModalLive();
       updateInspector(); updatePreachHint(); updatePlaceHint(); updateSelectRing();
     },
-    render() { post.render(0.016, sim.time, sim.prayer, sim.night, weather.state); },
+    render() { updateShopModalLive(); post.render(0.016, sim.time, sim.prayer, sim.night, weather.state); },
   };
   window.__game = api;
   applyTime(weather.state);

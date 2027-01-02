@@ -284,6 +284,46 @@
             </footer>
           </section>
         </div>
+        <!-- the village stall: opens with E in avatar mode when a shopkeeper is behind the counter -->
+        <div id="shop-modal" class="shop-modal" hidden>
+          <div class="shop-modal-backdrop" id="shop-backdrop"></div>
+          <section class="shop-card" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+            <header class="shop-head">
+              <div class="shop-heading">
+                <div class="shop-kicker">The village stall</div>
+                <h2 class="shop-title" id="shop-title">Goods for sale</h2>
+                <p class="shop-keeper" id="shop-keeper">Kept by Orrin</p>
+              </div>
+              <div class="shop-purse" aria-live="polite">
+                <span class="shop-purse-label">Your purse</span>
+                <span class="shop-purse-val"><strong id="shop-purse">0</strong> <em>coins</em></span>
+              </div>
+              <button id="shop-close-btn" class="shop-x" type="button" aria-label="Close the shop" title="Close (Esc)">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </header>
+            <div class="shop-columns">
+              <section class="shop-col" aria-label="Buy from the stall">
+                <div class="shop-col-head">
+                  <span class="shop-col-title">Buy</span>
+                  <span class="shop-col-sub">stocked only by the villagers</span>
+                </div>
+                <ul id="shop-buy-list" class="shop-list"></ul>
+              </section>
+              <section class="shop-col" aria-label="Sell to the stall">
+                <div class="shop-col-head">
+                  <span class="shop-col-title">Sell</span>
+                  <span class="shop-col-sub">from your satchel</span>
+                </div>
+                <ul id="shop-sell-list" class="shop-list"></ul>
+              </section>
+            </div>
+            <footer class="shop-foot">
+              <span class="shop-foot-hint">The stall buys what villagers bring in — logs, fish, eggs, milk.</span>
+              <button id="shop-close-btn2" class="shop-done" type="button">Close</button>
+            </footer>
+          </section>
+        </div>
         <div id="preach-hint" class="preach-hint" aria-live="polite"></div>
         <div id="place-hint" class="preach-hint place-hint" aria-live="polite"></div>
         <div id="prayer-note" class="prayer-note">

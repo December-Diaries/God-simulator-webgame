@@ -6,26 +6,25 @@ doubt, ask before building; **repeat these back when asked what is still pending
 
 ## From the owner — explicitly deferred
 
-1. **Fishing mechanic** (Tuck the fisher).
-   - *Already in place:* Tuck's first desire is a **fishing rod** (+30–36 trust, or a
-     follower's whim); the inspector's **Give a fishing rod** button (5 Faith Points)
-     hands one over; he gets a rod mesh and walks to a riverbank spot to *fish* for 20 s as
-     a placeholder; the wish, rod, timer and `fishFirst`/`fished` events are saved/emitted.
-   - *Still to design/build:* actual **catches** (fish, chance/timers, what the player does
-     with them), fish as food / new dishes, maybe different fishing spots or bait, fishing
-     skill or favourite spots, sound/animation polish (a dedicated fishing pose), and
-     whether other villagers can wish for a rod. The user said: *"We will introduce a
-     mechanic for fishing later."*
+1. **Fishing polish (core mechanic now built).**
+   - *Done:* Tuck starts as a fisherman with a rod in hand; newcomers/settlers have a 25%
+     chance to be fishers; they cast at the riverbank, land up to **5 fish a day** (about
+     one every 5–8 s per trip), keep the first for themselves, sell the rest at the shop
+     (4 coins each → `shop.stock.fish`), and sometimes share a fish with a neighbour they
+     like. The avatar can open the shop with E to buy/sell the stock.
+   - *Still to design/build:* fish as a cooked dish / meal economy, bait or extra fishing
+     spots, a dedicated fishing pose/line animation, and whether non-fishers can wish
+     for a rod again.
 2. **More cat species / dog breeds.** Only **one dog breed** (golden retriever) and **one
    cat species** (bengal) are unlockable/spawnable now. The owner has also downloaded
    **dachshund** and **chihuahua** dog models; all four originals live in
    `free-3d-assets/creatures/mint/pets/` (the dachshund & chihuahua are not in the game
    yet). Future: offer breeds as an extra option when unlocking / spawning, e.g. a breed
    picker inside Spawn Animals, or separate Spawn Animals entries per breed.
-3. **Wider item / trinket / tool system.** The `item` desire type exists and currently
-   only produces the fishing-rod wish. Deferred: tools such as **axe, pickaxe, sword**,
-   trinkets, a shop/inventory for items, giving/finding items as desired (the user
-   previously said items/tools are for later).
+3. **Wider item / trinket / tool system.** Fishing rods and axes now exist as villager
+   tools; the avatar has a small purse/satchel for the shop. Deferred: tools such as
+   **axe/pickaxe for the player**, trinkets, a wider inventory/crafting system, giving or
+   finding items as desired (the user previously said items/tools are for later).
 4. **Followers building their own settlement around the idol** — followers moving out of
    the village and raising a settlement near the idol. Explicitly deferred (twice).
 5. **Overworld stone / iron mining** — resources & deposits beyond felling timber.
@@ -83,6 +82,17 @@ doubt, ask before building; **repeat these back when asked what is still pending
 
 ## Notes on newer requests (already built — kept here so the reasoning is not lost)
 
+- **Fishing, shop stock & the avatar Buy/Sell window** — Tuck joins the starting roster as
+  a fisherman with a rod (newcomers/settlers have a 25% chance of being fishers). They
+  cast into the river, catch up to 5 fish a day (one every ~5–8 s while fishing), keep the
+  first fish, sell the rest at the shop for 4 coins each into `shop.stock.fish` (~32%
+  chance a day to share one with a liked neighbour → chronicle line, hunger/bonds/reputation).
+  Shop stock is strictly what villagers sold: logs (woodcutter), fish (fishers), eggs/milk
+  (produce sellers). In avatar mode near the stall, E opens a centred frosted-glass
+  Buy/Sell window when a keeper is behind the counter; pilgrim purse starts at 25 coins;
+  buy prices log5/fish6/egg3/milk4, sell log3/fish4/egg2/milk3. Esc/E/✕/Close/backdrop or
+  keeper leaving closes it; pilgrim input locks while open. Still pending: daily food
+  buying + work/income for every profession (ideas requested from owner).
 - **Cuttable trees, axes & the woodcutter** — all 237 playable-area trees are now
   choppable (3–4 axe hits by size). Every axe hit blinks & shudders the whole tree
   (bark shader flash + wobble, leaves brighten in sync, 0.4 s); a broken tree disappears

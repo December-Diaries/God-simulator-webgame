@@ -280,6 +280,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     // and vanishes in place with a spin, scale pop/shrink, fade and golden ground rings)
     spawning: false, spawnT: 0, spawnGround: 0,
     disappear: false, disappearT: 0,
+    inputLocked: false, // true while a UI window (shop) owns the keyboard
     // god-view statue: the pilgrim stays in the valley as a grey stone figure, and both
     // directions play a short transformation (spin + height sweep into / out of stone)
     stone: false, stoneMix: 0, transform: null,
@@ -328,7 +329,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
   /** A left-click sword swing: plays a 1H slash and fires 'avatar-swing' at the hit moment. */
   function tryAttack() {
-    if (!state.active || state.downed || state.spawning || state.disappear || state.transform || state.stone || !state.hasSword || !state.wielding || state.attackCd > 0) return false;
+    if (!state.active || state.inputLocked || state.downed || state.spawning || state.disappear || state.transform || state.stone || !state.hasSword || !state.wielding || state.attackCd > 0) return false;
     state.attackCd = 0.55;
     state.attackT = 0.45;
     state.swingStruck = false;
@@ -527,7 +528,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   });
 
   function tryJump() {
-    if (!state.active || !state.grounded) return;
+    if (!state.active || state.inputLocked || !state.grounded) return;
     state.grounded = false;
     state.vy = JUMP_V;
     state.stepDist = 0;
@@ -536,7 +537,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   }
 
   function onKeyDown(e) {
-    if (!state.active) return;
+    if (!state.active || state.inputLocked) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -560,7 +561,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
   const pointers = new Map();
   let lastX = 0, lastY = 0, pinchDist = 0;
   function onDown(e) {
-    if (!state.active) return;
+    if (!state.active || state.inputLocked) return;
     // shift-locked but the browser refused the first request: a click on the canvas retries
     if (state.shiftLock && !state.pointerLocked && e.pointerType === 'mouse' && e.button === 0) requestPointerLock();
     // Mouse: right-drag orbits the follow camera (matches the god view's right-drag orbit);
@@ -602,7 +603,7 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     pinchDist = 0;
   }
   function onWheel(e) {
-    if (!state.active) return;
+    if (!state.active || state.inputLocked) return;
     e.preventDefault();
     state.camIdle = 0;
     const k = Math.exp(clamp(e.deltaY, -240, 240) * 0.0011);
@@ -842,11 +843,11 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
 
     // --- intent ---
     let f = 0, r = 0;
-    if (state.active) {
+    if (state.active && !state.inputLocked) {
       f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
       r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     }
-    const running = state.active && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    const running = state.active && !state.inputLocked && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
     let ix = 0, iz = 0;
     if (f || r) {
       // camera looks along (-sin az, -cos az) on the ground; screen-right is (cos az, -sin az)
@@ -956,6 +957,18 @@ export async function loadAvatar({ world, scene, camera, dom, idolField = null, 
     get shiftLock() { return state.shiftLock; },
     get pointerLocked() { return state.pointerLocked; },
     setShiftLock, toggleShiftLock,
+    /** Freeze player input while a UI window (shop) is open; camera stays put. */
+    setInputLocked(on) {
+      on = !!on;
+      if (state.inputLocked === on) return;
+      state.inputLocked = on;
+      if (on) {
+        keys.clear(); pointers.clear();
+        dom.classList.remove('grabbing');
+        if (state.shiftLock) setShiftLock(false);
+      }
+    },
+    get inputLocked() { return state.inputLocked; },
     get hp() { return state.hp; },
     get maxHp() { return state.maxHp; },
     get downed() { return state.downed; },
