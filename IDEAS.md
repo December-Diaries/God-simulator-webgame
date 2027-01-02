@@ -82,6 +82,16 @@ doubt, ask before building; **repeat these back when asked what is still pending
 
 ## Notes on newer requests (already built — kept here so the reasoning is not lost)
 
+- **Village trades & daily food economy** — every role now has daily work
+  (`src/economy.js` JOBS): shepherd, herbalist, stonewright, baker, gardener, potter,
+  weaver, seamstress, carter (wage from till), cooper, miller, blacksmith, plus woodcutter
+  & fisher routines and shopkeeper wages. Outputs go into the same 18-item `ITEMS` shelf
+  catalogue (food + goods) via the stall; every villager sells goods (food first) and
+  eats once a day — home meal or buys the cheapest affordable food from stock, paying the
+  till. Missing a day's food costs trust/devotion and logs a went-hungry event. Newcomers
+  arrive fed for their first day; till gets a small morning float; hunger rate slowed so
+  one daily meal suffices. Still open: more 3D work props/custom poses, recipes/input
+  chains (baker buying flour/eggs), and player-owned inventory uses for bought goods.
 - **Fishing, shop stock & the avatar Buy/Sell window** — Tuck joins the starting roster as
   a fisherman with a rod (newcomers/settlers have a 25% chance of being fishers). They
   cast into the river, catch up to 5 fish a day (one every ~5–8 s while fishing), keep the

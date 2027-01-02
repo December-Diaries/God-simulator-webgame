@@ -19,6 +19,7 @@ import { loadWilds, WILDS, WILD_ORDER } from './wild.js';
 import { createWeather, WEATHER } from './weather.js';
 import { createCutscene, DAWN_TOD, DUSK_TOD } from './cutscene.js';
 import { createGrave, graveHitboxes } from './graves.js';
+import { ITEMS, ITEM_KEYS, FOOD_ITEMS } from './economy.js';
 import { createGrab } from './grab.js';
 import { readStore, saveSlot, deleteSlot, renameSlot, setActiveSlot, cleanName, storageAvailable, SLOT_COUNT } from './save.js';
 import { Soundscape } from './audio.js';
@@ -425,6 +426,10 @@ async function boot() {
     } else if (name === 'shopAbandoned') {
       logEvent('shop', 'The shop stands abandoned — no keeper is left');
       flashPreach('The shop stands abandoned — no keeper is left to tend it', true);
+    } else if (name === 'wentHungry') {
+      const nm = data && data.npc ? data.npc.name : 'A villager';
+      logEvent('village', `${nm} went hungry — no food they could afford at the stall`);
+      flashPreach(`${nm} went hungry today — the stall had no food they could afford`, true);
     } else if (name === 'woodcutterHappy') {
       const nm = data.npc ? data.npc.name : 'The woodcutter';
       const secs = (Math.max(0, Number(data.seconds) || 0)).toFixed(1);
@@ -916,37 +921,41 @@ async function boot() {
   // ---------------- the village stall: E in avatar mode opens this buy/sell window ----------------
   // The stall only stocks what villagers have actually sold to it (logs, fish, eggs, milk);
   // the pilgrim keeps a small purse and satchel.
-  const SHOP_ITEM_ORDER = ['log', 'fish', 'eggs', 'milk'];
-  const SHOP_ITEMS = {
-    log: {
-      name: 'Wood log', desc: 'Felled by the village woodcutter', buy: 5, sell: 3,
-      icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="12" rx="3.1" ry="4.2"/><path d="M8 7.8h7.4a3.1 4.2 0 0 1 0 8.4H8"/><path d="M8 10.5a1.4 1.5 0 0 1 0 3"/></svg>',
-    },
-    fish: {
-      name: 'Fresh fish', desc: 'Caught in the river by a fisherman', buy: 6, sell: 4,
-      icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12c2.7-3.8 6.4-5 9.8-3.7 2 .8 3.8 2.3 5 3.7-1.2 1.4-3 2.9-5 3.7-3.4 1.3-7.1.1-9.8-3.7z"/><path d="M18.5 12l3-2.3v4.6z"/><circle cx="8.6" cy="11" r=".8" fill="currentColor" stroke="none"/></svg>',
-    },
-    eggs: {
-      name: 'Chicken egg', desc: 'Gathered from a village coop', buy: 3, sell: 2,
-      icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="13" rx="5.4" ry="7"/><path d="M9.6 11.4c.3-1.6 1.2-2.8 2.4-3.4"/></svg>',
-    },
-    milk: {
-      name: 'Goat milk', desc: 'Fresh from the village herd', buy: 4, sell: 3,
-      icon: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.2 3h5.6v3.2l1.9 3v9.6a2 2 0 0 1-2 2H9.3a2 2 0 0 1-2-2v-9.6l1.9-3z"/><path d="M7.5 13h9"/></svg>',
-    },
+  const SHOP_ITEM_ORDER = ITEM_KEYS;
+  const SHOP_ICONS = {
+    log: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="8" cy="12" rx="3.1" ry="4.2"/><path d="M8 7.8h7.4a3.1 4.2 0 0 1 0 8.4H8"/><path d="M8 10.5a1.4 1.5 0 0 1 0 3"/></svg>',
+    fish: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12c2.7-3.8 6.4-5 9.8-3.7 2 .8 3.8 2.3 5 3.7-1.2 1.4-3 2.9-5 3.7-3.4 1.3-7.1.1-9.8-3.7z"/><path d="M18.5 12l3-2.3v4.6z"/><circle cx="8.6" cy="11" r=".8" fill="currentColor" stroke="none"/></svg>',
+    egg: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="13" rx="5.4" ry="7"/><path d="M9.6 11.4c.3-1.6 1.2-2.8 2.4-3.4"/></svg>',
+    milk: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.2 3h5.6v3.2l1.9 3v9.6a2 2 0 0 1-2 2H9.3a2 2 0 0 1-2-2v-9.6l1.9-3z"/><path d="M7.5 13h9"/></svg>',
+    bread: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5c0-3.3 2.6-5.5 7.5-5.5s7.5 2.2 7.5 5.5c0 3.4-2.4 5.5-7.5 5.5s-7.5-2.1-7.5-5.5z"/><path d="M8.2 11l1.7 2.4M12 10.4l1.7 2.4M15.8 11l1.5 2.2"/></svg>',
+    pie: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5z"/><path d="M4 15h16M7 18h10M9 9.6L11 6M13.5 9.4L15.5 6"/></svg>',
+    cheese: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15.5L15.5 6H20v10.5H4z"/><path d="M4 15.5h16"/><circle cx="15.6" cy="10.2" r="1"/><circle cx="10.4" cy="12.6" r="1"/></svg>',
+    vegetables: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20c-4 0-6.5-3-6.5-7.5S8 5 12 5s6.5 3 6.5 7.5S16 20 12 20z"/><path d="M12 5c0-1.8 1-3 2.6-3.4M12 8.5v7"/></svg>',
+    wool: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10.5a4 4 0 0 1 2.5-5.6 4 4 0 0 1 7 0A4 4 0 0 1 18 10.5a4 4 0 0 1-1.6 6.9A3.5 3.5 0 0 1 12 19a3.5 3.5 0 0 1-4.4-1.6A4 4 0 0 1 6 10.5z"/></svg>',
+    herbs: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V7M12 13c-3.6 0-5.6-2-6-5.5 3.8-.4 6 1.4 6 5.5zM12 10c3.6 0 5.6-2 6-5.5-3.8-.4-6 1.4-6 5.5zM12 17c3 0 5-1.3 5.8-4.2-3.3-.5-5.8 1-5.8 4.2z"/></svg>',
+    remedy: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v5.5L7.4 13a3 3 0 0 0-.4 1.5V19a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-4.5a3 3 0 0 0-.4-1.5L14 8.5V3"/><path d="M8 15h8"/></svg>',
+    stone: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 18l-2-6 5-6h8l5 6-2 6z"/><path d="M8 6l1.5 6L8 18M16 6l-1.5 6L16 18M3 12h18"/></svg>',
+    pottery: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3c0 2.5-4 4.5-4 9.5S8.5 21 12 21s6-3.5 6-8.5S14 5.5 14 3"/><path d="M8 12h8"/></svg>',
+    cloth: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16v10H4z"/><path d="M4 10.5h16M4 13.5h16M8 7v10M12 7v10M16 7v10"/></svg>',
+    clothes: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4l4 2 4-2 4 4-2.5 3V20h-11V11L4 8z"/><path d="M12 6v3"/></svg>',
+    barrel: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4c-1.2 2-1.2 14 0 16h10c1.2-2 1.2-14 0-16z"/><path d="M5.5 8.5h13M5 15.5h14M12 4v16"/></svg>',
+    flour: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8h8l1.5 12h-11z"/><path d="M9 8c0-2.2 1.2-3.5 3-4 1.8.5 3 1.8 3 4"/><circle cx="12" cy="14" r="1"/></svg>',
+    tool: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20L15 11"/><path d="M13.5 5.5l5 5-2 2-5-5z"/><path d="M16 8l3-3"/></svg>',
   };
-  const pilgrim = { coins: 25, bag: { log: 0, fish: 0, eggs: 0, milk: 0 } };
+  const SHOP_FALLBACK_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7.5L12 4l8 3.5v9L12 20l-8-3.5z"/><path d="M4 7.5l8 3.5 8-3.5M12 11v9"/></svg>';
+  const shopItemIcon = (key) => SHOP_ICONS[ITEMS[key] && ITEMS[key].icon] || SHOP_FALLBACK_ICON;
+  const pilgrim = { coins: 25, bag: Object.fromEntries(ITEM_KEYS.map((k) => [k, 0])) };
   let shopModalOpen = false;
   let shopCacheSig = '';
   function ensureShopStock() {
     const shop = village && village.shop;
     if (!shop) return null;
-    if (!shop.stock) shop.stock = { log: 0, fish: 0, eggs: 0, milk: 0 };
-    for (const k of SHOP_ITEM_ORDER) if (!Number.isFinite(Number(shop.stock[k]))) shop.stock[k] = 0;
+    if (!shop.stock) shop.stock = {};
+    for (const k of ITEM_KEYS) if (!Number.isFinite(Number(shop.stock[k]))) shop.stock[k] = 0;
     return shop.stock;
   }
   function shopRowHtml(key, mode, count) {
-    const item = SHOP_ITEMS[key];
+    const item = ITEMS[key];
     const shop = village.shop;
     let disabled = '';
     let label = '';
@@ -958,7 +967,7 @@ async function boot() {
       label = `Sell · ${item.sell} c`;
     }
     const qty = mode === 'buy' ? `×${count} in stock` : `×${count} carried`;
-    return `<li class="shop-row ${key}"><span class="shop-ico" aria-hidden="true">${item.icon}</span><div class="shop-info"><span class="shop-name">${item.name}</span><span class="shop-desc">${item.desc}</span></div><div class="shop-side"><span class="shop-qty">${qty}</span><button class="shop-btn ${mode}" type="button" data-item="${key}"${disabled}>${label}</button></div></li>`;
+    return `<li class="shop-row ${key}"><span class="shop-ico" aria-hidden="true">${shopItemIcon(key)}</span><div class="shop-info"><span class="shop-name">${item.name}</span><span class="shop-desc">${item.desc}</span></div><div class="shop-side"><span class="shop-qty">${qty}</span><button class="shop-btn ${mode}" type="button" data-item="${key}"${disabled}>${label}</button></div></li>`;
   }
   function renderShopModal(force = false) {
     if (!shopModalOpen) return;
@@ -973,7 +982,7 @@ async function boot() {
     if (shopPurseEl) shopPurseEl.textContent = String(Math.floor(pilgrim.coins));
     if (shopBuyListEl) {
       const rows = SHOP_ITEM_ORDER.filter((k) => (stock[k] || 0) > 0).map((k) => shopRowHtml(k, 'buy', stock[k]));
-      shopBuyListEl.innerHTML = rows.length ? rows.join('') : '<li class="shop-empty">The shelves are empty — nothing has been sold to the stall yet. Logs, fish, eggs and milk will appear here as villagers bring them in.</li>';
+      shopBuyListEl.innerHTML = rows.length ? rows.join('') : '<li class="shop-empty">The shelves are empty — nothing has been sold to the stall yet. What villagers make, catch and grow will appear here as they bring it in.</li>';
     }
     if (shopSellListEl) {
       const rows = SHOP_ITEM_ORDER.filter((k) => (pilgrim.bag[k] || 0) > 0).map((k) => shopRowHtml(k, 'sell', pilgrim.bag[k]));
@@ -981,7 +990,7 @@ async function boot() {
     }
   }
   function shopBuy(key) {
-    const item = SHOP_ITEMS[key];
+    const item = ITEMS[key];
     if (!item || !shopModalOpen) return false;
     const shop = village && village.shop;
     const stock = ensureShopStock();
@@ -995,7 +1004,7 @@ async function boot() {
     return true;
   }
   function shopSell(key) {
-    const item = SHOP_ITEMS[key];
+    const item = ITEMS[key];
     if (!item || !shopModalOpen) return false;
     const shop = village && village.shop;
     const stock = ensureShopStock();

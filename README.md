@@ -87,9 +87,10 @@ including the Dog / Cat / Duck pets); each villager (position, trust, whether th
 revealed, current desire, desire cooldown, path counts & follower trait, follower or not,
 devotion, hunger, firewood need/timers, prayer timers, coins, eggs/milk/meals + dish held,
 bonds); each cottage's firewood
-pile; built sheds & coops; wood-loan ledger, the shop till/stock/abandoned state; the
-pilgrim's purse and satchel; ability cooldowns; logs lying on the grass; cut & damaged
-trees, the woodcutter's axe and each fisherman's daily catch.
+pile; built sheds & coops; wood-loan ledger, the shop till/full stock/abandoned state;
+the pilgrim's purse and satchel; ability cooldowns; logs lying on the grass; cut & damaged
+trees, the woodcutter's axe, each fisherman's daily catch and every villager's daily work
+& meal state.
 **What is not:** where the camera was looking, who was selected in the inspector,
 half-finished errands, loose logs on the grass, or anything mid-air — villagers are placed
 back on their doorsteps if they were asleep inside, loose logs are cleared, and the
@@ -569,21 +570,25 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   pocket the coins (till −= coins, thief's purse += coins). Sales, loans, meals and new
   sheds raise toasts, and the inspector shows **Purse**, goods carried and the animals
   someone keeps.
-  **What the stall stocks:** only what villagers have actually **sold** to it — the
-  woodcutter's **wood logs**, a fisherman's **fish**, and the **chicken eggs / goat milk**
-  owners bring in from their animals. There is no phantom stock: the shelves start empty
-  every new valley. `shop.stock = { log, fish, eggs, milk }` (saved); woodcutter logs join
-  it at 3 coins each, fishermen sell fish at 4 coins each, eggs pay 2 and milk 3 from the
-  till. **Avatar shop window:** on foot, walk to the stall and press **`E`** — if a
-  shopkeeper is standing behind the counter (on shift, alive, at the stall) a centred
-  **Buy / Sell** window opens (translate-only lock: the pilgrim's input is frozen, the
-  valley keeps running). It shows the current goods in stock with counts and **Buy**
-  prices (log 5 · fish 6 · egg 3 · milk 4 coins), your purse (**25 coins** to start) and
-  a Sell column for anything in your satchel (log 3 · fish 4 · egg 2 · milk 3 coins, paid
-  from the stall's till; bought coins go into the till). Close with `Esc`, `E`, ✕, Close or
-  the backdrop; the window also closes by itself if you switch modes or the keeper walks
-  away. With no keeper at the stall `E` just explains why (closed at night / keeper not at
-  the stall / abandoned).
+  **What the stall stocks:** only what villagers have actually **sold** to it — logs,
+  fish, eggs, milk, bread, pie, cheese, vegetables, wool, herbs, remedies, cut stone,
+  pottery, cloth, clothes, barrels, flour and forged tools (`src/economy.js`). There is
+  no phantom stock: the shelves start empty every new valley; `shop.stock` is saved.
+  Each item has a **sell** price the stall pays the villager and a **buy** price it
+  charges (e.g. log 3/5 · fish 4/6 · egg 2/3 · milk 3/4 · bread 5/7 · pie 6/9 · cheese
+  5/8 · vegetables 3/5 · wool 2/4 · herbs 3/5 · remedy 6/9 · stone 4/6 · pottery 5/8 ·
+  cloth 5/8 · clothes 9/14 · barrel 6/10 · flour 3/5 · tool 10/16 coins). The stall's
+  **till** starts at 45 coins, gets a small morning trading float (up to 30) when a
+  living keeper opens up, and pays wages (8 coins a day to each keeper).
+  **Avatar shop window:** on foot, walk to the stall and press **`E`** — if a shopkeeper
+  is behind the counter (on shift, alive, at the stall) a centred frosted-glass
+  **Buy / Sell** window opens and the pilgrim's input is locked (the valley keeps
+  running). It lists every item currently in stock with counts and **Buy** buttons, your
+  purse (**25 coins** to start), and a **Sell** column for anything in your satchel at the
+  stall's sell price (paid from the till; buying adds the coins to the till). Close with
+  `Esc`, `E`, ✕, Close or the backdrop; it auto-closes if you switch modes or the keeper
+  steps away. With no keeper `E` just explains why (closed at night / keeper not at the
+  stall / abandoned).
   **Succession & the abandoned shop:** if one of the two shopkeepers is slain (or banished),
   the **survivor works the whole open day** (08:00–19:24, covering both shifts) — no midday
   handover gap. If the second keeper dies too, the shop becomes **abandoned** (closed for
@@ -594,6 +599,24 @@ stripped, warm-tinted, 1.23 m, green hood). The rest of the old Twelve are store
   If neither exists, the till stays put — though any later thief or nudge will also clear
   it out entirely. Both the surviving keeper's all-day shift and the abandoned/looted
   state persist in saves.
+- **Daily work, trade & food (`src/economy.js`, `src/npc.js`)** — every trade works once
+  a day in daylight at their own cottage/green/stall (10–12 s, `Interact`/`Use_Item`
+  animation) and produces its goods: **shepherd** → 2 milk, 1 cheese, 1 wool; **herbalist**
+  → 2 herbs, 1 remedy; **stonewright** → 2 stone; **baker** → 2 bread, 1 pie; **gardener**
+  → 2 vegetables; **potter** → 2 pottery; **weaver** → 2 cloth; **seamstress** → 1 clothes;
+  **carter** → 5-coin hauling wage from the till; **cooper** → 1 barrel; **miller** → 3
+  flour; **blacksmith** → 1 tool; any unknown trade falls back to a villager odd-job
+  (1 vegetable). Woodcutter (3 logs) and fishermen (fish) keep their own routines;
+  shopkeepers mind the stall, draw 8 coins/day from the till and buy their meal at the
+  counter. Every villager **sells their output at the stall** (food first, then the most
+  valuable goods; the till pays while it can) and **eats once a day**: a home-cooked
+  meal if they have one, otherwise they walk to the stall when it is open and **buy the
+  cheapest food they can afford** from the stock (paying the buy price back into the
+  till; hunger drops, small trust/devotion gain). Villagers idling around notice when
+  affordable food arrives. Missing a whole day's meal adds hunger and costs **−4 trust**
+  (followers **−4% devotion**) and raises a chronicle line (*X went hungry*). Newcomers
+  and settlers arrive already fed for their arrival day. Daily income/expense fields
+  (`workDay`, `foodDay`, `lastDaySeen`, `wageDay`, every item in `inv`) persist in saves.
 - **API / tests:** `castAbility('cattle')` with no options still drops goats in the
   right-hand meadow; the UI always asks where.
 

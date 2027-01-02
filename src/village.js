@@ -9,6 +9,7 @@
 // The villagers themselves live in npc.js.
 import * as THREE from 'three';
 import { smoothstep } from './util.js';
+import { ITEM_KEYS } from './economy.js';
 
 export const HUT_R = 1.5;          // wall radius (metres)
 export const HUT_ROOF_R = 2.12;    // thatched eave radius
@@ -475,7 +476,7 @@ export function createVillage({ world, scene }) {
   //      counter with a dark warm top, striped terracotta/cream awning with scalloped
   //      valance, hanging swing sign with a brass coin, shelves of jars/loaves/sacks
   //      behind the seller, a warm lantern and a thatched stock lean-to at the back ----
-  const shop = { ...SHOP, till: SHOP.till, built: true, stock: { log: 0, fish: 0, eggs: 0, milk: 0 } };
+  const shop = { ...SHOP, till: SHOP.till, built: true, stock: Object.fromEntries(ITEM_KEYS.map((k) => [k, 0])) };
   {
     const g = new THREE.Group();
     g.name = 'VillageShop';
